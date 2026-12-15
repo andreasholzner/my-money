@@ -1,0 +1,19 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+**/mutants.out*/
+
+# JetBrains RustRover (and other JetBrains IDEs)
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+.fleet/
+
+# OS
+.DS_Store
+
+# project specific
+/data/
