@@ -30,9 +30,9 @@ Planning notes from a brainstorm (2026-11-11 to 2026-11-19), to continue in the 
 - **All statements come as PDF** — the format kept for archiving. `pdftotext -layout` yields
   usable text for both DNB and N26 statements.
 - No online banking access (FinTS) for either bank.
-- No credit cards; debit cards work directly on the main accounts.
-- Cash: tracked only loosely, barely used.
-- Investments: a few funds and stocks in the past; currently **one stock in Norway**, investor
+- No credit cards; debit cards work directly on the main accounts. (might change in the future)
+- Cash: tracked only loosely, rarely used.
+- Investments: a few funds and stocks in the past; currently **one stock in Norway** (likely to change in the future), investor
   statements from **VPS** (Euronext VPS) as PDF — maybe other formats too (unknown).
   Fund/stock transactions were entered manually; once investing again, automation is wanted,
   and importing from the downloaded PDF would be good enough.
@@ -42,7 +42,7 @@ Planning notes from a brainstorm (2026-11-11 to 2026-11-19), to continue in the 
 
 | Topic | Decision | Why |
 |---|---|---|
-| Ledger | **beancount** format, replacing KMyMoney | Balance assertions per statement make reconciliation a by-product; built for scripted import; plain text allows manual fixes in an editor and history in git |
+| Ledger | **beancount** format, replacing KMyMoney | Balance assertions per statement make reconciliation a by-product; built for scripted import; ~~plain text allows manual fixes in an editor and history in git~~ (I don't want to edit text manually, and rely on backups instead of git for history.) |
 | UI | **fava** | Online demo judged good enough to try: category reports, balances over time, queries |
 | Hosting | **fava on Fly.io, scale-to-zero**, like the Trip Archive | Mobile access while the notebook is off |
 | Auth | **Basic auth, password only**, over HTTPS + unguessable hostname | Fava has no login of its own; TOTP judged unnecessary |
@@ -56,11 +56,11 @@ Planning notes from a brainstorm (2026-11-11 to 2026-11-19), to continue in the 
 - **Keep KMyMoney + own import/verify tool:** marking transactions reconciled automatically
   would mean writing into the `.kmy` file; stays desktop-only and GUI-centric.
 - **hledger:** same idea, but a weaker web UI than fava.
-- **Own app:** not worth it; beancount + fava cover the needs.
+- **Own app:** not worth it; beancount + fava cover the needs. Willing to reconsider, if beancount + fava prove to be insufficient.
 - **Fava at home behind a VPN:** the only always-on device is a Home Assistant box, kept for
   home automation only.
 - **Static reports (HTML/PDF) into ownCloud:** simplest and offline, but fixed reports without
-  drilling down. Remains a fallback.
+  drilling down.
 
 ## Target workflow
 
