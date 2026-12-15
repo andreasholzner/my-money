@@ -1,0 +1,3 @@
+# Rust for all own tooling
+
+All code we write ourselves (the KMyMoney converter, the PDF importers, and an own app if one is built) is written in Rust, shipped as static binaries. The owner prefers Rust and does not want to maintain a local Python or Ruby environment. The usual reason to pick Python here, the beancount importer ecosystem (beangulp, smart_importer), lost its weight once beancount stopped being a fixed choice (see ADR-0003). Our tools talk to the ledger application only through its API or file format, so the application's own language does not matter. Reopen only for strong arguments.

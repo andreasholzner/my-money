@@ -40,6 +40,8 @@ Planning notes from a brainstorm (2026-11-11 to 2026-11-19), to continue in the 
 
 ## Decisions
 
+> **Superseded (2026-12-15).** This table and "Rejected alternatives" were re-examined in a challenge round. The current decisions are the ADRs in `docs/adr/` and the terms in `GLOSSARY.md`; ledger and UI are open until the prototype in `docs/prototypes/ledger-app-checklist.md` decides between Sure, Wealthfolio and an own app. Kept below as history.
+
 | Topic | Decision | Why |
 |---|---|---|
 | Ledger | **beancount** format, replacing KMyMoney | Balance assertions per statement make reconciliation a by-product; built for scripted import; ~~plain text allows manual fixes in an editor and history in git~~ (I don't want to edit text manually, and rely on backups instead of git for history.) |
