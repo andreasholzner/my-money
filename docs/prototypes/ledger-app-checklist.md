@@ -26,3 +26,8 @@ Dummy data should include: a NOK current account (DNB-like) and a EUR current ac
 ## Outcome
 
 An own app wins only if both apps fail the gate, or each fails several of the other points. Record the result in a new ADR that settles ADR-0003.
+
+## Results so far
+
+- **Wealthfolio** (3.13.1, tested 2026-12-16): passes the gate. Point 4 only partly: reports convert at one rate per period, and a transfer shows as two linked rows. Point 7 fails: no built-in TOTP, so an OIDC provider is needed. Prototype and findings: branch `prototype/wealthfolio`, `docs/prototypes/wealthfolio/FINDINGS.md`.
+- **Sure**: not yet tested.
