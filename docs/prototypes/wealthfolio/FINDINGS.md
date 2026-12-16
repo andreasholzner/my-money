@@ -3,7 +3,7 @@
 Throwaway. Checks Wealthfolio against `docs/prototypes/ledger-app-checklist.md`; the Sure prototype comes next, and an ADR that settles ADR-0003 will follow both.
 
 - **Version tested:** Wealthfolio 3.13.1 (Docker image `wealthfolio/wealthfolio:3.13.1`, released 2026-11-19), web/server mode, password login. Tested 2026-12-16.
-- **Data:** dummy data only, from `seed.mjs`. The NOK current account "DNB Brukskonto" and the EUR current account "N26 Girokonto" cover Jan 2022 to Nov 2026, with 1,393 cash transactions and recurring payees. There are 75 split transactions, 17 NOK→EUR transfers and one EUR→NOK transfer. Two securities accounts, one NOK and one EUR, hold Equinor (NOK, Yahoo prices), a made-up Norwegian fund (NOK, manual prices) and SAP (EUR, Yahoo prices). All three were bought and fully sold before today. Transactions after 2026-10-31 are left uncategorized.
+- **Data:** dummy data only, from `seed.mjs`. The NOK current account "DNB Brukskonto" and the EUR current account "N26 Girokonto" cover Jan 2022 to Nov 2026, with 1,393 cash transactions and recurring payees. There are 75 split transactions, 20 NOK→EUR transfers and one EUR→NOK transfer. Two securities accounts, one NOK and one EUR, hold Equinor (NOK, Yahoo prices), a made-up Norwegian fund (NOK, manual prices) and SAP (EUR, Yahoo prices). All three were bought and fully sold before today. Transactions after 2026-10-31 are left uncategorized.
 - **Run it:** `sudo ./reset.sh` (needs docker, node ≥ 22, argon2, openssl), then open http://localhost:8088 and log in with password `prototype`.
 
 ## Verdict
