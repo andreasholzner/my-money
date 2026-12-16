@@ -27,7 +27,23 @@ Dummy data should include: a NOK current account (DNB-like) and a EUR current ac
 
 An own app wins only if both apps fail the gate, or each fails several of the other points. Record the result in a new ADR that settles ADR-0003.
 
-## Results so far
+## Results
 
-- **Wealthfolio** (3.13.1, tested 2026-12-16): passes the gate. Point 4 only partly: reports convert at one rate per period, and a transfer shows as two linked rows. Point 7 fails: no built-in TOTP, so an OIDC provider is needed. Prototype and findings: branch `prototype/wealthfolio`, `docs/prototypes/wealthfolio/FINDINGS.md`.
-- **Sure**: not yet tested.
+Both were tested on 2026-12-16 with the same dummy data. Prototypes and full findings are on branches `prototype/wealthfolio` and `prototype/sure`, in `docs/prototypes/<name>/FINDINGS.md`.
+
+| # | Check | Wealthfolio 3.13.1 | Sure 2026.12.9 |
+|---|---|---|---|
+| 1 | Looking back at spending | ✅ | ✅ (yearly category trend is a preview feature) |
+| 2 | Categorizing in the UI | ✅ two taps on the phone | ✅ three taps; also learns categories from history |
+| 3 | Securities, incl. sold | ✅ closed positions, price history, cost basis | ⚠️ sold positions only as realized gains; Yahoo rate limits during bulk import |
+| 4 | Categories, reporting currency, transfers | ⚠️ one rate per report; transfer shown as two rows | ✅ rate per transaction date; transfer shown as one row once matched |
+| 5 | Programmatic import | ✅ unofficial internal API | ✅ public API; no account or cash-transfer creation; slow |
+| 6 | Reconciliation | ✅ running balance | ✅ balance by date plus statement reconciliation and coverage |
+| 7 | TOTP | ❌ needs an OIDC provider | ✅ TOTP and passkeys |
+| 8 | Hosting | ✅ 1 container, ~30 MB, 0.4 s cold start | ⚠️ 4 processes, ~1.2 GB, 19 s cold start |
+| 9 | Backup and restore | ✅ | ✅ |
+| 10 | Budgets | ✅ | ✅ |
+
+Owner's impression of Wealthfolio (2026-12-16): unfamiliar, and focused more on securities than on ordinary bank accounts.
+
+Neither fails the gate, so an own app is not needed. The choice between the two is still to be made and recorded in an ADR that settles ADR-0003.
