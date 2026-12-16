@@ -1,0 +1,62 @@
+# PROTOTYPE, wipe me: throwaway Sure for the ledger-app checklist.
+# Data in ./PROTOTYPE-data (bind mounts) so backup/restore can be inspected.
+x-db-env: &db_env
+  POSTGRES_USER: sure_user
+  POSTGRES_PASSWORD: sure_password
+  POSTGRES_DB: sure_production
+x-rails-env: &rails_env
+  <<: *db_env
+  SECRET_KEY_BASE: "${SECRET_KEY_BASE}"
+  SELF_HOSTED: "true"
+  RAILS_FORCE_SSL: "false"
+  RAILS_ASSUME_SSL: "false"
+  DB_HOST: db
+  DB_PORT: 5432
+  REDIS_URL: redis://redis:6379/1
+  EXCHANGE_RATE_PROVIDER: frankfurter  # ECB rates; keeps Yahoo for securities only
+  SECURITIES_PROVIDER: yahoo_finance
+services:
+  web:
+    image: ghcr.io/we-promise/sure:2026.12.9
+    ports: ["127.0.0.1:3000:3000"]
+    volumes: ["./PROTOTYPE-data/storage:/rails/storage"]
+    environment: *rails_env
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+  worker:
+    image: ghcr.io/we-promise/sure:2026.12.9
+    command: bundle exec sidekiq
+    volumes: ["./PROTOTYPE-data/storage:/rails/storage"]
+    environment: *rails_env
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+  db:
+    image: postgres:16
+    volumes: ["./PROTOTYPE-data/postgres:/var/lib/postgresql/data"]
+    environment: *db_env
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sure_user -d sure_production"]
+      interval: 2s
+      retries: 30
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+  backup:
+    profiles: [backup]
+    image: ghcr.io/we-promise/sure:2026.12.9
+    user: "0"
+    entrypoint: ["bin/sure-backup"]
+    volumes:
+      - ./PROTOTYPE-data/backups:/backups
+      - ./PROTOTYPE-data/storage:/rails/storage
+      - .:/config:ro
+    environment:
+      <<: *db_env
+      POSTGRES_HOST: db
+    depends_on:
+      db: { condition: service_healthy }
