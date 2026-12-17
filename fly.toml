@@ -4,7 +4,7 @@
 # repository. `scripts/deploy.sh` takes it from `FLY_APP`; see
 # docs/deployment.md.
 
-primary_region = "arn"
+primary_region = "fra"
 
 # Stopping sends SIGTERM (the server handles it and SIGINT), then allows 30 s
 # for requests in flight to finish and the ledger to close before the kill.

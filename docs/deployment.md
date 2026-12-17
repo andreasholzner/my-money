@@ -24,7 +24,7 @@ beside it. Set `MY_MONEY_DATA_DIR` to keep a trial run apart.
 - **Image** (`Dockerfile`): the static musl binary on Alpine, which adds only a shell and the
   `sqlite3` CLI. It is built on Fly's remote builder with a pinned Rust version, so the notebook
   needs `flyctl` and `jq` and nothing else.
-- **Machine** (`fly.toml`): one `shared-cpu-1x` machine with 256 MB in `arn` (Stockholm). It is
+- **Machine** (`fly.toml`): one `shared-cpu-1x` machine with 256 MB in `fra` (Frankfort). It is
   stopped when idle and started by the next request. Stopping sends `SIGTERM`: the server
   finishes the requests in flight and closes the ledger, so its WAL is folded into the database
   file.
@@ -64,7 +64,7 @@ scripts/deploy.sh                          # creates the machine and the volume
 If the first deploy complains that there is no volume named `data`, create it and deploy again:
 
 ```sh
-fly volumes create data --region arn --size 1 --app "$FLY_APP"
+fly volumes create data --region fra --size 1 --app "$FLY_APP"
 ```
 
 There are no secrets yet; the login (US-2) brings the first.
