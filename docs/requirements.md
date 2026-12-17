@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-1–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
+| 1    | US-2–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
 | 2    | US-17–US-49 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-54–US-62 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -42,7 +42,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 | ID                                                           | State | Story                                       | Area                              |
 |--------------------------------------------------------------|-------|---------------------------------------------|-----------------------------------|
-| [US-1](#us-1--deploy-the-app-to-flyio)                       | 📋    | Deploy the app to Fly.io                    | [Platform](#platform)             |
+| [US-1](#us-1--deploy-the-app-to-flyio)                       | ✅    | Deploy the app to Fly.io                    | [Platform](#platform)             |
 | [US-2](#us-2--log-in-with-a-password)                        | 📋    | Log in with a password                      | [Platform](#platform)             |
 | [US-3](#us-3--second-factor-with-totp)                       | 📋    | Second factor with TOTP                     | [Platform](#platform)             |
 | [US-4](#us-4--recovery-codes)                                | 📋    | Recovery codes                              | [Platform](#platform)             |
@@ -124,7 +124,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-1 — Deploy the app to Fly.io
 
-**Planned 📋** — As the owner, I want an empty app running on Fly.io that stops when idle and starts on the next request, so hosting costs about €1–2 a month.
+**Done ✅** — As the owner, I want an empty app running on Fly.io that stops when idle and starts on the next request, so hosting costs about €1–2 a month.
 
 **Acceptance criteria:**
 - The app answers over HTTPS on its Fly.io address; plain HTTP redirects to HTTPS.
