@@ -13,6 +13,9 @@ pub const DEFAULT_DATA_DIR: &str = "./data";
 pub const BIND_ADDR_ENV_VAR: &str = "MY_MONEY_BIND_ADDR";
 pub const DEFAULT_BIND_ADDR: ([u8; 4], u16) = ([127, 0, 0, 1], 3000);
 
+/// The one password that opens the app (US-2). On Fly.io a secret.
+pub const PASSWORD_ENV_VAR: &str = "MY_MONEY_PASSWORD";
+
 /// `MY_MONEY_DATA_DIR`, or `./data`.
 pub fn data_dir() -> PathBuf {
     std::env::var(DATA_DIR_ENV_VAR)
@@ -24,6 +27,36 @@ pub fn data_dir() -> PathBuf {
 pub fn bind_addr() -> Result<SocketAddr, InvalidBindAddr> {
     resolve_bind_addr(std::env::var(BIND_ADDR_ENV_VAR).ok())
 }
+
+/// `MY_MONEY_PASSWORD`, which must be set: the app refuses to start without
+/// one rather than run open.
+pub fn password() -> Result<Password, MissingPassword> {
+    Password::new(std::env::var(PASSWORD_ENV_VAR).unwrap_or_default())
+}
+
+/// The password that opens the app: never empty.
+#[derive(Clone)]
+pub struct Password(String);
+
+impl Password {
+    /// Refuses an empty or blank password: it is the same as none, and the
+    /// app must not start open to anyone because a secret was forgotten.
+    pub fn new(password: String) -> Result<Password, MissingPassword> {
+        if password.trim().is_empty() {
+            return Err(MissingPassword);
+        }
+        Ok(Password(password))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// No password is configured.
+#[derive(Debug, thiserror::Error)]
+#[error("{PASSWORD_ENV_VAR} is not set or is blank; the app refuses to start without a password")]
+pub struct MissingPassword;
 
 /// A configured listen address that is not an `IP:port`.
 #[derive(Debug, thiserror::Error)]

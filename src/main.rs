@@ -1,4 +1,4 @@
-use my_money::{config, http, ledger::Ledger};
+use my_money::{auth::Auth, config, http, ledger::Ledger};
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -11,6 +11,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let addr = config::bind_addr()?;
+    let password = config::password()?;
     let ledger = Ledger::open(&config::data_dir()).await?;
 
     // Bound only once the ledger is open and migrated: on Fly.io the TCP
@@ -18,9 +19,12 @@ async fn main() -> anyhow::Result<()> {
     // its deployment.
     let listener = TcpListener::bind(addr).await?;
     tracing::info!("my-money listening on http://{}", listener.local_addr()?);
-    axum::serve(listener, http::router(ledger.clone()))
-        .with_graceful_shutdown(stop_signal())
-        .await?;
+    axum::serve(
+        listener,
+        http::router(ledger.clone(), Auth::new(ledger.clone(), password)),
+    )
+    .with_graceful_shutdown(stop_signal())
+    .await?;
 
     ledger.close().await?;
     tracing::info!("my-money stopped");

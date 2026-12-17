@@ -7,13 +7,14 @@ in one data directory, which on Fly.io is a persistent volume
 ## Running it on the notebook
 
 ```sh
-cargo run
+MY_MONEY_PASSWORD=<any password> cargo run
 ```
 
 | Variable             | Default          | Purpose                                                                                                         |
 |----------------------|------------------|-----------------------------------------------------------------------------------------------------------------|
 | `MY_MONEY_DATA_DIR`  | `./data`         | The ledger (`ledger.db`) and the statement archive (`archive/`). Created on the first start.                    |
 | `MY_MONEY_BIND_ADDR` | `127.0.0.1:3000` | Where to listen, as `IP:port`. Loopback unless set; the container sets `0.0.0.0:3000`. Anything else refuses the boot. |
+| `MY_MONEY_PASSWORD`  | none             | The one password that opens the app (US-2). Required: without it, or with a blank one, the app refuses to start. |
 | `RUST_LOG`           | `my_money=info`  | The usual `tracing-subscriber` filter.                                                                          |
 
 Note that `./data` also holds the KMyMoney file; the app only adds `ledger.db` and `archive/`
@@ -67,7 +68,12 @@ If the first deploy complains that there is no volume named `data`, create it an
 fly volumes create data --region fra --size 1 --app "$FLY_APP"
 ```
 
-There are no secrets yet; the login (US-2) brings the first.
+Before the first deploy, set the password (US-2) as a secret. `--stage` only stores it; the
+deploy below picks it up:
+
+```sh
+fly secrets set MY_MONEY_PASSWORD='<the password>' --stage --app "$FLY_APP"
+```
 
 ### Deploying a change
 
@@ -79,17 +85,27 @@ It refuses to run with uncommitted changes, because `fly deploy` ships the direc
 disk. It also refuses to run with more than one machine. It snapshots the volume and waits for the
 snapshot before deploying, so an image can be rolled back past a migration it ran.
 
+### Changing the password
+
+```sh
+fly secrets set MY_MONEY_PASSWORD='<the new password>' --app "$FLY_APP"
+```
+
+Without `--stage` this restarts the machine with the new secret straight away. Sessions started
+with the old password stay valid until they expire (12 hours).
+
 ### After a deployment
 
 These are platform settings that no test reaches, so check them by hand:
 
 ```sh
 curl -sI "http://$FLY_APP.fly.dev/" | head -3              # 301 to https://
-curl -s  "https://$FLY_APP.fly.dev/" | grep Haushaltsbuch       # the ledger's creation date
+curl -sI "https://$FLY_APP.fly.dev/" | head -3             # 303 to /login
 ```
 
-The creation date is written once, when the ledger is first created. If it is the same after a
-redeploy, the volume was kept.
+Then log in in the browser: the start page shows the ledger's creation date. The creation date
+is written once, when the ledger is first created. If it is the same after a redeploy, the volume
+was kept.
 
 Then check that the machine stops when idle and wakes on the next request. After a few minutes
 without requests:
@@ -97,7 +113,7 @@ without requests:
 ```sh
 fly machines list --app "$FLY_APP"                                                   # state: stopped
 fly logs --app "$FLY_APP" --no-tail | tail -3                                        # "my-money stopped"
-curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' "https://$FLY_APP.fly.dev/"   # 200, about 1 s
+curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' "https://$FLY_APP.fly.dev/"   # 303, about 1 s
 ```
 
 ### Looking inside

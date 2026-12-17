@@ -13,6 +13,14 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
 time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 
+# The login (US-2): random session tokens, kept only as SHA-256 hashes, and
+# the password compared in constant time.
+getrandom = { version = "0.2", features = ["std"] }
+hex       = "0.4"
+sha2      = "0.10"
+subtle    = "2"
+serde     = { version = "1", features = ["derive"] } # the login form
+
 anyhow             = "1"
 thiserror          = "2"
 tracing            = "0.1"

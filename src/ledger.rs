@@ -65,6 +65,10 @@ impl Ledger {
         &self.archive_dir
     }
 
+    pub(crate) fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
     /// Closes the ledger for good, on the way out of the process,
     /// checkpointing its WAL into the database file and removing it.
     ///
