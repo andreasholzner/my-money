@@ -21,6 +21,14 @@ sha2      = "0.10"
 subtle    = "2"
 serde     = { version = "1", features = ["derive"] } # the login form
 
+# The second factor (US-3): TOTP codes as authenticator apps make them
+# (RFC 6238: HMAC-SHA1, 6 digits, 30 s), the secret in base32, and the QR code
+# to scan as inline SVG.
+hmac          = "0.12"
+sha1          = "0.10"
+data-encoding = "2"
+qrcode        = { version = "0.15", default-features = false, features = ["svg"] }
+
 anyhow             = "1"
 thiserror          = "2"
 tracing            = "0.1"

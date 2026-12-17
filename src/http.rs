@@ -6,7 +6,7 @@
 use axum::{
     Form, Router,
     extract::{State, rejection::FormRejection},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Redirect, Response},
     routing::get,
@@ -15,6 +15,7 @@ use serde::Deserialize;
 
 use crate::auth::{self, Auth};
 use crate::ledger::Ledger;
+use crate::totp::Secret;
 
 /// Every route, behind the login's gate (US-2).
 pub fn router(ledger: Ledger, auth: Auth) -> Router {
@@ -22,6 +23,7 @@ pub fn router(ledger: Ledger, auth: Auth) -> Router {
         .route("/", get(start_page))
         .with_state(ledger)
         .route(auth::LOGIN_PATH, get(login_screen).post(log_in))
+        .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
         .with_state(auth.clone())
         .layer(middleware::from_fn_with_state(auth, auth::gate))
 }
@@ -54,30 +56,49 @@ async fn start_page(State(ledger): State<Ledger>) -> Html<String> {
     ))
 }
 
-async fn login_screen() -> Html<String> {
-    Html(login_page(false))
+async fn login_screen(State(auth): State<Auth>) -> Response {
+    match auth.totp_is_set_up().await {
+        Ok(asks_for_code) => Html(login_page(asks_for_code, false)).into_response(),
+        Err(error) => {
+            tracing::error!("Showing the login screen failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 #[derive(Deserialize)]
 struct LoginForm {
     password: String,
+    /// The second factor's code (US-3); none before it is set up.
+    #[serde(default)]
+    code: String,
 }
 
-/// The right password starts a session and goes on to the start page; a wrong
-/// one shows the login screen again, saying only that the login failed. A
-/// form without a password is a wrong one, delay included.
+/// The right password, and once it is set up the right code, start a session
+/// and go on to the start page; a wrong one shows the login screen again,
+/// saying only that the login failed, not which was wrong. A form without a
+/// password is a wrong one, delay included.
 async fn log_in(
     State(auth): State<Auth>,
     form: Result<Form<LoginForm>, FormRejection>,
 ) -> Response {
-    let password = form.map(|Form(form)| form.password).unwrap_or_default();
-    match auth.log_in(&password).await {
+    let (password, code) = form
+        .map(|Form(form)| (form.password, form.code))
+        .unwrap_or_default();
+    match auth.log_in(&password, &code).await {
         Ok(Some(session)) => (
             [(header::SET_COOKIE, auth::session_cookie(&session))],
             Redirect::to("/"),
         )
             .into_response(),
-        Ok(None) => (StatusCode::UNAUTHORIZED, Html(login_page(true))).into_response(),
+        Ok(None) => {
+            let asks_for_code = auth.totp_is_set_up().await.unwrap_or(true);
+            (
+                StatusCode::UNAUTHORIZED,
+                Html(login_page(asks_for_code, true)),
+            )
+                .into_response()
+        }
         Err(error) => {
             tracing::error!("Starting a session failed: {error:#}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -85,11 +106,19 @@ async fn log_in(
     }
 }
 
-/// The login screen, after a wrong password with a note that says no more
-/// than that the login failed.
-fn login_page(failed: bool) -> String {
+/// The login screen, with the field for the second factor's code once it is
+/// set up, and after a failed login with a note that says no more than that.
+fn login_page(asks_for_code: bool, failed: bool) -> String {
     let failure = if failed {
         r#"<p role="alert">Anmeldung fehlgeschlagen. / <span lang="nb">Innloggingen mislyktes.</span></p>
+"#
+    } else {
+        ""
+    };
+    let code = if asks_for_code {
+        r#"<label>Code / <span lang="nb">Kode</span>
+<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required>
+</label>
 "#
     } else {
         ""
@@ -109,7 +138,98 @@ fn login_page(failed: bool) -> String {
 <label>Passwort / <span lang="nb">Passord</span>
 <input type="password" name="password" autocomplete="current-password" required autofocus>
 </label>
-<button type="submit">Anmelden / <span lang="nb">Logg inn</span></button>
+{code}<button type="submit">Anmelden / <span lang="nb">Logg inn</span></button>
+</form>
+</body>
+</html>
+"#
+    )
+}
+
+/// The setup of the second factor (US-3), shown until it is set up and then
+/// no more: the secret must not be shown to whoever has a session later.
+async fn setup_screen(State(auth): State<Auth>) -> Response {
+    match auth.secret_to_set_up().await {
+        Ok(Some(secret)) => (NO_STORE, Html(setup_page(&secret, false))).into_response(),
+        Ok(None) => Redirect::to("/").into_response(),
+        Err(error) => {
+            tracing::error!("Showing the second factor's setup failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct CodeForm {
+    code: String,
+}
+
+/// The right code sets up the second factor and goes on to the start page; a
+/// wrong one shows the setup again, with the same secret.
+async fn set_up(
+    State(auth): State<Auth>,
+    headers: HeaderMap,
+    form: Result<Form<CodeForm>, FormRejection>,
+) -> Response {
+    let code = form.map(|Form(form)| form.code).unwrap_or_default();
+    // The gate let the request through, so it carries a session.
+    let session_token = auth::cookie_token(&headers).unwrap_or_default();
+    let secret_again = match auth.confirm_totp(&code, session_token).await {
+        Ok(true) => return Redirect::to("/").into_response(),
+        Ok(false) => auth.secret_to_set_up().await,
+        Err(error) => Err(error),
+    };
+    match secret_again {
+        Ok(Some(secret)) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            NO_STORE,
+            Html(setup_page(&secret, true)),
+        )
+            .into_response(),
+        // Set up in the meantime, from another tab.
+        Ok(None) => Redirect::to("/").into_response(),
+        Err(error) => {
+            tracing::error!("Setting up the second factor failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// For a page that shows the second factor's secret: the browser is not to
+/// keep a copy of it.
+const NO_STORE: [(header::HeaderName, &str); 1] = [(header::CACHE_CONTROL, "no-store")];
+
+/// The setup screen: the QR code to scan, the secret to type in where a
+/// camera is not at hand, and the field for the code it then shows.
+fn setup_page(secret: &Secret, failed: bool) -> String {
+    let failure = if failed {
+        r#"<p role="alert">Der Code stimmt nicht. / <span lang="nb">Koden stemmer ikke.</span></p>
+"#
+    } else {
+        ""
+    };
+    let qr = secret.qr_svg();
+    let shown = secret.to_base32();
+    let action = auth::SETUP_PATH;
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>my-money</title>
+</head>
+<body>
+<h1>Zweiter Faktor / <span lang="nb">Andre faktor</span></h1>
+<p>Den QR-Code mit der Authenticator-App scannen und den Code bestätigen, den sie zeigt.</p>
+<p lang="nb">Skann QR-koden med autentiseringsappen og bekreft koden den viser.</p>
+{qr}
+<p>Schlüssel zum Eintippen / <span lang="nb">Nøkkel for å skrive inn</span>: <code id="secret">{shown}</code></p>
+{failure}<form method="post" action="{action}">
+<label>Code / <span lang="nb">Kode</span>
+<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
+</label>
+<button type="submit">Bestätigen / <span lang="nb">Bekreft</span></button>
 </form>
 </body>
 </html>
@@ -121,6 +241,7 @@ fn login_page(failed: bool) -> String {
 mod tests {
     use super::*;
     use crate::config::Password;
+    use crate::totp::{Secret, code_at, unix_now};
     use axum::{body::Body, http::Request, http::StatusCode, http::header};
     use tower::ServiceExt;
 
@@ -170,13 +291,59 @@ mod tests {
         ledger.close().await.unwrap();
     }
 
+    async fn post(
+        app: &Router,
+        path: &str,
+        form: &str,
+        cookie: Option<&str>,
+    ) -> axum::response::Response {
+        let mut request =
+            Request::post(path).header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        app.clone()
+            .oneshot(request.body(Body::from(form.to_string())).unwrap())
+            .await
+            .unwrap()
+    }
+
     async fn log_in(app: &Router, password: &str) -> axum::response::Response {
         let form = format!("password={}", password.replace(' ', "+"));
-        let request = Request::post("/login")
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(form))
-            .unwrap();
-        app.clone().oneshot(request).await.unwrap()
+        post(app, "/login", &form, None).await
+    }
+
+    async fn log_in_with_code(
+        app: &Router,
+        password: &str,
+        code: &str,
+    ) -> axum::response::Response {
+        let form = format!("password={}&code={code}", password.replace(' ', "+"));
+        post(app, "/login", &form, None).await
+    }
+
+    /// A code the app has not seen yet: setting up used the current one.
+    fn next_code(secret: &Secret) -> String {
+        code_at(secret, unix_now() + 30)
+    }
+
+    /// The secret the setup screen shows for typing in by hand.
+    fn secret_shown(page: &str) -> Secret {
+        let (_, rest) = page.split_once(r#"<code id="secret">"#).expect(page);
+        let (shown, _) = rest.split_once("</code>").unwrap();
+        Secret::from_base32(shown).expect(shown)
+    }
+
+    /// Sets up the second factor as the owner does: reads the secret off the
+    /// setup screen into the authenticator app and confirms its code.
+    async fn set_up_totp(app: &Router, session: &str) -> Secret {
+        let page = body_text(get(app, "/second-factor", Some(session)).await).await;
+        let secret = secret_shown(&page);
+        let form = format!("code={}", code_at(&secret, unix_now()));
+        let response = post(app, "/second-factor", &form, Some(session)).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/");
+        secret
     }
 
     /// The `name=value` of the session cookie a response sets.
@@ -212,7 +379,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_right_password_starts_a_session() {
+    async fn before_the_second_factor_is_set_up_the_right_password_starts_a_session() {
         let (app, ledger, _data) = app().await;
 
         let response = log_in(&app, PASSWORD).await;
@@ -224,8 +391,185 @@ mod tests {
         assert!(set_cookie.contains("HttpOnly"), "{set_cookie}");
         assert!(set_cookie.contains("Secure"), "{set_cookie}");
 
+        let response = get(&app, "/second-factor", Some(&session_cookie(&response))).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn until_totp_is_set_up_pages_lead_to_its_setup() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+
+        let response = get(&app, "/", Some(&session)).await;
+
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/second-factor");
+        let response = get(&app, "/api/anything", Some(&session)).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_setup_screen_shows_a_qr_code_and_the_secret() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+
+        let response = get(&app, "/second-factor", Some(&session)).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        // The browser keeps no copy of the secret.
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let body = body_text(response).await;
+        assert!(body.contains("<svg"), "{body}");
+        secret_shown(&body);
+        // Shown again, the same secret: a reload after scanning must not
+        // leave the app with another.
+        let again = body_text(get(&app, "/second-factor", Some(&session)).await).await;
+        assert!(secret_shown(&body) == secret_shown(&again));
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn confirming_a_code_sets_up_the_second_factor() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+
+        set_up_totp(&app, &session).await;
+
+        let response = get(&app, "/", Some(&session)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        // The secret is not shown again, to whoever has a session later.
+        let response = get(&app, "/second-factor", Some(&session)).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_wrong_code_does_not_set_up_the_second_factor() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let page = body_text(get(&app, "/second-factor", Some(&session)).await).await;
+        let secret = secret_shown(&page);
+        let wrong = code_at(&secret, unix_now() - 300);
+
+        let response = post(
+            &app,
+            "/second-factor",
+            &format!("code={wrong}"),
+            Some(&session),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = body_text(response).await;
+        assert!(body.contains(r#"role="alert""#), "{body}");
+        // The same secret again, for another try.
+        assert!(secret_shown(&body) == secret);
+        let response = get(&app, "/", Some(&session)).await;
+        assert_eq!(response.headers()[header::LOCATION], "/second-factor");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn setting_up_the_second_factor_ends_the_other_sessions() {
+        // They were started with the password alone, perhaps by whoever
+        // stole it.
+        let (app, ledger, _data) = app().await;
+        let other = session_cookie(&log_in(&app, PASSWORD).await);
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+
+        set_up_totp(&app, &session).await;
+
+        let response = get(&app, "/", Some(&other)).await;
+        assert_eq!(response.headers()[header::LOCATION], "/login");
+        let response = get(&app, "/", Some(&session)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn once_set_up_the_login_screen_asks_for_a_code() {
+        let (app, ledger, _data) = app().await;
+        set_up_totp(&app, &session_cookie(&log_in(&app, PASSWORD).await)).await;
+
+        let body = body_text(get(&app, "/login", None).await).await;
+
+        assert!(
+            body.contains(r#"type="password" name="password""#),
+            "{body}"
+        );
+        assert!(body.contains(r#"name="code""#), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn once_set_up_the_password_and_a_code_start_a_session() {
+        let (app, ledger, _data) = app().await;
+        let secret = set_up_totp(&app, &session_cookie(&log_in(&app, PASSWORD).await)).await;
+
+        let response = log_in_with_code(&app, PASSWORD, &next_code(&secret)).await;
+
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/");
         let response = get(&app, "/", Some(&session_cookie(&response))).await;
         assert_eq!(response.status(), StatusCode::OK);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn once_set_up_the_password_alone_is_refused_without_saying_more() {
+        let (app, ledger, _data) = app().await;
+        set_up_totp(&app, &session_cookie(&log_in(&app, PASSWORD).await)).await;
+
+        let response = log_in(&app, PASSWORD).await;
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+        let body = body_text(response).await;
+        assert!(body.contains("Anmeldung fehlgeschlagen."), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_wrong_code_is_refused_like_a_wrong_password() {
+        let (app, ledger, _data) = app().await;
+        let secret = set_up_totp(&app, &session_cookie(&log_in(&app, PASSWORD).await)).await;
+        let stale = code_at(&secret, unix_now() - 300);
+
+        let response = log_in_with_code(&app, PASSWORD, &stale).await;
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+        let body = body_text(response).await;
+        assert!(body.contains("Anmeldung fehlgeschlagen."), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_right_code_with_a_wrong_password_is_refused() {
+        let (app, ledger, _data) = app().await;
+        let secret = set_up_totp(&app, &session_cookie(&log_in(&app, PASSWORD).await)).await;
+
+        let response = log_in_with_code(&app, "correct horse battery", &next_code(&secret)).await;
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_code_opens_the_app_only_once() {
+        // A code read over the shoulder is of no use once it was typed.
+        let (app, ledger, _data) = app().await;
+        let secret = set_up_totp(&app, &session_cookie(&log_in(&app, PASSWORD).await)).await;
+        let code = next_code(&secret);
+        let first = log_in_with_code(&app, PASSWORD, &code).await;
+        assert_eq!(first.status(), StatusCode::SEE_OTHER);
+
+        let again = log_in_with_code(&app, PASSWORD, &code).await;
+
+        assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
         ledger.close().await.unwrap();
     }
 
@@ -234,6 +578,7 @@ mod tests {
         // After a redeploy, the same date shows that the volume was kept (US-1).
         let (app, ledger, _data) = app().await;
         let session = session_cookie(&log_in(&app, PASSWORD).await);
+        set_up_totp(&app, &session).await;
         let created_on = ledger.created_at().date().to_string(); // e.g. 2026-12-17
 
         let response = get(&app, "/", Some(&session)).await;

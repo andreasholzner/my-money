@@ -20,9 +20,14 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::config::Password;
 use crate::ledger::Ledger;
+use crate::totp::{self, Secret};
 
 /// Where the login screen is: the way in, open without a session.
 pub const LOGIN_PATH: &str = "/login";
+
+/// Where the second factor is set up (US-3): the only page a session opens
+/// until it is.
+pub const SETUP_PATH: &str = "/second-factor";
 
 /// The cookie that carries the session token.
 pub const COOKIE_NAME: &str = "my_money_session";
@@ -30,9 +35,19 @@ pub const COOKIE_NAME: &str = "my_money_session";
 /// How long a session lasts. Short until sessions per device (US-5).
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 
-/// How long a wrong password is held before it is refused. Attempts are
-/// taken one at a time, so this bounds how fast passwords can be guessed.
+/// How long a failed login is held before it is refused. Attempts are taken
+/// one at a time, so this bounds how fast passwords can be guessed.
 const FAILURE_DELAY: Duration = Duration::from_secs(1);
+
+/// The longest the login stays locked after wrong codes (US-3). A wrong code
+/// with the right password locks every login, the right one too, for 1 s,
+/// then twice as long with each wrong code in a row up to this. So whoever
+/// has the password cannot try all codes within days: at about one try in
+/// 5 min, a 1-in-333,333 chance per try (three codes count at any moment)
+/// takes years. Locked, a login is refused like any failed one, so it does
+/// not show that the password was right; and only someone who has the
+/// password can lock the owner out.
+const MAX_LOCKOUT: Duration = Duration::from_secs(5 * 60);
 
 /// The password and the sessions it has started.
 #[derive(Clone)]
@@ -41,8 +56,10 @@ pub struct Auth {
     password_hash: [u8; 32],
     failure_delay: Duration,
     session_ttl: Duration,
-    /// Held for the whole of a login attempt, so they are taken one at a time.
-    attempts: Arc<tokio::sync::Mutex<()>>,
+    /// Held for the whole of a login attempt or a setup of the second
+    /// factor, so they are taken one at a time. Kept in memory only: an
+    /// attacker keeps the machine awake anyway.
+    attempts: Arc<tokio::sync::Mutex<Lockout>>,
 }
 
 /// A session token, as the browser holds it.
@@ -62,7 +79,7 @@ impl Auth {
         }
     }
 
-    /// How long a wrong password is held before it is refused; tests skip it.
+    /// How long a failed login is held before it is refused; tests skip it.
     pub fn with_failure_delay(self, failure_delay: Duration) -> Auth {
         Auth {
             failure_delay,
@@ -78,16 +95,26 @@ impl Auth {
         }
     }
 
-    /// Starts a session if `password` is the right one; `None` otherwise,
-    /// after [`FAILURE_DELAY`].
-    pub async fn log_in(&self, password: &str) -> anyhow::Result<Option<Session>> {
-        let _one_at_a_time = self.attempts.lock().await;
+    /// Starts a session if `password` is the right one and, once the second
+    /// factor is set up, `code` is a current code not used before (US-3);
+    /// `None` otherwise, or while wrong codes keep the login locked, after
+    /// [`FAILURE_DELAY`].
+    pub async fn log_in(&self, password: &str, code: &str) -> anyhow::Result<Option<Session>> {
+        let mut lockout = self.attempts.lock().await;
         // Compared as hashes, so the comparison takes as long whatever the
-        // length of either.
-        if !bool::from(sha256(password.as_bytes()).ct_eq(&self.password_hash)) {
+        // length of either. The code is checked only after the password and
+        // outside a lockout, so neither a wrong password nor a locked login
+        // uses up a code.
+        let password_is_right = bool::from(sha256(password.as_bytes()).ct_eq(&self.password_hash));
+        let locked = lockout.is_on();
+        if !(password_is_right && !locked && self.use_code(code).await?) {
+            if password_is_right && !locked {
+                lockout.after_wrong_code();
+            }
             tokio::time::sleep(self.failure_delay).await;
             return Ok(None);
         }
+        *lockout = Lockout::default();
 
         let mut token = [0u8; 32];
         getrandom::getrandom(&mut token)?;
@@ -111,6 +138,32 @@ impl Auth {
         }))
     }
 
+    /// Whether `code` passes the second factor, using it up: true if it is
+    /// not set up, else if `code` is current and of a later time step than
+    /// the last code used.
+    async fn use_code(&self, code: &str) -> anyhow::Result<bool> {
+        let set_up: Option<(Vec<u8>, Option<i64>)> =
+            sqlx::query_as("SELECT secret, last_step FROM totp WHERE confirmed_at IS NOT NULL")
+                .fetch_optional(self.ledger.pool())
+                .await?;
+        let Some((secret, last_step)) = set_up else {
+            return Ok(true);
+        };
+        let Some(step) = totp::matching_step(&Secret::from_bytes(secret), code, totp::unix_now())
+        else {
+            return Ok(false);
+        };
+        let step = i64::try_from(step)?;
+        if last_step.is_some_and(|last| step <= last) {
+            return Ok(false);
+        }
+        sqlx::query("UPDATE totp SET last_step = ?")
+            .bind(step)
+            .execute(self.ledger.pool())
+            .await?;
+        Ok(true)
+    }
+
     /// Whether `token` belongs to a session that has not expired.
     async fn is_valid(&self, token: &str) -> anyhow::Result<bool> {
         let expires_at: Option<String> =
@@ -122,6 +175,88 @@ impl Auth {
             return Ok(false);
         };
         Ok(OffsetDateTime::parse(&expires_at, &Rfc3339)? > OffsetDateTime::now_utc())
+    }
+
+    /// The secret to set up the second factor with, created the first time it
+    /// is asked for and the same after that; `None` once it is set up, so it
+    /// is shown only until then.
+    pub async fn secret_to_set_up(&self) -> anyhow::Result<Option<Secret>> {
+        sqlx::query("INSERT OR IGNORE INTO totp (id, secret) VALUES (1, ?)")
+            .bind(Secret::generate()?.as_bytes())
+            .execute(self.ledger.pool())
+            .await?;
+        let (secret, set_up): (Vec<u8>, bool) =
+            sqlx::query_as("SELECT secret, confirmed_at IS NOT NULL FROM totp")
+                .fetch_one(self.ledger.pool())
+                .await?;
+        Ok((!set_up).then(|| Secret::from_bytes(secret)))
+    }
+
+    /// Sets up the second factor if `code` is the authenticator app's current
+    /// code for the secret being set up; `false` if it is not, or if the
+    /// second factor is set up already. Every session but `session_token`'s
+    /// ends with it: they were started with the password alone.
+    pub async fn confirm_totp(&self, code: &str, session_token: &str) -> anyhow::Result<bool> {
+        // Not while a login is under way: one started with the password
+        // alone could add its session after the others were ended.
+        let _no_login_meanwhile = self.attempts.lock().await;
+        let Some(secret) = self.secret_to_set_up().await? else {
+            return Ok(false);
+        };
+        let Some(step) = totp::matching_step(&secret, code, totp::unix_now()) else {
+            return Ok(false);
+        };
+        let now = OffsetDateTime::now_utc().replace_nanosecond(0)?;
+        let mut db_tx = self.ledger.pool().begin().await?;
+        let confirmed = sqlx::query(
+            "UPDATE totp SET confirmed_at = ?, last_step = ? WHERE confirmed_at IS NULL AND secret = ?",
+        )
+        .bind(now.format(&Rfc3339)?)
+        .bind(i64::try_from(step)?)
+        .bind(secret.as_bytes())
+        .execute(&mut *db_tx)
+        .await?;
+        if confirmed.rows_affected() != 1 {
+            return Ok(false);
+        }
+        sqlx::query("DELETE FROM session WHERE token_hash != ?")
+            .bind(sha256(session_token.as_bytes()).as_slice())
+            .execute(&mut *db_tx)
+            .await?;
+        db_tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Whether the second factor is set up, so a login needs a code.
+    pub async fn totp_is_set_up(&self) -> anyhow::Result<bool> {
+        let set_up: Option<bool> = sqlx::query_scalar("SELECT confirmed_at IS NOT NULL FROM totp")
+            .fetch_optional(self.ledger.pool())
+            .await?;
+        Ok(set_up.unwrap_or(false))
+    }
+}
+
+/// Wrong codes typed with the right password since the last login that
+/// worked, and until when they keep the login locked.
+#[derive(Default)]
+struct Lockout {
+    wrong_codes: u32,
+    until: Option<tokio::time::Instant>,
+}
+
+impl Lockout {
+    fn is_on(&self) -> bool {
+        self.until
+            .is_some_and(|until| tokio::time::Instant::now() < until)
+    }
+
+    /// Locks for 1 s after the first wrong code, then twice as long with
+    /// each one more, up to [`MAX_LOCKOUT`].
+    fn after_wrong_code(&mut self) {
+        self.wrong_codes = self.wrong_codes.saturating_add(1);
+        let doublings = (self.wrong_codes - 1).min(16);
+        let lockout = Duration::from_secs(1 << doublings).min(MAX_LOCKOUT);
+        self.until = Some(tokio::time::Instant::now() + lockout);
     }
 }
 
@@ -141,7 +276,7 @@ pub fn session_cookie(session: &Session) -> String {
 }
 
 /// The session token from the `Cookie` header, if it holds one.
-fn cookie_token(headers: &HeaderMap) -> Option<&str> {
+pub fn cookie_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -156,25 +291,37 @@ fn cookie_token(headers: &HeaderMap) -> Option<&str> {
 /// The gate over the whole router. Deny by default: only the login screen is
 /// open, so a route added later is locked without anyone remembering to.
 /// Without a valid session a page leads to the login screen and an API call
-/// is refused.
+/// is refused. Until the second factor is set up, a session opens only its
+/// setup: the password alone is not to open the app for longer than that.
 pub async fn gate(State(auth): State<Auth>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
     if path == LOGIN_PATH {
         return next.run(request).await;
     }
-    if let Some(token) = cookie_token(request.headers()) {
-        match auth.is_valid(token).await {
-            Ok(true) => return next.run(request).await,
-            Ok(false) => {}
-            Err(error) => {
-                tracing::error!("Checking a session failed: {error:#}");
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            }
+    let is_api = path == "/api" || path.starts_with("/api/");
+    let session = match cookie_token(request.headers()) {
+        Some(token) => auth.is_valid(token).await,
+        None => Ok(false),
+    };
+    match session {
+        Ok(true) => {}
+        Ok(false) if is_api => return StatusCode::UNAUTHORIZED.into_response(),
+        Ok(false) => return Redirect::to(LOGIN_PATH).into_response(),
+        Err(error) => {
+            tracing::error!("Checking a session failed: {error:#}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     }
-    if path == "/api" || path.starts_with("/api/") {
-        StatusCode::UNAUTHORIZED.into_response()
-    } else {
-        Redirect::to(LOGIN_PATH).into_response()
+    if path == SETUP_PATH {
+        return next.run(request).await;
+    }
+    match auth.totp_is_set_up().await {
+        Ok(true) => next.run(request).await,
+        Ok(false) if is_api => StatusCode::FORBIDDEN.into_response(),
+        Ok(false) => Redirect::to(SETUP_PATH).into_response(),
+        Err(error) => {
+            tracing::error!("Checking the second factor failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }

@@ -94,6 +94,29 @@ fly secrets set MY_MONEY_PASSWORD='<the new password>' --app "$FLY_APP"
 Without `--stage` this restarts the machine with the new secret straight away. Sessions started
 with the old password stay valid until they expire (12 hours).
 
+### The second factor (US-3)
+
+The first login after a deployment without a second factor needs only the password. Every page
+then leads to the setup screen: scan its QR code with an authenticator app, or type in the key
+shown under it, and confirm the code the app shows. From then on a login needs the password and
+a current code, and each code works only once. Setting it up ends every other session, because
+they were started with the password alone.
+
+A wrong code with the right password locks the login for a second, and each further wrong code
+in a row doubles that, up to 5 minutes, so a code cannot be guessed within days. While it is
+locked every login is refused, also with the right code, and looks like any other failed login.
+A successful login starts the count again.
+
+The secret is kept in the ledger, because the app has to make the same codes as the phone. A copy
+of the ledger therefore holds the second factor, but not the password.
+
+If the phone is lost, reset the second factor (until there are recovery codes, US-4). The next
+login then needs only the password and leads to the setup again:
+
+```sh
+fly ssh console --app "$FLY_APP" -C 'sqlite3 /data/ledger.db "DELETE FROM totp"'
+```
+
 ### After a deployment
 
 These are platform settings that no test reaches, so check them by hand:
@@ -103,7 +126,9 @@ curl -sI "http://$FLY_APP.fly.dev/" | head -3              # 301 to https://
 curl -sI "https://$FLY_APP.fly.dev/" | head -3             # 303 to /login
 ```
 
-Then log in in the browser: the start page shows the ledger's creation date. The creation date
+Then log in in the browser, with the password and a code from the authenticator app (on the first
+deployment with US-3, set up the second factor first): the start page shows the ledger's creation
+date. The creation date
 is written once, when the ledger is first created. If it is the same after a redeploy, the volume
 was kept.
 
