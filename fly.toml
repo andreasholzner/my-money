@@ -1,0 +1,63 @@
+# The deployed app on Fly.io (US-1, ADR-0007).
+#
+# No `app = …` here: the app name is the hostname and is kept out of the
+# repository. `scripts/deploy.sh` takes it from `FLY_APP`; see
+# docs/deployment.md.
+
+primary_region = "arn"
+
+# Stopping sends SIGTERM (the server handles it and SIGINT), then allows 30 s
+# for requests in flight to finish and the ledger to close before the kill.
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# One machine on one volume: `rolling` stops the old machine, starts the new
+# one and waits for the TCP check. No `release_command`: it runs without the
+# volume, so migrations run on boot. High availability is off via `--ha=false`
+# in scripts/deploy.sh.
+[deploy]
+  strategy = "rolling"
+
+# The ledger and the statement archive. Daily snapshots, plus one before
+# every deploy (scripts/deploy.sh), kept two weeks.
+[mounts]
+  source = "data"
+  destination = "/data"
+  snapshot_retention = 14
+  initial_size = "1gb"
+  auto_extend_size_threshold = 90
+  auto_extend_size_increment = "1gb"
+  auto_extend_size_limit = "5gb"
+
+# `[[services]]` rather than `[http_service]` for the TCP check: the server
+# binds only once the ledger is open and migrated, so an open port means a
+# finished boot.
+[[services]]
+  protocol = "tcp"
+  internal_port = 3000
+  # Stopped when idle, started by the next request (US-1).
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  # Plain HTTP is only ever answered with a redirect to HTTPS (US-1).
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+    force_https = true
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+
+  [[services.tcp_checks]]
+    interval = "15s"
+    timeout = "2s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

@@ -1,0 +1,43 @@
+use my_money::{config, http, ledger::Ledger};
+use tokio::net::TcpListener;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "my_money=info".into()),
+        )
+        .init();
+
+    let addr = config::bind_addr()?;
+    let ledger = Ledger::open(&config::data_dir()).await?;
+
+    // Bound only once the ledger is open and migrated: on Fly.io the TCP
+    // check then means a finished boot, and a release that cannot boot fails
+    // its deployment.
+    let listener = TcpListener::bind(addr).await?;
+    tracing::info!("my-money listening on http://{}", listener.local_addr()?);
+    axum::serve(listener, http::router(ledger.clone()))
+        .with_graceful_shutdown(stop_signal())
+        .await?;
+
+    ledger.close().await?;
+    tracing::info!("my-money stopped");
+    Ok(())
+}
+
+/// Resolves on SIGTERM, which Fly.io sends when it stops an idle machine
+/// (`kill_signal` in fly.toml), or SIGINT (Ctrl-C). The server then stops
+/// accepting, finishes the requests in flight, and `main` closes the ledger.
+async fn stop_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut terminate = signal(SignalKind::terminate()).expect("SIGTERM handler");
+    let mut interrupt = signal(SignalKind::interrupt()).expect("SIGINT handler");
+    tokio::select! {
+        _ = terminate.recv() => {}
+        _ = interrupt.recv() => {}
+    }
+    tracing::info!("Stop signal received; finishing requests in flight");
+}

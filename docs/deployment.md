@@ -1,0 +1,110 @@
+# Deployment: running my-money on Fly.io (US-1)
+
+my-money is one Rust binary. The ledger (one SQLite file) and the statement archive (files) live
+in one data directory, which on Fly.io is a persistent volume
+([ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)). The setup follows trip-archive's.
+
+## Running it on the notebook
+
+```sh
+cargo run
+```
+
+| Variable             | Default          | Purpose                                                                                                         |
+|----------------------|------------------|-----------------------------------------------------------------------------------------------------------------|
+| `MY_MONEY_DATA_DIR`  | `./data`         | The ledger (`ledger.db`) and the statement archive (`archive/`). Created on the first start.                    |
+| `MY_MONEY_BIND_ADDR` | `127.0.0.1:3000` | Where to listen, as `IP:port`. Loopback unless set; the container sets `0.0.0.0:3000`. Anything else refuses the boot. |
+| `RUST_LOG`           | `my_money=info`  | The usual `tracing-subscriber` filter.                                                                          |
+
+Note that `./data` also holds the KMyMoney file; the app only adds `ledger.db` and `archive/`
+beside it. Set `MY_MONEY_DATA_DIR` to keep a trial run apart.
+
+## On Fly.io
+
+- **Image** (`Dockerfile`): the static musl binary on Alpine, which adds only a shell and the
+  `sqlite3` CLI. It is built on Fly's remote builder with a pinned Rust version, so the notebook
+  needs `flyctl` and `jq` and nothing else.
+- **Machine** (`fly.toml`): one `shared-cpu-1x` machine with 256 MB in `arn` (Stockholm). It is
+  stopped when idle and started by the next request. Stopping sends `SIGTERM`: the server
+  finishes the requests in flight and closes the ledger, so its WAL is folded into the database
+  file.
+- **Volume**: `/data`, holding the ledger and the statement archive. It starts at 1 GB and grows
+  by 1 GB at a time up to 5 GB. Snapshots are taken daily and before every deploy, and kept 14
+  days.
+- **Address**: `https://<app>.fly.dev` with Fly's certificate. Fly's edge answers plain HTTP
+  with a redirect to HTTPS, so the request never reaches the app.
+- **Health check**: a TCP check on port 3000. The server binds only once the ledger is open and
+  migrated, so a release that cannot boot fails the deployment.
+
+### Exactly one machine
+
+SQLite on a volume allows one writer, and a volume belongs to one machine. A second machine would
+get a volume of its own: two ledgers drifting apart behind one address. So `scripts/deploy.sh`
+deploys with `--ha=false` and refuses to run when the app has more than one machine. That means a
+deployment has a few seconds of downtime, and there is no failover.
+
+### The app name
+
+The app name is the hostname. It stays out of the repository: `fly.toml` has no `app` line, and
+the deploy script reads the name from `FLY_APP`. Set it before any command below:
+
+```sh
+export FLY_APP=<the app name>
+```
+
+### First-time setup
+
+```sh
+curl -L https://fly.io/install.sh | sh    # flyctl
+fly auth login
+fly apps create "$FLY_APP"
+scripts/deploy.sh                          # creates the machine and the volume
+```
+
+If the first deploy complains that there is no volume named `data`, create it and deploy again:
+
+```sh
+fly volumes create data --region arn --size 1 --app "$FLY_APP"
+```
+
+There are no secrets yet; the login (US-2) brings the first.
+
+### Deploying a change
+
+```sh
+scripts/deploy.sh
+```
+
+It refuses to run with uncommitted changes, because `fly deploy` ships the directory as it is on
+disk. It also refuses to run with more than one machine. It snapshots the volume and waits for the
+snapshot before deploying, so an image can be rolled back past a migration it ran.
+
+### After a deployment
+
+These are platform settings that no test reaches, so check them by hand:
+
+```sh
+curl -sI "http://$FLY_APP.fly.dev/" | head -3              # 301 to https://
+curl -s  "https://$FLY_APP.fly.dev/" | grep Haushaltsbuch       # the ledger's creation date
+```
+
+The creation date is written once, when the ledger is first created. If it is the same after a
+redeploy, the volume was kept.
+
+Then check that the machine stops when idle and wakes on the next request. After a few minutes
+without requests:
+
+```sh
+fly machines list --app "$FLY_APP"                                                   # state: stopped
+fly logs --app "$FLY_APP" --no-tail | tail -3                                        # "my-money stopped"
+curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' "https://$FLY_APP.fly.dev/"   # 200, about 1 s
+```
+
+### Looking inside
+
+```sh
+fly ssh console --app "$FLY_APP"
+sqlite3 /data/ledger.db
+```
+
+`fly ssh console` needs a running machine; any request wakes it.

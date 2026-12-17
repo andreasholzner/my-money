@@ -1,0 +1,7 @@
+# Only the sources go to the builder: never the owner's financial data.
+/target/
+/data/
+/docs/
+/.git/
+/.idea/
+*.md
