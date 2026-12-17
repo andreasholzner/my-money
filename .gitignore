@@ -17,3 +17,5 @@ out/
 
 # project specific
 /data/
+/TODO.md
+.env
