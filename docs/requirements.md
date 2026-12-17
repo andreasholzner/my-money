@@ -1,0 +1,522 @@
+# my-money — Requirements & User Stories
+
+## Purpose
+
+A personal ledger for one household that replaces KMyMoney: bank statements are uploaded as PDFs and imported, transactions are categorized with as little work as possible, every account is reconciled against its statements, and the result can be looked at on desktop and phone.
+
+- **In scope:** the owner's current, savings and securities accounts at DNB, N26, DKB, VPS and Union Investment; the history converted from KMyMoney; the statements and bank documents themselves; reports on spending and investments.
+- **Out of scope:** cash spending; other users; online banking access; tax returns.
+
+Related: [GLOSSARY.md](../GLOSSARY.md) for the terms used here, [adr/](adr/) for the decisions, [prototypes/ledger-app-checklist.md](prototypes/ledger-app-checklist.md) for the evaluation of Sure and Wealthfolio, [finance.md](../finance.md) for the original brainstorm.
+
+**Guiding requirements**
+
+- **Statements own the facts.** Dates, amounts, statement texts and balances come only from statements (or KMyMoney up to 31.12.2024) and are never edited ([ADR-0008](adr/0008-facts-come-only-from-statements.md)).
+- **The owner sets only interpretations, through controls.** Categories, payees, splits, transfers and filing are changed in the UI, never by editing text.
+- **Automatic where unambiguous, review otherwise.** The app decides by itself only when there is one possible answer, marks what it decided, and asks about everything else.
+- **Everything works on the phone.** Every task can be done on the phone, with less comfort than on the desktop accepted ([ADR-0006](adr/0006-dioxus-spa.md)).
+- **German and Norwegian.** Every text the app shows exists in both languages; bank texts are never translated.
+- **Nothing runs on a schedule.** The app works only when it is used, fetches data on demand and never notifies; it shows what needs doing when opened ([ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)).
+- **Real data stays private.** Real statements and the KMyMoney file never go into the repo; tests use dummy data shaped like the real one.
+
+## Actors
+
+- **The owner** — a German living in Norway, the app's only user; uploads statements every few months, categorizes and looks back on desktop and phone, and pulls backups from the notebook.
+
+## Scheduling
+
+Tracks progress on work that spans several dependent stories: each step names the stories it covers and why it comes where it does. Only what is not yet done is listed: a step leaves this table when its stories ship. Each story's own state is recorded with the story and in the [story index](#story-index) below.
+
+| Step | Stories | Why here |
+|------|---------|----------|
+| 1    | US-1–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
+| 2    | US-17–US-49 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. |
+| 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
+| 4    | US-54–US-62 | Securities: trades are rare now, so they come after the everyday accounts. |
+
+## Story index
+
+**State:** ✅ done · 🚧 in progress · 📋 planned · ⏳ backlog (not planned but not descoped) · 🚫 de-scoped
+
+Stories are grouped by the part of the workflow they are about; a story's ID never changes.
+
+| ID                                                           | State | Story                                       | Area                              |
+|--------------------------------------------------------------|-------|---------------------------------------------|-----------------------------------|
+| [US-1](#us-1--deploy-the-app-to-flyio)                       | 📋    | Deploy the app to Fly.io                    | [Platform](#platform)             |
+| [US-2](#us-2--log-in-with-a-password)                        | 📋    | Log in with a password                      | [Platform](#platform)             |
+| [US-3](#us-3--second-factor-with-totp)                       | 📋    | Second factor with TOTP                     | [Platform](#platform)             |
+| [US-4](#us-4--recovery-codes)                                | 📋    | Recovery codes                              | [Platform](#platform)             |
+| [US-5](#us-5--stay-logged-in-per-device)                     | 📋    | Stay logged in per device                   | [Platform](#platform)             |
+| [US-6](#us-6--use-the-app-on-the-phone)                      | 📋    | Use the app on the phone                    | [Platform](#platform)             |
+| [US-7](#us-7--switch-between-german-and-norwegian)           | 📋    | Switch between German and Norwegian         | [Platform](#platform)             |
+| [US-8](#us-8--backup-endpoint)                               | 📋    | Backup endpoint                             | [Platform](#platform)             |
+| [US-9](#us-9--open-format-export-in-the-backup)              | 📋    | Open-format export in the backup            | [Platform](#platform)             |
+| [US-10](#us-10--backup-binary-on-the-notebook)               | 📋    | Backup binary on the notebook               | [Platform](#platform)             |
+| [US-11](#us-11--things-to-do)                                | 📋    | Things to do                                | [Platform](#platform)             |
+| [US-12](#us-12--remind-of-an-overdue-backup)                 | 📋    | Remind of an overdue backup                 | [Platform](#platform)             |
+| [US-13](#us-13--convert-kmymoney-accounts-and-transactions)  | 📋    | Convert KMyMoney accounts and transactions  | [History](#history)               |
+| [US-14](#us-14--categories-in-german-and-norwegian)          | 📋    | Categories in German and Norwegian          | [History](#history)               |
+| [US-15](#us-15--map-kmymoneys-categories)                    | 📋    | Map KMyMoney's categories                   | [History](#history)               |
+| [US-16](#us-16--browse-accounts-and-transactions)            | 📋    | Browse accounts and transactions            | [History](#history)               |
+| [US-17](#us-17--upload-statements-in-a-batch)                | 📋    | Upload statements in a batch                | [Statements](#statements)         |
+| [US-18](#us-18--recognize-uploaded-documents)                | 📋    | Recognize uploaded documents                | [Statements](#statements)         |
+| [US-19](#us-19--ask-when-recognition-fails)                  | 📋    | Ask when recognition fails                  | [Statements](#statements)         |
+| [US-20](#us-20--statement-archive)                           | 📋    | Statement archive                           | [Statements](#statements)         |
+| [US-21](#us-21--file-bank-documents)                         | 📋    | File bank documents                         | [Statements](#statements)         |
+| [US-22](#us-22--refile-a-document)                           | 📋    | Refile a document                           | [Statements](#statements)         |
+| [US-23](#us-23--import-dnb-current-account-statements)       | 📋    | Import DNB current account statements       | [Statements](#statements)         |
+| [US-24](#us-24--import-dnb-savings-account-statements)       | 📋    | Import DNB savings account statements       | [Statements](#statements)         |
+| [US-25](#us-25--import-n26-statements)                       | 📋    | Import N26 statements                       | [Statements](#statements)         |
+| [US-26](#us-26--import-dkb-statements)                       | 📋    | Import DKB statements                       | [Statements](#statements)         |
+| [US-27](#us-27--import-a-statement-only-once)                | 📋    | Import a statement only once                | [Statements](#statements)         |
+| [US-28](#us-28--re-import-after-an-importer-fix)             | 📋    | Re-import after an importer fix             | [Statements](#statements)         |
+| [US-29](#us-29--check-the-importers-against-kmymoney)        | 📋    | Check the importers against KMyMoney        | [Statements](#statements)         |
+| [US-30](#us-30--show-missing-statements)                     | 📋    | Show missing statements                     | [Statements](#statements)         |
+| [US-31](#us-31--check-a-statements-completeness)             | 📋    | Check a statement's completeness            | [Reconciliation](#reconciliation) |
+| [US-32](#us-32--check-continuity-between-statements)         | 📋    | Check continuity between statements         | [Reconciliation](#reconciliation) |
+| [US-33](#us-33--check-the-first-statement-against-kmymoney)  | 📋    | Check the first statement against KMyMoney  | [Reconciliation](#reconciliation) |
+| [US-34](#us-34--flag-unreconciled-statements)                | 📋    | Flag unreconciled statements                | [Reconciliation](#reconciliation) |
+| [US-35](#us-35--derive-the-payee-from-the-statement-text)    | 📋    | Derive the payee from the statement text    | [Categorizing](#categorizing)     |
+| [US-36](#us-36--look-through-intermediaries)                 | 📋    | Look through intermediaries                 | [Categorizing](#categorizing)     |
+| [US-37](#us-37--rename-and-merge-payees)                     | 📋    | Rename and merge payees                     | [Categorizing](#categorizing)     |
+| [US-38](#us-38--categorize-unambiguous-payees-automatically) | 📋    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
+| [US-39](#us-39--propose-a-category)                          | 📋    | Propose a category                          | [Categorizing](#categorizing)     |
+| [US-40](#us-40--to-review-list)                              | 📋    | To-review list                              | [Categorizing](#categorizing)     |
+| [US-41](#us-41--set-a-category-with-taps)                    | 📋    | Set a category with taps                    | [Categorizing](#categorizing)     |
+| [US-42](#us-42--split-a-transaction)                         | 📋    | Split a transaction                         | [Categorizing](#categorizing)     |
+| [US-43](#us-43--create-and-rename-categories)                | 📋    | Create and rename categories                | [Categorizing](#categorizing)     |
+| [US-44](#us-44--match-transfers-in-one-currency)             | 📋    | Match transfers in one currency             | [Transfers](#transfers)           |
+| [US-45](#us-45--exchange-rates-on-demand)                    | 📋    | Exchange rates on demand                    | [Transfers](#transfers)           |
+| [US-46](#us-46--match-transfers-between-currencies)          | 📋    | Match transfers between currencies          | [Transfers](#transfers)           |
+| [US-47](#us-47--review-proposed-transfers)                   | 📋    | Review proposed transfers                   | [Transfers](#transfers)           |
+| [US-48](#us-48--open-transfers)                              | 📋    | Open transfers                              | [Transfers](#transfers)           |
+| [US-49](#us-49--record-the-exchange-cost)                    | 📋    | Record the exchange cost                    | [Transfers](#transfers)           |
+| [US-50](#us-50--spending-by-category)                        | 📋    | Spending by category                        | [Looking back](#looking-back)     |
+| [US-51](#us-51--drill-down-into-a-category)                  | 📋    | Drill down into a category                  | [Looking back](#looking-back)     |
+| [US-52](#us-52--category-trends)                             | 📋    | Category trends                             | [Looking back](#looking-back)     |
+| [US-53](#us-53--switch-the-reporting-currency)               | 📋    | Switch the reporting currency               | [Looking back](#looking-back)     |
+| [US-54](#us-54--convert-kmymoney-securities)                 | 📋    | Convert KMyMoney securities                 | [Securities](#securities)         |
+| [US-55](#us-55--import-vps-statements)                       | 📋    | Import VPS statements                       | [Securities](#securities)         |
+| [US-56](#us-56--import-union-investment-statements)          | 📋    | Import Union Investment statements          | [Securities](#securities)         |
+| [US-57](#us-57--holdings-with-fifo-cost-basis)               | 📋    | Holdings with FIFO cost basis               | [Securities](#securities)         |
+| [US-58](#us-58--prices-from-statements)                      | 📋    | Prices from statements                      | [Securities](#securities)         |
+| [US-59](#us-59--prices-on-demand)                            | 📋    | Prices on demand                            | [Securities](#securities)         |
+| [US-60](#us-60--enter-a-price-by-hand)                       | 📋    | Enter a price by hand                       | [Securities](#securities)         |
+| [US-61](#us-61--table-of-all-securities)                     | 📋    | Table of all securities                     | [Securities](#securities)         |
+| [US-62](#us-62--securities-as-a-graph)                       | 📋    | Securities as a graph                       | [Securities](#securities)         |
+| [US-63](#us-63--import-statements-from-inactive-banks)       | ⏳    | Import statements from inactive banks       | [Statements](#statements)         |
+| [US-64](#us-64--check-the-årsoppgave)                        | ⏳    | Check the årsoppgave                        | [Statements](#statements)         |
+| [US-65](#us-65--tax-figures)                                 | ⏳    | Tax figures                                 | [Securities](#securities)         |
+| [US-66](#us-66--log-in-with-a-passkey)                       | ⏳    | Log in with a passkey                       | [Platform](#platform)             |
+| [US-67](#us-67--richer-visualizations)                       | ⏳    | Richer visualizations                       | [Looking back](#looking-back)     |
+| [US-68](#us-68--budgets)                                     | ⏳    | Budgets                                     | [Looking back](#looking-back)     |
+
+### Maintaining this file
+
+- A new story takes the next free ID — one above the highest in the table — and goes under the area it is about, in ID order, as `### US-N — Title`. It also gets a row in the table above.
+- When a story's state changes, update the state icon both in the story and in the table.
+- A story keeps its title once given: the table links to the story by its heading.
+- A story whose criteria are not yet worked out carries **Notes** instead of **Acceptance criteria**; the label changes when the story is refined.
+- Marking a story done changes only its state icon; it leaves the Scheduling table with it.
+- Principles that apply across stories go into ADRs in [adr/](adr/), not into stories.
+
+## Platform
+
+### US-1 — Deploy the app to Fly.io
+
+**Planned 📋** — As the owner, I want an empty app running on Fly.io that stops when idle and starts on the next request, so hosting costs about €1–2 a month.
+
+**Acceptance criteria:**
+- The app answers over HTTPS on its Fly.io address; plain HTTP redirects to HTTPS.
+- After a few minutes without requests the machine is stopped; the next request starts it and gets an answer.
+- The ledger and documents live on a persistent volume that survives a redeploy.
+
+**Decisions:** US-1 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
+
+### US-2 — Log in with a password
+
+**Planned 📋** — As the owner, I want to log in with one password, so nobody else can open my finances.
+
+**Acceptance criteria:**
+- Without a valid session every page and API call is refused and the login screen is shown.
+- The right password starts a session; a wrong one is refused without saying more.
+
+### US-3 — Second factor with TOTP
+
+**Planned 📋** — As the owner, I want to confirm a login with a code from my authenticator app, so a stolen password alone is not enough.
+
+**Acceptance criteria:**
+- TOTP is set up once by scanning a QR code shown by the app and confirming one code.
+- Once set up, a login needs the password and a valid current code.
+
+**Decisions:** US-3 → [ADR-0002](adr/0002-ledger-lives-on-the-server.md)
+
+### US-4 — Recovery codes
+
+**Planned 📋** — As the owner, I want a few one-time recovery codes, so I can still log in when my phone is lost.
+
+**Acceptance criteria:**
+- Recovery codes are shown once when TOTP is set up.
+- Each code replaces the TOTP code for exactly one login, then stops working.
+
+### US-5 — Stay logged in per device
+
+**Planned 📋** — As the owner, I want to stay logged in on a device for 30 days, so I don't type the code on every visit.
+
+**Acceptance criteria:**
+- A session on one device lasts 30 days without asking again.
+- One action ends all sessions on all devices.
+
+### US-6 — Use the app on the phone
+
+**Planned 📋** — As the owner, I want to use the app in the phone's browser and add it to the home screen, so I can do everything from the phone, with less comfort accepted.
+
+**Acceptance criteria:**
+- Every screen is usable at phone width without horizontal scrolling.
+- The app can be added to the home screen and opens without browser bars.
+
+**Decisions:** US-6 → [ADR-0006](adr/0006-dioxus-spa.md)
+
+### US-7 — Switch between German and Norwegian
+
+**Planned 📋** — As the owner, I want to switch the app's language between German and Norwegian at any time, so I can use either of my languages.
+
+**Acceptance criteria:**
+- All texts of the app exist in German and Norwegian; there is no English in the app.
+- Switching takes effect at once and is remembered.
+- Dates and numbers follow the chosen language; bank texts are never translated.
+
+### US-8 — Backup endpoint
+
+**Planned 📋** — As the owner, I want an endpoint that delivers a complete, consistent backup, so the data can be restored after any loss.
+
+**Acceptance criteria:**
+- The endpoint is reachable only with a valid login.
+- It delivers a consistent snapshot of the ledger, even while the app is in use, and all statements and bank documents.
+
+**Decisions:** US-8 → [ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)
+
+### US-9 — Open-format export in the backup
+
+**Planned 📋** — As the owner, I want the backup to contain an export of the ledger in an open format, so my data stays readable without the app.
+
+**Acceptance criteria:**
+- The backup contains accounts, transactions with their categories, payees and transfers as CSV or JSON.
+
+**Decisions:** US-9 → [ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)
+
+### US-10 — Backup binary on the notebook
+
+**Planned 📋** — As the owner, I want a command-line program on my notebook that pulls the backup into a configured folder, so borg can back it up, by hand or from cron.
+
+**Acceptance criteria:**
+- One command pulls the backup from the app into the configured folder.
+- A failed or incomplete download is reported and does not replace the previous backup.
+
+**Decisions:** US-10 → [ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)
+
+### US-11 — Things to do
+
+**Planned 📋** — As the owner, I want the start screen to show what most likely needs doing, so the app never has to notify me.
+
+**Notes:** Collects the items other stories add: missing statements, the to-review list, unreconciled statements, an overdue backup. The first version shows only the overdue backup.
+
+**Decisions:** US-11 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
+
+### US-12 — Remind of an overdue backup
+
+**Planned 📋** — As the owner, I want a reminder among the things to do when the last pulled backup is too old, so I don't forget it.
+
+**Acceptance criteria:**
+- The app shows when the last backup was pulled.
+- After 14 days without a backup, a reminder appears among the things to do.
+
+### US-66 — Log in with a passkey
+
+**Backlog ⏳** — As the owner, I want to log in with a passkey, so logging in is easier and still safe.
+
+## History
+
+### US-13 — Convert KMyMoney accounts and transactions
+
+**Planned 📋** — As the owner, I want my accounts and transactions from KMyMoney up to 31.12.2024 in the ledger, so my history since 2005 is not lost.
+
+**Acceptance criteria:**
+- All accounts, with their currency, and all transactions up to 31.12.2024 are taken over.
+- Every account's balance on 31.12.2024 equals KMyMoney's.
+- Transactions after 31.12.2024 in KMyMoney are not taken over.
+
+**Notes:** Real data stays local (Privacy in finance.md).
+
+### US-14 — Categories in German and Norwegian
+
+**Planned 📋** — As the owner, I want one set of categories, each with a German and a Norwegian name, so categories work the same for all currencies.
+
+**Acceptance criteria:**
+- Every category has a German and a Norwegian name; both are required.
+- Categories can be nested one level (category and subcategory).
+
+### US-15 — Map KMyMoney's categories
+
+**Planned 📋** — As the owner, I want to map each KMyMoney category onto the new set in one table I confirm once, so the German and Norwegian duplicate trees become one.
+
+**Acceptance criteria:**
+- Every KMyMoney category used by a converted transaction is mapped to exactly one new category.
+- Converted transactions carry the mapped category.
+- The mapping can be changed later; that changes only interpretations.
+
+**Notes:** 179 categories in KMyMoney, 79 used since 2022, in a German and a Norwegian tree.
+
+### US-16 — Browse accounts and transactions
+
+**Planned 📋** — As the owner, I want to see my accounts with their balances and each account's transactions, so I can look at my history.
+
+**Acceptance criteria:**
+- The account list shows each account's current balance in its currency.
+- An account's transactions are listed newest first, with date, payee, amount, category and running balance.
+
+## Statements
+
+### US-17 — Upload statements in a batch
+
+**Planned 📋** — As the owner, I want to upload many PDFs at once from desktop or phone, so importing several months is one step.
+
+**Notes:** No watched inbox folder in ownCloud.
+
+### US-18 — Recognize uploaded documents
+
+**Planned 📋** — As the owner, I want the app to recognize bank, account, period and type of each uploaded PDF, so I don't file anything by hand.
+
+### US-19 — Ask when recognition fails
+
+**Planned 📋** — As the owner, I want to be asked only about documents the app cannot recognize, so nothing is filed wrong silently.
+
+### US-20 — Statement archive
+
+**Planned 📋** — As the owner, I want every uploaded statement kept and filed by bank, account and period, and openable as PDF, so I no longer keep my own archive.
+
+**Notes:** Replaces the folder hierarchy in ownCloud.
+
+### US-21 — File bank documents
+
+**Planned 📋** — As the owner, I want other documents from my banks stored and filed by bank and account, without being read, so all my finance documents are in one place.
+
+### US-22 — Refile a document
+
+**Planned 📋** — As the owner, I want to correct a document's recognized bank, account, period or type, so a wrong recognition can be fixed.
+
+### US-23 — Import DNB current account statements
+
+**Planned 📋** — As the owner, I want transactions imported from DNB current account statements, so I no longer type them in.
+
+**Notes:** Columns "Ut av konto" / "Inn på konto"; pdftotext works on them (finance.md).
+
+### US-24 — Import DNB savings account statements
+
+**Planned 📋** — As the owner, I want transactions imported from DNB savings account statements, so savings are in the ledger without typing.
+
+**Notes:** Statements cover longer periods.
+
+### US-25 — Import N26 statements
+
+**Planned 📋** — As the owner, I want transactions imported from N26 statements, so my EUR account needs no typing.
+
+**Notes:** Descriptions span several lines (payee, IBAN, reference).
+
+### US-26 — Import DKB statements
+
+**Planned 📋** — As the owner, I want transactions imported from DKB statements, so the account I use between Germany and Norway needs no typing.
+
+### US-27 — Import a statement only once
+
+**Planned 📋** — As the owner, I want uploading the same statement again to change nothing, so batches can overlap safely.
+
+### US-28 — Re-import after an importer fix
+
+**Planned 📋** — As the owner, I want to import a statement again after its importer was fixed, keeping my categories and other interpretations, so mistakes in facts can be corrected.
+
+**Decisions:** US-28 → [ADR-0008](adr/0008-facts-come-only-from-statements.md)
+
+### US-29 — Check the importers against KMyMoney
+
+**Planned 📋** — As the owner, I want the transactions imported from the January–March 2025 statements compared with KMyMoney, so I can trust the importers before retiring KMyMoney.
+
+**Notes:** KMyMoney was reconciled up to 31.03.2025.
+
+### US-30 — Show missing statements
+
+**Planned 📋** — As the owner, I want the things to do to list statements I most likely have not uploaded yet, so gaps are noticed.
+
+### US-63 — Import statements from inactive banks
+
+**Backlog ⏳** — As the owner, I want importers for banks I no longer use, so their old statements can be checked against the converted history.
+
+**Notes:** Less important; the history comes from KMyMoney.
+
+### US-64 — Check the årsoppgave
+
+**Backlog ⏳** — As the owner, I want the annual tax summaries read and checked against the ledger, so differences are found before the tax return.
+
+## Reconciliation
+
+### US-31 — Check a statement's completeness
+
+**Planned 📋** — As the owner, I want each statement's opening balance plus its transactions checked against its closing balance, so a misread statement is found.
+
+### US-32 — Check continuity between statements
+
+**Planned 📋** — As the owner, I want each statement's opening balance checked against the previous statement's closing balance, so a missing statement is found.
+
+### US-33 — Check the first statement against KMyMoney
+
+**Planned 📋** — As the owner, I want the first statement after the cutover checked against KMyMoney's balance on 31.12.2024, so the conversion and the imports fit together.
+
+### US-34 — Flag unreconciled statements
+
+**Planned 📋** — As the owner, I want a statement that fails a check imported anyway but flagged with the difference and the likely reason until resolved, so nothing blocks my work and nothing is hidden.
+
+**Notes:** Transactions from a statement that fails the completeness check are marked as possibly changing.
+
+## Categorizing
+
+### US-35 — Derive the payee from the statement text
+
+**Planned 📋** — As the owner, I want a clean payee name derived from the statement text, which is kept unchanged, so one shop is one payee whatever branch or card appears.
+
+### US-36 — Look through intermediaries
+
+**Planned 📋** — As the owner, I want the party behind Vipps or PayPal as the payee, so such payments can be categorized like any other.
+
+### US-37 — Rename and merge payees
+
+**Planned 📋** — As the owner, I want to rename a payee and merge two payees into one, so the payee list stays clean.
+
+### US-38 — Categorize unambiguous payees automatically
+
+**Planned 📋** — As the owner, I want a transaction categorized automatically when its payee has always had the same category, visibly marked, so I only look at the rest.
+
+### US-39 — Propose a category
+
+**Planned 📋** — As the owner, I want the most likely category proposed for a transaction whose payee is ambiguous, so confirming is one tap.
+
+### US-40 — To-review list
+
+**Planned 📋** — As the owner, I want a list of transactions with a proposed or missing category, so I can work through them, also on the phone.
+
+### US-41 — Set a category with taps
+
+**Planned 📋** — As the owner, I want to set or change a transaction's category with a few taps, so categorizing works well on the phone.
+
+### US-42 — Split a transaction
+
+**Planned 📋** — As the owner, I want to split a transaction into parts with their own categories, so a shopping trip with groceries and household goods is counted right.
+
+### US-43 — Create and rename categories
+
+**Planned 📋** — As the owner, I want to create, rename and move categories, always with a German and a Norwegian name, so the category set can grow.
+
+## Transfers
+
+### US-44 — Match transfers in one currency
+
+**Planned 📋** — As the owner, I want the two legs of a transfer between my accounts in the same currency matched automatically when unambiguous, so transfers are not counted as income or spending.
+
+### US-45 — Exchange rates on demand
+
+**Planned 📋** — As the owner, I want exchange rates fetched when a view needs them and kept, so conversions work without a schedule.
+
+**Decisions:** US-45 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
+
+### US-46 — Match transfers between currencies
+
+**Planned 📋** — As the owner, I want the two legs of a NOK↔EUR transfer matched automatically when their amounts fit the day's exchange rate and there is only one candidate, so cross-currency transfers need no work.
+
+### US-47 — Review proposed transfers
+
+**Planned 📋** — As the owner, I want to confirm or reject a proposed transfer when the match is ambiguous, so wrong matches are not made silently.
+
+### US-48 — Open transfers
+
+**Planned 📋** — As the owner, I want a transfer leg whose other statement is not imported yet kept as an open transfer, so it is neither income nor spending meanwhile.
+
+### US-49 — Record the exchange cost
+
+**Planned 📋** — As the owner, I want the exchange cost of a cross-currency transfer recorded as spending under its own category, so the bank's exchange rate does not make money vanish.
+
+**Notes:** As done in KMyMoney.
+
+## Looking back
+
+### US-50 — Spending by category
+
+**Planned 📋** — As the owner, I want income and spending per category for a month, a year or a custom period, so I can see where my money went.
+
+### US-51 — Drill down into a category
+
+**Planned 📋** — As the owner, I want to open a category's transactions from a report, so I can see what is behind a number.
+
+### US-52 — Category trends
+
+**Planned 📋** — As the owner, I want chosen categories per month or per year over all years as a chart and a table, so I can see how my spending changes.
+
+**Notes:** Sure's preview "Category trends" was the starting point; it should be better.
+
+### US-53 — Switch the reporting currency
+
+**Planned 📋** — As the owner, I want to switch reports between NOK and EUR, every amount converted at its own day's rate, so totals over currencies are right.
+
+**Notes:** Wealthfolio's one rate per report was 4.7% off over 2022–2025.
+
+### US-67 — Richer visualizations
+
+**Backlog ⏳** — As the owner, I want more charts, such as those in Wealthfolio, so patterns are easier to see.
+
+### US-68 — Budgets
+
+**Backlog ⏳** — As the owner, I want monthly budgets per category, so I can compare spending with a plan.
+
+## Securities
+
+### US-54 — Convert KMyMoney securities
+
+**Planned 📋** — As the owner, I want my securities, trades, dividends and prices from KMyMoney up to 31.12.2024 in the ledger, so my investment history is not lost.
+
+**Notes:** Depots: ADIG (closed 2006), DiBa, UniProfiRente, DNB aksjesparekonto; funds in EUR, USD and NOK; Bouvet.
+
+### US-55 — Import VPS statements
+
+**Planned 📋** — As the owner, I want trades and dividends imported from VPS statements, so my employer shares need no typing, historic ones included.
+
+### US-56 — Import Union Investment statements
+
+**Planned 📋** — As the owner, I want my UniProfiRente transactions imported from Union Investment statements, so the Riester contract is in the ledger.
+
+### US-57 — Holdings with FIFO cost basis
+
+**Planned 📋** — As the owner, I want each security's quantity, cost basis and realized gains computed first in, first out, so the numbers match how gains are taxed.
+
+### US-58 — Prices from statements
+
+**Planned 📋** — As the owner, I want prices printed on statements taken as prices, so values need no online source where a statement has them.
+
+### US-59 — Prices on demand
+
+**Planned 📋** — As the owner, I want prices of listed securities fetched online when a view needs them and kept, so values between statements are current.
+
+**Decisions:** US-59 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
+
+### US-60 — Enter a price by hand
+
+**Planned 📋** — As the owner, I want to enter a price by hand as a last resort, so a security without any source still has a value.
+
+### US-61 — Table of all securities
+
+**Planned 📋** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
+
+### US-62 — Securities as a graph
+
+**Planned 📋** — As the owner, I want to switch the securities table to a graph of their values over time, so I see how my investments developed.
+
+### US-65 — Tax figures
+
+**Backlog ⏳** — As the owner, I want tax figures such as the skjermingsfradrag computed, so I need not work them out myself.

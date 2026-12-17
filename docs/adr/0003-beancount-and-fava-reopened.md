@@ -1,5 +1,7 @@
 # beancount + fava is no longer the plan; Firefly III rejected
 
+**Status:** settled by [ADR-0004](0004-own-app.md): own app.
+
 The brainstorm picked beancount files with fava as the UI. Re-examined, the deciding requirement is that the only manual change, assigning a category, happens through UI controls and never by editing text. fava can only recategorize by editing the beancount source of an entry, so fava as the only UI fails. beancount was never a requirement in itself, only a format that looked good in a first test. Firefly III, the strongest app with click-to-categorize, is rejected because it does not track securities (its documentation says so), and full securities tracking (quantities, prices, cost basis, value over time) is required. The remaining choice is between Sure (the maintained fork of Maybe Finance), Wealthfolio and an own app; a prototype of Sure and Wealthfolio against the same checklist decides it.
 
 ## Considered Options

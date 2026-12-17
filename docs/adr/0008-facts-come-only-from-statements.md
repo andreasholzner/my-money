@@ -1,0 +1,3 @@
+# Facts come only from statements; the owner sets interpretations
+
+Dates, amounts, statement texts and balances (the facts) come only from imported statements, or from KMyMoney for the time up to 31.12.2024, and cannot be edited in the app. If an import gets them wrong, the importer is fixed and the statement imported again. Everything the owner sets (category, payee, splits, whether two legs form a transfer, how a document is filed) is an interpretation, changed only through the app's controls. This keeps the ledger provably equal to the statements, which is what makes automatic reconciliation meaningful; a reader may otherwise wonder why there is no way to correct an amount.

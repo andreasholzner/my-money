@@ -1,0 +1,3 @@
+# Backups are pulled by a binary on the notebook
+
+Replaces the backup part of [ADR-0002](0002-ledger-lives-on-the-server.md); the master copy stays on the server. The app has no schedule (see [ADR-0007](0007-fly-io-stop-when-idle-sqlite.md)), so it cannot push backups by itself. Instead, as in the owner's trip-archive project, a dedicated backup endpoint delivers everything needed for a restore (a consistent snapshot of the ledger, all statements and bank documents, and an export in an open format), and our own command-line binary on the notebook pulls it, by hand or from cron, into a configured folder that borg backs up. ownCloud plays no part in backups any more. The binary is part of this project and written in Rust like the rest.

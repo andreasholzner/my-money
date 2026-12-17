@@ -46,4 +46,4 @@ Both were tested on 2026-12-16 with the same dummy data. Prototypes and full fin
 
 Owner's impression of Wealthfolio (2026-12-16): unfamiliar, and focused more on securities than on ordinary bank accounts.
 
-Neither fails the gate, so an own app is not needed. The choice between the two is still to be made and recorded in an ADR that settles ADR-0003.
+Neither fails the gate. The owner nevertheless chose an own app (2026-12-17), overriding the rule above on purpose: see [ADR-0004](../adr/0004-own-app.md).

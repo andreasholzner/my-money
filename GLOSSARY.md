@@ -24,8 +24,44 @@ _German_: Buchung
 _Norwegian_: transaksjon
 _Avoid_: Statement, booking, entry, Umsatz
 
+**Cutover**:
+The switch from KMyMoney to statement import: transactions up to 31.12.2024 are taken over from KMyMoney as they are, transactions from 1.1.2025 come from imported statements.
+_German_: Umstellung
+_Norwegian_: overgang
+_Avoid_: Migration, go-live
+
+**Transfer**:
+Money moved between two of the user's own accounts, possibly in different currencies: one movement made of two legs, one on each account's statement. Never counted as income or spending.
+_German_: Umbuchung
+_Norwegian_: overføring
+_Avoid_: Payment, transaction pair
+
+**Open transfer**:
+A transfer whose leg on one account is imported while the other account's statement with the matching leg is not yet.
+_German_: offene Umbuchung
+_Norwegian_: åpen overføring
+_Avoid_: Pending transfer, unmatched transaction
+
+**Exchange cost**:
+The difference between the two legs of a transfer in different currencies, valued at the day's reference rate: what the bank's exchange rate cost (or rarely gained). Counted as spending under its own category, although the transfer itself is not.
+_German_: Wechselkurskosten
+_Norwegian_: vekslingskostnad
+_Avoid_: Fee, FX loss, spread
+
+**Fact**:
+What a statement says about a transaction or an account: date, amount, statement text, balance. Comes only from statements, or from KMyMoney for the time before the cutover, and is never changed by the user.
+_German_: Fakt
+_Norwegian_: faktum
+_Avoid_: Raw data, source data
+
+**Interpretation**:
+What the user decides about the facts: category, payee, splits, whether two legs form a transfer, how a document is filed. Set or changed only through the app's controls, never by editing text.
+_German_: Auslegung
+_Norwegian_: tolkning
+_Avoid_: Annotation, metadata, user data
+
 **Category**:
-The kind of income or expense a transaction is assigned to, used for looking back at spending. One set of categories serves all currencies. The only thing the user sets by hand, and only through a UI, never by editing text.
+The kind of income or expense a transaction is assigned to, used for looking back at spending. One set of categories serves all currencies; each category has a German and a Norwegian name. An interpretation, set automatically or by the user.
 _German_: Kategorie
 _Norwegian_: kategori
 _Avoid_: Characterization, classification
@@ -36,6 +72,12 @@ _German_: Wertpapier
 _Norwegian_: verdipapir
 _Avoid_: Investment, share, asset
 
+**Price**:
+The value of one unit of a security on a date. Taken from a statement where one states it, otherwise from an online source, and only as a last resort entered by the user.
+_German_: Kurs
+_Norwegian_: kurs
+_Avoid_: Quote, rate, valuation
+
 **Reconciliation**:
 Checking the ledger against a statement: the ledger's balance for that account must match the statement's opening and closing balance, so a missing or wrong transaction is found automatically.
 _German_: Abgleich
@@ -43,13 +85,25 @@ _Norwegian_: avstemming
 _Avoid_: Verification, matching, balance check
 
 **Payee**:
-The other party of a transaction (shop, employer, person), as named on the statement. The main clue for assigning a category automatically.
+The other party of a transaction (shop, employer, person), as a clean name derived from the statement text: one shop is one payee whatever branch or card appears in the text, and a payment through an intermediary (Vipps, PayPal) has the party behind it as payee. The user can rename and merge payees. The main clue for assigning a category automatically.
 _German_: Empfänger
 _Norwegian_: mottaker
 _Avoid_: Merchant, counterparty, recipient
 
+**Statement text**:
+The description of a transaction exactly as printed on the statement, kept unchanged next to the payee derived from it.
+_German_: Buchungstext
+_Norwegian_: transaksjonstekst
+_Avoid_: Memo, description, notes
+
+**Bank document**:
+Any document from a bank that is not a statement, such as an annual tax summary, a change of terms or a notice about a security. Kept in the statement archive, filed by bank and, where it concerns one, by account.
+_German_: Bankdokument
+_Norwegian_: bankdokument
+_Avoid_: Letter, attachment, file
+
 **Statement archive**:
-The user's ownCloud-synced folder hierarchy where all statements are kept as PDFs, one folder per bank, all accounts of a bank together.
+The collection of all statements as PDFs, kept together with the ledger and filed by bank, account and period when a statement is imported. Replaces the folder hierarchy the user used to maintain by hand.
 _German_: Kontoauszugsarchiv
 _Norwegian_: kontoutskriftsarkiv
 _Avoid_: Download folder
