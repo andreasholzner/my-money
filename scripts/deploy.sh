@@ -5,8 +5,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# The app name is the hostname, kept out of the repository.
-: "${FLY_APP:?set FLY_APP to the Fly app name}"
+# The app name is the hostname, kept out of the repository. It must be
+# exported (`export FLY_APP=…`): a plain shell variable does not reach a script.
+: "${FLY_APP:?export FLY_APP with the Fly app name}"
+
+for tool in fly jq; do
+    command -v "$tool" >/dev/null || { echo "Refusing to deploy: $tool is not installed." >&2; exit 1; }
+done
 
 # `fly deploy` ships the directory as it is on disk, so only a clean tree
 # guarantees that what runs is a commit.
@@ -20,7 +25,10 @@ fi
 # machine would get a volume of its own, two ledgers drifting apart behind
 # one address. `--ha=false` keeps the deploy from creating one; this catches
 # one added by other means.
-machines=$(fly machines list --app "$FLY_APP" --quiet | grep -c . || true)
+# Listed first, so a failing `fly` (not logged in, no such app) stops the
+# script here instead of being counted as no machines.
+listed=$(fly machines list --app "$FLY_APP" --quiet)
+machines=$(grep -c . <<<"$listed" || true)
 if (( machines > 1 )); then
     echo "Refusing to deploy: $FLY_APP has $machines machines, and must have exactly one." >&2
     exit 1
@@ -30,7 +38,6 @@ fi
 # rolling an image back past one needs the volume as it was. Taken while the
 # old machine runs, crash-consistent, which SQLite's WAL recovers from as from
 # a power cut. No attached volume (the very first deploy) means nothing to keep.
-command -v jq >/dev/null || { echo "Refusing to deploy: jq is needed to read flyctl's JSON." >&2; exit 1; }
 volume=$(fly volumes list --app "$FLY_APP" --json | jq -r '.[] | select(.attached_machine_id != null) | .id')
 if [[ -n "$volume" ]]; then
     snapshots() { fly volumes snapshots list "$volume" --app "$FLY_APP" --json; }
