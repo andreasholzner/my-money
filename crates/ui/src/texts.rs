@@ -6,6 +6,7 @@ use my_money_types::{GroupKind, Language};
 pub struct Texts {
     pub overview: &'static str,
     pub settings: &'static str,
+    pub menu: &'static str,
     pub net_worth: &'static str,
     pub no_bank: &'static str,
     pub loans: &'static str,
@@ -36,6 +37,7 @@ pub struct Texts {
 const GERMAN: Texts = Texts {
     overview: "Übersicht",
     settings: "Einstellungen",
+    menu: "Menü",
     net_worth: "Vermögen",
     no_bank: "Ohne Bank",
     loans: "Kredite",
@@ -79,6 +81,7 @@ const GERMAN: Texts = Texts {
 const NORWEGIAN: Texts = Texts {
     overview: "Oversikt",
     settings: "Innstillinger",
+    menu: "Meny",
     net_worth: "Formue",
     no_bank: "Uten bank",
     loans: "Lån",

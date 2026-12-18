@@ -20,3 +20,27 @@ test("at phone width each transaction takes two lines", async ({ page }) => {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+// US-72 at phone width: the header holds only the menu button and the name.
+test("at phone width the header holds the menu button and the name, and the menu fits the screen", async ({ page }) => {
+  await page.goto("/");
+  const header = page.locator("header");
+  await expect(header.getByRole("button", { name: "Menü" })).toBeVisible();
+  await expect(header.getByRole("link", { name: "MyMoney" })).toBeVisible();
+  await expect(header.getByRole("link", { name: "Einstellungen" })).toBeHidden();
+  const buttonBox = (await header.getByRole("button", { name: "Menü" }).boundingBox())!;
+  const nameBox = (await header.getByRole("link", { name: "MyMoney" }).boundingBox())!;
+  // One line: the name beside the button, not below it.
+  expect(nameBox.x).toBeGreaterThanOrEqual(buttonBox.x + buttonBox.width);
+  expect(nameBox.y).toBeLessThan(buttonBox.y + buttonBox.height);
+
+  await header.getByRole("button", { name: "Menü" }).tap();
+
+  const settings = page.getByRole("link", { name: "Einstellungen" });
+  await expect(settings).toBeVisible();
+  const menu = (await page.locator("#menu").boundingBox())!;
+  expect(menu.x).toBeGreaterThanOrEqual(0);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});

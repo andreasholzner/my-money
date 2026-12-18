@@ -113,7 +113,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-69](#us-69--holdings-in-the-beancount-export)            | 📋    | Holdings in the beancount export            | [Securities](#securities)         |
 | [US-70](#us-70--overview-of-my-finances)                     | ✅    | Overview of my finances                     | [Looking back](#looking-back)     |
 | [US-71](#us-71--search-all-transactions)                     | ⏳    | Search all transactions                     | [Looking back](#looking-back)     |
-| [US-72](#us-72--menu-in-the-header)                          | 📋    | Menu in the header                          | [Platform](#platform)             |
+| [US-72](#us-72--menu-in-the-header)                          | ✅    | Menu in the header                          | [Platform](#platform)             |
 | [US-73](#us-73--expand-only-transactions-with-details)       | 📋    | Expand only transactions with details       | [History](#history)               |
 | [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | 📋    | Wider transaction rows on the desktop       | [History](#history)               |
 | [US-75](#us-75--overview-ordered-by-recent-activity)         | 📋    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
@@ -273,7 +273,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-72 — Menu in the header
 
-**Planned 📋** — As the owner, I want a menu button in the header, so the header stays uncluttered, above all on the phone.
+**Done ✅** — As the owner, I want a menu button in the header, so the header stays uncluttered, above all on the phone.
 
 **Acceptance criteria:**
 - The header shows a menu button (☰) to the left of MyMoney.

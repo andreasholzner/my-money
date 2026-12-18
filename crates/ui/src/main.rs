@@ -64,23 +64,42 @@ fn use_language() -> (Language, &'static Texts) {
     (language, texts(language))
 }
 
-/// The frame every screen shares: the header with the app's name, the way to
-/// the settings and the switch to the other language.
+/// The frame every screen shares: the header with the app's name and the
+/// menu (US-72), which holds the way to the settings and the switch to the
+/// other language.
 #[component]
 fn Frame() -> Element {
     let (language, texts) = use_language();
     let other = language.other();
     // Back to the same screen, in the other language.
     let here = use_route::<Route>().to_string();
+    let mut menu_open = use_signal(|| false);
+    // Another screen finds the menu closed.
+    use_effect(use_reactive((&here,), move |_| menu_open.set(false)));
     rsx! {
         header {
+            button {
+                class: "menu-button",
+                r#type: "button",
+                aria_label: texts.menu,
+                aria_expanded: menu_open(),
+                aria_controls: "menu",
+                onclick: move |_| menu_open.toggle(),
+                "☰"
+            }
             Link { class: "home", to: Route::OverviewScreen {}, "MyMoney" }
-            nav {
-                a { href: "/settings", {texts.settings} }
-                form { method: "post", action: "/language", class: "language",
-                    input { r#type: "hidden", name: "language", value: other.code() }
-                    input { r#type: "hidden", name: "back", value: here }
-                    button { r#type: "submit", lang: other.code(), {other.name()} }
+            if menu_open() {
+                // Closed as an entry is chosen: Safari may bring the page
+                // back from its cache when going back from the settings. The
+                // language switch loads the screen anew, closed; a handler
+                // on the form would keep Dioxus from sending it.
+                nav { id: "menu",
+                    a { href: "/settings", onclick: move |_| menu_open.set(false), {texts.settings} }
+                    form { method: "post", action: "/language", class: "language",
+                        input { r#type: "hidden", name: "language", value: other.code() }
+                        input { r#type: "hidden", name: "back", value: here }
+                        button { r#type: "submit", lang: other.code(), {other.name()} }
+                    }
                 }
             }
         }
