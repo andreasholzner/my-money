@@ -29,10 +29,10 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-13–US-15, US-70, US-16, US-11, US-12 | Foundation: the converted history and the app's frame, so the data can be browsed before anything new is built. In this order: the overview, the first screen of the single-page app, needs the converted history to show; the notifications go into its header. |
+| 1    | US-13–US-15, US-70, US-16, US-11, US-12 | Foundation: the converted history, securities included, and the app's frame, so the data can be browsed before anything new is built. In this order: the overview, the first screen of the single-page app, needs the converted history to show; the notifications go into its header. |
 | 2    | US-17–US-49, then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
-| 4    | US-54–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
+| 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
 
 ## Story index
 
@@ -95,7 +95,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-51](#us-51--drill-down-into-a-category)                  | 📋    | Drill down into a category                  | [Looking back](#looking-back)     |
 | [US-52](#us-52--category-trends)                             | 📋    | Category trends                             | [Looking back](#looking-back)     |
 | [US-53](#us-53--switch-the-reporting-currency)               | 📋    | Switch the reporting currency               | [Looking back](#looking-back)     |
-| [US-54](#us-54--convert-kmymoney-securities)                 | 📋    | Convert KMyMoney securities                 | [Securities](#securities)         |
+| [US-54](#us-54--convert-kmymoney-securities)                 | 🚫    | Convert KMyMoney securities                 | [Securities](#securities)         |
 | [US-55](#us-55--import-vps-statements)                       | 📋    | Import VPS statements                       | [Securities](#securities)         |
 | [US-56](#us-56--import-union-investment-statements)          | 📋    | Import Union Investment statements          | [Securities](#securities)         |
 | [US-57](#us-57--holdings-with-fifo-cost-basis)               | 📋    | Holdings with FIFO cost basis               | [Securities](#securities)         |
@@ -269,14 +269,15 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-13 — Convert KMyMoney accounts and transactions
 
-**Planned 📋** — As the owner, I want my accounts and transactions from KMyMoney up to 31.12.2024 in the ledger, so my history since 2005 is not lost.
+**Planned 📋** — As the owner, I want my accounts, transactions and securities from KMyMoney up to 31.12.2024 in the ledger, so my history since 2005 is not lost.
 
-**Acceptance criteria:**
-- All accounts, with their currency, and all transactions up to 31.12.2024 are taken over.
-- Every account's balance on 31.12.2024 equals KMyMoney's.
-- Transactions after 31.12.2024 in KMyMoney are not taken over.
+**Acceptance criteria:** checked automatically on every run; the owner never checks the result by hand.
+- One command on the notebook reads the KMyMoney file and sends the converted history to the app with the API key. Every run replaces all data in the app.
+- All accounts are taken over with their currency, bank and whether they are closed; all transactions up to 31.12.2024 with date, amount, payee, memo as statement text, splits and categories (US-15). A transaction between two of the owner's accounts becomes a transfer, also between currencies. Transactions after 31.12.2024 are not taken over.
+- Securities are taken over with their trades, dividends and prices up to 31.12.2024; they are kept without screens until step 4.
+- Before replacing anything, the app checks the converted history against figures the command computes from the KMyMoney file on its own: every account's balance at every month end, every security's units at every month end, and every category's total per year. On any difference nothing is replaced; the command names the account, security or category and the month or year, and ends with an error status.
 
-**Notes:** Real data stays local (Privacy in finance.md).
+**Notes:** Real data stays local (Privacy in finance.md): the command runs on the notebook and only the converted history leaves it, for the app. A one-time action, so it gets no screen. The conversion is removed once the app is used for real. Securities are converted here rather than in step 4 because the conversion runs only once (owner, 2026-12-18). Depots: ADIG (closed 2006), DiBa, UniProfiRente, DNB aksjesparekonto; funds in EUR, USD and NOK; Bouvet.
 
 ### US-14 — Categories in German and Norwegian
 
@@ -286,14 +287,19 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - Every category has a German and a Norwegian name; both are required.
 - Categories can be nested one level (category and subcategory).
 
+**Notes:** The first set comes from the mapping file of US-15 through the conversion; screens to change it follow in US-43 (owner, 2026-12-18).
+
 ### US-15 — Map KMyMoney's categories
 
-**Planned 📋** — As the owner, I want to map each KMyMoney category onto the new set in one table I confirm once, so the German and Norwegian duplicate trees become one.
+**Planned 📋** — As the owner, I want to map each KMyMoney category onto the new set in one file the conversion drafts for me, so the German and Norwegian duplicate trees become one.
 
 **Acceptance criteria:**
-- Every KMyMoney category used by a converted transaction is mapped to exactly one new category.
-- Converted transactions carry the mapped category.
-- The mapping can be changed later; that changes only interpretations.
+- The conversion's command drafts a mapping file from the KMyMoney file: every category used by a transaction, with a proposed new category (German name, Norwegian name, parent). It pairs the German and Norwegian trees where it can and marks what it could not pair.
+- The command refuses to convert while a category used by a converted transaction has no mapping, and lists those categories.
+- Every KMyMoney category used by a converted transaction is mapped to exactly one new category, and converted transactions carry it.
+- To change the mapping, the owner changes the file and converts again, until the app is used for real; from then on categories change only in the app (US-43).
+
+**Notes:** A file rather than a screen: the mapping is done once, before real use. The draft is made on the notebook, so the KMyMoney file never leaves it (owner, 2026-12-18).
 
 **Notes:** 179 categories in KMyMoney, 79 used since 2022, in a German and a Norwegian tree.
 
@@ -526,9 +532,11 @@ This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.
 
 ### US-54 — Convert KMyMoney securities
 
-**Planned 📋** — As the owner, I want my securities, trades, dividends and prices from KMyMoney up to 31.12.2024 in the ledger, so my investment history is not lost.
+**De-scoped 🚫** — As the owner, I want my securities, trades, dividends and prices from KMyMoney up to 31.12.2024 in the ledger, so my investment history is not lost.
 
 **Notes:** Depots: ADIG (closed 2006), DiBa, UniProfiRente, DNB aksjesparekonto; funds in EUR, USD and NOK; Bouvet.
+
+De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs only once, in step 1, and replaces all data.
 
 ### US-55 — Import VPS statements
 
