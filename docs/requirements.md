@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-7–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
+| 1    | US-8–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
 | 2    | US-17–US-49 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-54–US-62 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -48,7 +48,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-4](#us-4--recovery-codes)                                | ✅    | Recovery codes                              | [Platform](#platform)             |
 | [US-5](#us-5--stay-logged-in-per-device)                     | ✅    | Stay logged in per device                   | [Platform](#platform)             |
 | [US-6](#us-6--use-the-app-on-the-phone)                      | ✅    | Use the app on the phone                    | [Platform](#platform)             |
-| [US-7](#us-7--switch-between-german-and-norwegian)           | 📋    | Switch between German and Norwegian         | [Platform](#platform)             |
+| [US-7](#us-7--switch-between-german-and-norwegian)           | ✅    | Switch between German and Norwegian         | [Platform](#platform)             |
 | [US-8](#us-8--backup-endpoint)                               | 📋    | Backup endpoint                             | [Platform](#platform)             |
 | [US-9](#us-9--open-format-export-in-the-backup)              | 📋    | Open-format export in the backup            | [Platform](#platform)             |
 | [US-10](#us-10--backup-binary-on-the-notebook)               | 📋    | Backup binary on the notebook               | [Platform](#platform)             |
@@ -179,7 +179,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-7 — Switch between German and Norwegian
 
-**Planned 📋** — As the owner, I want to switch the app's language between German and Norwegian at any time, so I can use either of my languages.
+**Done ✅** — As the owner, I want to switch the app's language between German and Norwegian at any time, so I can use either of my languages.
 
 **Acceptance criteria:**
 - All texts of the app exist in German and Norwegian; there is no English in the app.
