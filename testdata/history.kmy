@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE KMYMONEY-FILE>
+<!-- A made-up KMyMoney file shaped like the owner's (US-13 to US-15): never
+     real data. Plain XML; KMyMoney's gzipped form is read the same. -->
+<KMYMONEY-FILE>
+  <FILEINFO>
+    <CREATION_DATE date="2020-10-16"/>
+    <VERSION id="1"/>
+    <FIXVERSION id="10"/>
+    <APPVERSION id="5.2.2"/>
+  </FILEINFO>
+  <INSTITUTIONS>
+    <INSTITUTION id="I000001" name="DNB" manager="" sortcode="">
+      <ACCOUNTIDS>
+        <ACCOUNTID id="A000002"/>
+      </ACCOUNTIDS>
+    </INSTITUTION>
+    <INSTITUTION id="I000002" name="N26" manager="" sortcode="">
+      <ACCOUNTIDS>
+        <ACCOUNTID id="A000003"/>
+        <ACCOUNTID id="A000005"/>
+      </ACCOUNTIDS>
+    </INSTITUTION>
+  </INSTITUTIONS>
+  <PAYEES>
+    <PAYEE id="P000001" name="Rema 1000" reference="" email=""/>
+    <PAYEE id="P000002" name="Arbeitgeber GmbH" reference="" email=""/>
+  </PAYEES>
+  <ACCOUNTS>
+    <ACCOUNT id="AStd::Asset" parentaccount="" institution="" type="9" name="Eiendel" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000001"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="AStd::Liability" parentaccount="" institution="" type="10" name="Gjeld" currency="EUR"/>
+    <ACCOUNT id="AStd::Expense" parentaccount="" institution="" type="13" name="Utgift" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000010"/>
+        <SUBACCOUNT id="A000020"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="AStd::Income" parentaccount="" institution="" type="12" name="Inntekt" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000030"/>
+        <SUBACCOUNT id="A000032"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="AStd::Equity" parentaccount="" institution="" type="16" name="Aksjepost" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000007"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000001" parentaccount="AStd::Asset" institution="" type="9" name="Aktiva" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000002"/>
+        <SUBACCOUNT id="A000003"/>
+        <SUBACCOUNT id="A000004"/>
+        <SUBACCOUNT id="A000005"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000002" parentaccount="A000001" institution="I000001" type="1" name="DNB brukskonto" currency="NOK"/>
+    <ACCOUNT id="A000003" parentaccount="A000001" institution="I000002" type="1" name="N26 Konto" currency="EUR">
+      <KEYVALUEPAIRS>
+        <PAIR key="iban" value="DE00000000000000000000"/>
+      </KEYVALUEPAIRS>
+    </ACCOUNT>
+    <ACCOUNT id="A000004" parentaccount="A000001" institution="" type="2" name="Altes Sparbuch" currency="EUR">
+      <KEYVALUEPAIRS>
+        <PAIR key="mm-closed" value="yes"/>
+      </KEYVALUEPAIRS>
+    </ACCOUNT>
+    <ACCOUNT id="A000005" parentaccount="A000001" institution="I000002" type="7" name="Depot" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000006"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000006" parentaccount="A000005" institution="" type="15" name="Weltfonds A" currency="E000001"/>
+    <ACCOUNT id="A000007" parentaccount="AStd::Equity" institution="" type="16" name="Anfangsbestand" currency="EUR"/>
+    <ACCOUNT id="A000010" parentaccount="AStd::Expense" institution="" type="13" name="Aufwendungen" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000011"/>
+        <SUBACCOUNT id="A000012"/>
+        <SUBACCOUNT id="A000015"/>
+        <SUBACCOUNT id="A000017"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000011" parentaccount="A000010" institution="" type="13" name="Lebensmittel" currency="EUR"/>
+    <ACCOUNT id="A000012" parentaccount="A000010" institution="" type="13" name="Wohnen" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000013"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000013" parentaccount="A000012" institution="" type="13" name="Nebenkosten" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000014"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000014" parentaccount="A000013" institution="" type="13" name="Strom" currency="EUR"/>
+    <ACCOUNT id="A000015" parentaccount="A000010" institution="" type="13" name="Sonstiges" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000016"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000016" parentaccount="A000015" institution="" type="13" name="Bankgebühren" currency="EUR"/>
+    <ACCOUNT id="A000017" parentaccount="A000010" institution="" type="13" name="Garten" currency="EUR"/>
+    <ACCOUNT id="A000020" parentaccount="AStd::Expense" institution="" type="13" name="Utgifter" currency="NOK">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000021"/>
+        <SUBACCOUNT id="A000022"/>
+        <SUBACCOUNT id="A000024"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000021" parentaccount="A000020" institution="" type="13" name="Matvarer" currency="NOK"/>
+    <ACCOUNT id="A000022" parentaccount="A000020" institution="" type="13" name="Diverse" currency="NOK">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000023"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000023" parentaccount="A000022" institution="" type="13" name="Bankgebyrer" currency="NOK"/>
+    <ACCOUNT id="A000024" parentaccount="A000020" institution="" type="13" name="Klær" currency="NOK"/>
+    <ACCOUNT id="A000030" parentaccount="AStd::Income" institution="" type="12" name="Einkommen" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000031"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000031" parentaccount="A000030" institution="" type="12" name="Gehalt" currency="EUR"/>
+    <ACCOUNT id="A000032" parentaccount="AStd::Income" institution="" type="12" name="Erträge" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000033"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000033" parentaccount="A000032" institution="" type="12" name="Kapitalerträge" currency="EUR">
+      <SUBACCOUNTS>
+        <SUBACCOUNT id="A000034"/>
+      </SUBACCOUNTS>
+    </ACCOUNT>
+    <ACCOUNT id="A000034" parentaccount="A000033" institution="" type="12" name="Weltfonds" currency="EUR"/>
+  </ACCOUNTS>
+  <TRANSACTIONS>
+    <!-- The opening balance of the savings book. -->
+    <TRANSACTION id="T000000000000000001" postdate="2004-12-30" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="Deposit" value="1000/1" shares="1000/1" price="1/1" memo="Anfangsbestand" account="A000004"/>
+        <SPLIT id="S0002" payee="" action="" value="-1000/1" shares="-1000/1" price="1/1" memo="Anfangsbestand" account="A000007"/>
+      </SPLITS>
+    </TRANSACTION>
+    <TRANSACTION id="T000000000000000002" postdate="2005-01-10" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="P000001" action="Withdrawal" value="-50/1" shares="-50/1" price="1/1" memo="KARTE REMA" account="A000003"/>
+        <SPLIT id="S0002" payee="P000001" action="" value="50/1" shares="50/1" price="1/1" memo="" account="A000011"/>
+      </SPLITS>
+    </TRANSACTION>
+    <!-- The savings book emptied into the current account, and closed. -->
+    <TRANSACTION id="T000000000000000003" postdate="2005-02-01" memo="Auflösung" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="Transfer" value="-1000/1" shares="-1000/1" price="1/1" memo="" account="A000004"/>
+        <SPLIT id="S0002" payee="" action="Transfer" value="1000/1" shares="1000/1" price="1/1" memo="Übertrag Sparbuch" account="A000003"/>
+      </SPLITS>
+    </TRANSACTION>
+    <TRANSACTION id="T000000000000000004" postdate="2023-05-02" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="P000002" action="Deposit" value="300000/100" shares="300000/100" price="1/1" memo="Gehalt Mai" account="A000003"/>
+        <SPLIT id="S0002" payee="P000002" action="" value="-300000/100" shares="-300000/100" price="1/1" memo="" account="A000031"/>
+      </SPLITS>
+    </TRANSACTION>
+    <!-- A transfer between currencies: 500 EUR become 5750 NOK. -->
+    <TRANSACTION id="T000000000000000005" postdate="2023-05-15" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="Transfer" value="-500/1" shares="-500/1" price="1/1" memo="Nach DNB" account="A000003"/>
+        <SPLIT id="S0002" payee="" action="Transfer" value="500/1" shares="5750/1" price="23/2" memo="Overføring fra N26" account="A000002"/>
+      </SPLITS>
+    </TRANSACTION>
+    <!-- Groceries and electricity in one payment, from the German and the
+         Norwegian tree; the EUR category's shares are in EUR. -->
+    <TRANSACTION id="T000000000000000006" postdate="2023-06-01" memo="" commodity="NOK">
+      <SPLITS>
+        <SPLIT id="S0001" payee="P000001" action="Withdrawal" value="-800/1" shares="-800/1" price="1/1" memo="REMA 1000 OSLO" account="A000002"/>
+        <SPLIT id="S0002" payee="P000001" action="" value="600/1" shares="600/1" price="1/1" memo="" account="A000021"/>
+        <SPLIT id="S0003" payee="P000001" action="" value="200/1" shares="1739/100" price="1739/20000" memo="" account="A000014"/>
+      </SPLITS>
+    </TRANSACTION>
+    <!-- A fund bought, with a fee. -->
+    <TRANSACTION id="T000000000000000007" postdate="2023-07-03" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="" value="-1001/1" shares="-1001/1" price="1/1" memo="Wertpapierkauf" account="A000003"/>
+        <SPLIT id="S0002" payee="" action="Buy" value="1000/1" shares="25/2" price="80/1" memo="" account="A000006"/>
+        <SPLIT id="S0003" payee="" action="" value="1/1" shares="1/1" price="1/1" memo="" account="A000016"/>
+      </SPLITS>
+    </TRANSACTION>
+    <TRANSACTION id="T000000000000000008" postdate="2023-12-29" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="" value="617/50" shares="617/50" price="1/1" memo="Ausschüttung" account="A000003"/>
+        <SPLIT id="S0002" payee="" action="" value="-617/50" shares="-617/50" price="1/1" memo="" account="A000034"/>
+        <SPLIT id="S0003" payee="" action="Dividend" value="0/1" shares="0/1" price="1/1" memo="" account="A000006"/>
+      </SPLITS>
+    </TRANSACTION>
+    <TRANSACTION id="T000000000000000009" postdate="2024-02-10" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="" value="210/1" shares="210/1" price="1/1" memo="Wertpapierverkauf" account="A000003"/>
+        <SPLIT id="S0002" payee="" action="Buy" value="-210/1" shares="-5/2" price="84/1" memo="" account="A000006"/>
+      </SPLITS>
+    </TRANSACTION>
+    <!-- Units added without money, as a correction. -->
+    <TRANSACTION id="T000000000000000010" postdate="2024-03-01" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="Add" value="0/1" shares="1/8" price="1/1" memo="Korrektur" account="A000006"/>
+      </SPLITS>
+    </TRANSACTION>
+    <TRANSACTION id="T000000000000000011" postdate="2024-06-30" memo="" commodity="NOK">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="Withdrawal" value="-35/1" shares="-35/1" price="1/1" memo="Gebyr" account="A000002"/>
+        <SPLIT id="S0002" payee="" action="" value="35/1" shares="35/1" price="1/1" memo="" account="A000023"/>
+      </SPLITS>
+    </TRANSACTION>
+    <TRANSACTION id="T000000000000000012" postdate="2024-08-20" memo="" commodity="EUR">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="Withdrawal" value="-4299/100" shares="-4299/100" price="1/1" memo="Pflanzen" account="A000003"/>
+        <SPLIT id="S0002" payee="" action="" value="4299/100" shares="4299/100" price="1/1" memo="" account="A000017"/>
+      </SPLITS>
+    </TRANSACTION>
+    <!-- After the cutover: not converted, and its category needs no mapping. -->
+    <TRANSACTION id="T000000000000000013" postdate="2025-01-05" memo="" commodity="NOK">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="Withdrawal" value="-100/1" shares="-100/1" price="1/1" memo="Klær" account="A000002"/>
+        <SPLIT id="S0002" payee="" action="" value="100/1" shares="100/1" price="1/1" memo="" account="A000024"/>
+      </SPLITS>
+    </TRANSACTION>
+  </TRANSACTIONS>
+  <SECURITIES>
+    <SECURITY id="E000001" name="Weltfonds A" symbol="WELT" type="1" rounding-method="7" saf="100000" pp="4" trading-currency="EUR" trading-market=""/>
+  </SECURITIES>
+  <CURRENCIES>
+    <CURRENCY id="EUR" name="Euro" symbol="€" type="3" rounding-method="7" saf="100" pp="4" scf="100"/>
+    <CURRENCY id="NOK" name="Norske kroner" symbol="kr" type="3" rounding-method="7" saf="100" pp="4" scf="100"/>
+  </CURRENCIES>
+  <PRICES>
+    <PRICEPAIR from="E000001" to="EUR">
+      <PRICE date="2023-07-03" price="80/1" source="User"/>
+      <PRICE date="2024-12-31" price="841/10" source="User"/>
+      <PRICE date="2025-01-15" price="85/1" source="User"/>
+    </PRICEPAIR>
+    <PRICEPAIR from="EUR" to="NOK">
+      <PRICE date="2023-05-15" price="23/2" source="User"/>
+    </PRICEPAIR>
+  </PRICES>
+  <REPORTS>
+    <REPORT>
+      <ACCOUNT id="A000002"/>
+    </REPORT>
+  </REPORTS>
+</KMYMONEY-FILE>

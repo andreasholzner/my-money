@@ -8,7 +8,7 @@
 
 use axum::{
     Form, Router,
-    extract::{State, rejection::FormRejection},
+    extract::{DefaultBodyLimit, State, rejection::FormRejection},
     http::{HeaderMap, StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Redirect, Response},
@@ -18,19 +18,25 @@ use serde::Deserialize;
 
 use crate::auth::{self, Auth};
 use crate::backup;
+use crate::conversion;
 use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
 use crate::totp::Secret;
 
 /// Every route, behind the login's gate (US-2). The backup's routes (US-8)
-/// have no page: they are for the backup binary.
+/// and the conversion's (US-13) have no page: they are for the owner's
+/// programs on the notebook.
 pub fn router(ledger: Ledger, auth: Auth) -> Router {
     Router::new()
         .route("/", get(start_page))
         .route(backup::LEDGER_PATH, get(backup::ledger_snapshot))
         .route(backup::DOCUMENTS_PATH, get(backup::documents))
         .route(backup::DOCUMENT_ROUTE, get(backup::document))
+        .route(
+            conversion::PATH,
+            post(conversion::replace).layer(DefaultBodyLimit::max(conversion::BODY_LIMIT)),
+        )
         .with_state(ledger)
         .route(auth::LOGIN_PATH, get(login_screen).post(log_in))
         .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
@@ -1723,7 +1729,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_api_key_opens_nothing_but_the_backup() {
+    async fn the_api_key_opens_nothing_but_the_backup_and_the_conversion() {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
         let key = make_api_key(&app, &session).await;
@@ -1734,6 +1740,8 @@ mod tests {
             "/second-factor",
             "/api/anything",
             "/api/backupx",
+            "/api/conversionx",
+            "/api/conversion/x",
         ] {
             let response = get_with_key(&app, path, &key).await;
             assert!(

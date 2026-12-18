@@ -35,6 +35,14 @@ qrcode        = { version = "0.15", default-features = false, features = ["svg"]
 tempfile   = "3"
 tokio-util = { version = "0.7", features = ["io"] }
 
+# The conversion from KMyMoney (US-13 to US-15), the command on the notebook:
+# its gzipped XML file, the category mapping in TOML, and the converted
+# history sent to the app over HTTPS.
+flate2    = "1.1"
+roxmltree = "0.21"
+toml      = "1.2"
+ureq      = { version = "3.6", features = ["json"] }
+
 anyhow             = "1"
 thiserror          = "2"
 tracing            = "0.1"

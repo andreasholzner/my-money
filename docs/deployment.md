@@ -149,7 +149,8 @@ in the machine's temp directory, not on the volume, so that needs room for one c
 ledger; without it the snapshot fails with a 500.
 
 A logged-in browser can open them, but the binary uses the API key, sent as
-`Authorization: Bearer <key>`: it needs no code from the phone and opens only these routes.
+`Authorization: Bearer <key>`: it needs no code from the phone and opens only these routes
+(and the conversion's, below).
 Make it on the settings screen (start page → *Einstellungen*). It is shown once, so copy it into
 the binary's configuration then; the ledger keeps only its hash. Making a new key ends the old
 one: do that if the notebook is lost. To check a key by hand:
@@ -157,6 +158,29 @@ one: do that if the notebook is lost. To check a key by hand:
 ```sh
 curl -fsS -H "Authorization: Bearer $KEY" "https://$FLY_APP.fly.dev/api/backup/documents"
 ```
+
+### Converting the history from KMyMoney (US-13 to US-15)
+
+A one-time step: `my-money-convert`, built with the app (`cargo build --release`), reads the
+KMyMoney file on the notebook and sends the converted history up to 31.12.2024 to the app,
+which replaces **all** its accounts, categories, securities and transactions with it. The
+KMyMoney file never leaves the notebook.
+
+```sh
+# 1. Draft the category mapping, then edit it: every category needs a German and a Norwegian
+#    name; check the lines marked "not paired". A second draft refuses to overwrite the file.
+my-money-convert draft data/Penger.kmy data/categories.toml
+
+# 2. Convert, with the API key from the settings screen. Run again after changing the mapping.
+MY_MONEY_API_KEY=<key> my-money-convert convert data/Penger.kmy data/categories.toml "https://$FLY_APP.fly.dev"
+```
+
+`convert` refuses while a category used up to the cutover has no mapping, and lists those. The
+app replaces nothing unless the history matches what the command computed from the KMyMoney
+file: every account's balance and every security's units at every month end, every category's
+total per year and currency. Otherwise the command lists each difference (account, security or
+category, month or year, both values) and ends with an error status. The route is
+`POST /api/conversion`; besides the backup it is the only one the API key opens.
 
 ### On the phone (US-6)
 

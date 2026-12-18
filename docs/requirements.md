@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-13–US-15, US-70, US-16, US-11, US-12 | Foundation: the converted history, securities included, and the app's frame, so the data can be browsed before anything new is built. In this order: the overview, the first screen of the single-page app, needs the converted history to show; the notifications go into its header. |
+| 1    | US-70, US-16, US-11, US-12 | Foundation: the app's frame over the converted history, so the data can be browsed before anything new is built. In this order: the overview is the first screen of the single-page app; the notifications go into its header. |
 | 2    | US-17–US-49, then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -54,9 +54,9 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-10](#us-10--backup-binary-on-the-notebook)               | 📋    | Backup binary on the notebook               | [Platform](#platform)             |
 | [US-11](#us-11--things-to-do)                                | 📋    | Things to do                                | [Platform](#platform)             |
 | [US-12](#us-12--remind-of-an-overdue-backup)                 | 📋    | Remind of an overdue backup                 | [Platform](#platform)             |
-| [US-13](#us-13--convert-kmymoney-accounts-and-transactions)  | 📋    | Convert KMyMoney accounts and transactions  | [History](#history)               |
-| [US-14](#us-14--categories-in-german-and-norwegian)          | 📋    | Categories in German and Norwegian          | [History](#history)               |
-| [US-15](#us-15--map-kmymoneys-categories)                    | 📋    | Map KMyMoney's categories                   | [History](#history)               |
+| [US-13](#us-13--convert-kmymoney-accounts-and-transactions)  | ✅    | Convert KMyMoney accounts and transactions  | [History](#history)               |
+| [US-14](#us-14--categories-in-german-and-norwegian)          | ✅    | Categories in German and Norwegian          | [History](#history)               |
+| [US-15](#us-15--map-kmymoneys-categories)                    | ✅    | Map KMyMoney's categories                   | [History](#history)               |
 | [US-16](#us-16--browse-accounts-and-transactions)            | 📋    | Browse accounts and transactions            | [History](#history)               |
 | [US-17](#us-17--upload-statements-in-a-batch)                | 📋    | Upload statements in a batch                | [Statements](#statements)         |
 | [US-18](#us-18--recognize-uploaded-documents)                | 📋    | Recognize uploaded documents                | [Statements](#statements)         |
@@ -270,7 +270,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-13 — Convert KMyMoney accounts and transactions
 
-**Planned 📋** — As the owner, I want my accounts, transactions and securities from KMyMoney up to 31.12.2024 in the ledger, so my history since 2005 is not lost.
+**Done ✅** — As the owner, I want my accounts, transactions and securities from KMyMoney up to 31.12.2024 in the ledger, so my history since 2005 is not lost.
 
 **Acceptance criteria:** checked automatically on every run; the owner never checks the result by hand.
 - One command on the notebook reads the KMyMoney file and sends the converted history to the app with the API key. Every run replaces all data in the app.
@@ -282,7 +282,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-14 — Categories in German and Norwegian
 
-**Planned 📋** — As the owner, I want one set of categories, each with a German and a Norwegian name, so categories work the same for all currencies.
+**Done ✅** — As the owner, I want one set of categories, each with a German and a Norwegian name, so categories work the same for all currencies.
 
 **Acceptance criteria:**
 - Every category has a German and a Norwegian name; both are required.
@@ -292,7 +292,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-15 — Map KMyMoney's categories
 
-**Planned 📋** — As the owner, I want to map each KMyMoney category onto the new set in one file the conversion drafts for me, so the German and Norwegian duplicate trees become one.
+**Done ✅** — As the owner, I want to map each KMyMoney category onto the new set in one file the conversion drafts for me, so the German and Norwegian duplicate trees become one.
 
 **Acceptance criteria:**
 - The conversion's command drafts a mapping file from the KMyMoney file: every category used by a transaction, with a proposed new category (German name, Norwegian name, parent). It pairs the German and Norwegian trees where it can and marks what it could not pair.
