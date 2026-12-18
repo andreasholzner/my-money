@@ -28,6 +28,12 @@ states, story index). If the file doesn't exist yet, create it from that skill's
   story's **Notes** (or criteria), dated when it records a finding or decision. Put long
   background in other docs and link to it.
 - **Change state**: update the label in the story **and** the icon in the index row.
+- **Start work**: set the story to 🚧 In progress as the first step of working on it, not
+  leaving it 📋 Planned. It is committed with the work.
+- **When it is done**: a story whose acceptance criteria are all covered by automated tests is
+  closed as done (✅) in the commit that completes it. A story with a criterion that only the
+  owner can check by hand (on the phone, on the deployed instance) stays 🚧 until the owner
+  reports it checked.
 - **Close as done**: set ✅ in both places and change nothing else (no "as built" notes); remove
   the story from Scheduling, and remove the step once all its stories are done.
 - **Close as won't do**: set 🚫 in both places and append
