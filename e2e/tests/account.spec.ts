@@ -1,6 +1,7 @@
 // US-16: each account's transactions, newest first, loading more as the
 // list is scrolled; a month or a year to jump to; a search within the
-// account; each transaction's details on a tap.
+// account; each transaction's details on a tap. At desktop width; the phone's
+// line, and what its details show, are in phone.spec.ts.
 import { expect, test } from "@playwright/test";
 import { ACCOUNTS, DAILY_PURCHASES } from "../fixture";
 
@@ -20,7 +21,9 @@ test("the transactions come newest first with date, payee, amount, category and 
   await expect(first.locator(".category")).toHaveText("⇄ N26 Konto");
   await expect(first.locator(".balance")).toHaveText("43.450,00");
   const second = page.locator(rows).nth(1).locator(".line");
-  await expect(second).toHaveText(/30\.04\.2020\s*Rema 1000\s*-100,00\s*Haushalt › Lebensmittel\s*37\.700,00/);
+  await expect(second).toHaveText(
+    /30\.04\.2020\s*Rema 1000\s*REMA 1000 OSLO\s*-100,00\s*Haushalt › Lebensmittel\s*37\.700,00/,
+  );
 });
 
 test("the list loads more as it is scrolled, down to the first transaction", async ({ page }) => {
@@ -66,7 +69,7 @@ test("a search within the account lists only what it finds, each with the runnin
   await page.getByPlaceholder("Empfänger, Buchungstext oder Betrag").fill("kiwi");
   await expect(page.locator(rows)).toHaveCount(1);
   await expect(page.locator(rows).first().locator(".balance")).toHaveText("45.200,00");
-  await expect(page.locator(rows).first().locator(".category")).toHaveText("2 Teile");
+  await expect(page.locator(rows).first().locator(".category")).toHaveText("Haushalt › Lebensmittel, Haushalt");
 
   await page.getByPlaceholder("Empfänger, Buchungstext oder Betrag").fill("5.750,00");
   await expect(page.locator(rows)).toHaveCount(1);
@@ -75,23 +78,6 @@ test("a search within the account lists only what it finds, each with the runnin
   await page.getByPlaceholder("Empfänger, Buchungstext oder Betrag").fill("Lotto");
   await expect(page.locator(rows)).toHaveCount(0);
   await expect(page.getByText("Nichts gefunden.")).toBeVisible();
-});
-
-test("tapping a transaction opens its statement text and its splits", async ({ page }) => {
-  await page.goto(current);
-  await page.getByPlaceholder("Empfänger, Buchungstext oder Betrag").fill("kiwi");
-  await expect(page.locator(rows)).toHaveCount(1);
-
-  await page.locator(rows).first().locator(".line").click();
-
-  const details = page.locator(rows).first().locator(".details");
-  await expect(details.locator(".statement-text")).toHaveText("KIWI MAJORSTUEN");
-  await expect(details.locator(".splits li")).toHaveText([
-    "Haushalt › Lebensmittel -200,00 NOK",
-    "Haushalt -100,00 NOK",
-  ]);
-  await page.locator(rows).first().locator(".line").click();
-  await expect(details).toHaveCount(0);
 });
 
 test("a transfer leads to the same transfer on the other account, with both amounts in its details", async ({
@@ -110,9 +96,11 @@ test("a transfer leads to the same transfer on the other account, with both amou
   const there = page.locator(rows).first();
   await expect(there).toHaveClass(/chosen/);
   await expect(there.locator(".amount")).toHaveText("5.750,00");
+  await expect(there.locator(".line .text")).toHaveText("Overføring fra N26");
   await there.locator(".line .date").click();
   await expect(there.locator(".details .other-side")).toHaveText("Gegenseite: -500,00 EUR");
-  await expect(there.locator(".details .statement-text")).toHaveText("Overføring fra N26");
+  // The statement text is on the line already.
+  await expect(there.locator(".details .statement-text")).toHaveCount(0);
 });
 
 // US-73: only transactions with more to show open, and carry a sign.
@@ -132,16 +120,63 @@ test("a transaction whose details add nothing carries no sign and does not open"
   await expect(salary.locator(".details")).toHaveCount(0);
 });
 
-test("a transaction whose details add something carries a sign and opens", async ({ page }) => {
+// US-74: the desktop's line shows the statement text and a split's
+// categories, so only what it still leaves out opens.
+test("on the desktop the line shows the statement text, and the transaction no longer opens for it", async ({
+  page,
+}) => {
   await page.goto(current);
   const purchase = page.locator(rows).nth(1);
   await expect(purchase.locator(".payee")).toHaveText("Rema 1000");
+  await expect(purchase.locator(".line .text")).toHaveText("REMA 1000 OSLO");
 
-  expect(await opens(purchase.locator(".line"))).toBe(true);
+  expect(await opens(purchase.locator(".line"))).toBe(false);
   await purchase.locator(".line").click();
-  await expect(purchase.locator(".details .statement-text")).toHaveText("REMA 1000 OSLO");
-  // The one category is on the line already.
-  await expect(purchase.locator(".details .splits")).toHaveCount(0);
+  await expect(purchase.locator(".details")).toHaveCount(0);
+});
+
+test("on the desktop a split shows its categories on the line and opens for their amounts", async ({ page }) => {
+  await page.goto(current);
+  await page.getByPlaceholder("Empfänger, Buchungstext oder Betrag").fill("kiwi");
+  await expect(page.locator(rows)).toHaveCount(1);
+  const split = page.locator(rows).first();
+
+  await expect(split.locator(".line .text")).toHaveText("KIWI MAJORSTUEN");
+  await expect(split.locator(".line .category")).toHaveText("Haushalt › Lebensmittel, Haushalt");
+  expect(await opens(split.locator(".line"))).toBe(true);
+  await split.locator(".line").click();
+  await expect(split.locator(".details .splits li")).toHaveText([
+    "Haushalt › Lebensmittel -200,00 NOK",
+    "Haushalt -100,00 NOK",
+  ]);
+  await expect(split.locator(".details .statement-text")).toHaveCount(0);
+});
+
+test("on the desktop a transfer between currencies still opens, for the other amount", async ({ page }) => {
+  await page.goto(`/accounts/${ACCOUNTS.n26}`);
+  const transfer = page.locator(rows).first();
+  await expect(transfer.locator(".line .text")).toHaveText("Überweisung an DNB");
+
+  expect(await opens(transfer.locator(".line"))).toBe(true);
+  await transfer.locator(".line .date").click();
+  await expect(transfer.locator(".details .other-side")).toHaveText("Gegenseite: 5.750,00 NOK");
+  await expect(transfer.locator(".details .statement-text")).toHaveCount(0);
+});
+
+test("on the desktop the transactions use more of the screen's width than the rest of the app", async ({ page }) => {
+  await page.goto(current);
+  const list = (await page.locator(".transactions").boundingBox())!;
+  // Wider than the 48rem of the other screens.
+  expect(list.width).toBeGreaterThan(48 * 16);
+});
+
+test("just wider than a phone the wide line still fits the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 800 });
+  await page.goto(current);
+  await expect(page.locator(rows).nth(1).locator(".line .text")).toHaveText("REMA 1000 OSLO");
+
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(700);
 });
 
 test("a reload shows the same account", async ({ page }) => {

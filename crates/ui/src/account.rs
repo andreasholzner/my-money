@@ -1,13 +1,15 @@
 //! An account's transactions (US-16): one list, newest first, that loads
 //! more as it is scrolled; a month or a year to jump to; a search within the
 //! account; each transaction's details on a tap, if they show more than its
-//! line (US-73).
+//! line (US-73), which on a wider screen shows more (US-74).
 
 use dioxus::prelude::*;
-use my_money_types::{AccountSummary, Categorized, Language, TransactionQuery, TransactionRow};
+use my_money_types::{
+    AccountSummary, Categorized, Language, Line, TransactionQuery, TransactionRow,
+};
 
 use crate::texts::Texts;
-use crate::{Route, api, use_language};
+use crate::{Route, api, use_language, use_line};
 
 #[component]
 pub fn AccountScreen(id: i64, at: String) -> Element {
@@ -218,10 +220,11 @@ fn Row(
     ontoggle: EventHandler<i64>,
 ) -> Element {
     let (language, texts) = use_language();
+    let line = use_line();
     let id = row.id;
     // Only a transaction with more to show opens, and carries a sign (in
     // the style sheet) that it does.
-    let opens = !row.details(&currency).is_empty();
+    let opens = !row.details(&currency, line).is_empty();
     let open = open && opens;
     let mut class = String::from("row");
     if open {
@@ -249,22 +252,34 @@ fn Row(
                 },
                 span { class: "date", {language.format_date(&row.date)} }
                 span { class: "payee", {row.payee.clone().unwrap_or_default()} }
+                if line == Line::Wide {
+                    span { class: "text", {row.statement_text_of_its_own().unwrap_or_default()} }
+                }
                 span { class: "amount", {language.format_decimal(row.amount, 2)} }
-                span { class: "category", {category(&row, texts)} }
+                span { class: "category", {category(&row, line, texts)} }
                 span { class: "balance", {language.format_decimal(row.balance, 2)} }
             }
             if open {
-                Details { row: row.clone(), currency, language }
+                Details { row: row.clone(), currency, line, language }
             }
         }
     }
 }
 
-/// The row's category; for a split the number of its parts; for a transfer
-/// the other account, leading to the same transfer there.
-fn category(row: &TransactionRow, texts: &Texts) -> Element {
+/// The row's category; for a split the number of its parts, on a wide line
+/// their categories; for a transfer the other account, leading to the same
+/// transfer there.
+fn category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
     match (&row.category, &row.transfer) {
         (Categorized::One { name }, _) => rsx! { {name.clone()} },
+        (Categorized::Split { .. }, _) if line == Line::Wide => {
+            let names: Vec<&str> = row
+                .splits
+                .iter()
+                .map(|split| split.category.as_str())
+                .collect();
+            rsx! { {names.join(", ")} }
+        }
         (Categorized::Split { parts }, _) => rsx! { "{parts} {texts.parts}" },
         (Categorized::None, Some(other)) => rsx! {
             Link {
@@ -278,9 +293,9 @@ fn category(row: &TransactionRow, texts: &Texts) -> Element {
 }
 
 #[component]
-fn Details(row: TransactionRow, currency: String, language: Language) -> Element {
+fn Details(row: TransactionRow, currency: String, line: Line, language: Language) -> Element {
     let texts = crate::texts::texts(language);
-    let details = row.details(&currency);
+    let details = row.details(&currency, line);
     rsx! {
         dl { class: "details",
             if let Some(text) = details.statement_text {

@@ -2271,6 +2271,7 @@ dependencies = [
  "my-money-types",
  "serde",
  "serde_urlencoded",
+ "wasm-bindgen",
  "web-sys",
 ]
 

@@ -115,7 +115,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-71](#us-71--search-all-transactions)                     | ⏳    | Search all transactions                     | [Looking back](#looking-back)     |
 | [US-72](#us-72--menu-in-the-header)                          | ✅    | Menu in the header                          | [Platform](#platform)             |
 | [US-73](#us-73--expand-only-transactions-with-details)       | ✅    | Expand only transactions with details       | [History](#history)               |
-| [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | 📋    | Wider transaction rows on the desktop       | [History](#history)               |
+| [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | ✅    | Wider transaction rows on the desktop       | [History](#history)               |
 | [US-75](#us-75--overview-ordered-by-recent-activity)         | 📋    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
 | [US-76](#us-76--net-worth-only-in-currencies-in-use)         | 📋    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
 
@@ -346,7 +346,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-74 — Wider transaction rows on the desktop
 
-**Planned 📋** — As the owner, I want the transaction list to use the width of the desktop screen, so I see more of each transaction without opening it.
+**Done ✅** — As the owner, I want the transaction list to use the width of the desktop screen, so I see more of each transaction without opening it.
 
 **Acceptance criteria:**
 - On a screen wider than a phone, each transaction's line also shows its statement text, unless it is the same as the payee, and for a split the categories of its parts instead of their number.

@@ -1,10 +1,17 @@
 // US-16 at phone width: each transaction in two lines.
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
 
+const current = `/accounts/${ACCOUNTS.dnbCurrent}`;
+const rows = ".transactions li.row";
+const search = "Empfänger, Buchungstext oder Betrag";
+// US-73: only transactions with more to show open, and carry a sign.
+const opens = async (line: Locator) =>
+  line.evaluate((element) => getComputedStyle(element, "::after").content !== "none");
+
 test("at phone width each transaction takes two lines", async ({ page }) => {
-  await page.goto(`/accounts/${ACCOUNTS.dnbCurrent}`);
-  const line = page.locator(".transactions li.row").nth(1).locator(".line");
+  await page.goto(current);
+  const line = page.locator(rows).nth(1).locator(".line");
   await expect(line.locator(".payee")).toHaveText("Rema 1000");
 
   const box = async (part: string) => (await line.locator(part).boundingBox())!;
@@ -19,6 +26,48 @@ test("at phone width each transaction takes two lines", async ({ page }) => {
   // Nothing wider than the screen.
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+// US-74: at phone width the line stays as it is, without the statement text,
+// and a split shows the number of its parts.
+test("at phone width the line leaves out the statement text and a split's categories", async ({ page }) => {
+  await page.goto(current);
+  await page.getByPlaceholder(search).fill("kiwi");
+  await expect(page.locator(rows)).toHaveCount(1);
+  const split = page.locator(rows).first();
+
+  await expect(split.locator(".category")).toHaveText("2 Teile");
+  await expect(split.locator(".line .text")).toHaveCount(0);
+});
+
+test("at phone width tapping a transaction opens its statement text and its splits", async ({ page }) => {
+  await page.goto(current);
+  await page.getByPlaceholder(search).fill("kiwi");
+  await expect(page.locator(rows)).toHaveCount(1);
+  const split = page.locator(rows).first();
+
+  expect(await opens(split.locator(".line"))).toBe(true);
+  await split.locator(".line").tap();
+
+  const details = split.locator(".details");
+  await expect(details.locator(".statement-text")).toHaveText("KIWI MAJORSTUEN");
+  await expect(details.locator(".splits li")).toHaveText([
+    "Haushalt › Lebensmittel -200,00 NOK",
+    "Haushalt -100,00 NOK",
+  ]);
+  await split.locator(".line").tap();
+  await expect(details).toHaveCount(0);
+});
+
+test("at phone width a purchase opens for its statement text, but not for its one category", async ({ page }) => {
+  await page.goto(current);
+  const purchase = page.locator(rows).nth(1);
+  await expect(purchase.locator(".payee")).toHaveText("Rema 1000");
+
+  expect(await opens(purchase.locator(".line"))).toBe(true);
+  await purchase.locator(".line").tap();
+  await expect(purchase.locator(".details .statement-text")).toHaveText("REMA 1000 OSLO");
+  await expect(purchase.locator(".details .splits")).toHaveCount(0);
 });
 
 // US-72 at phone width: the header holds only the menu button and the name.

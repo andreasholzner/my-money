@@ -3,7 +3,8 @@
 //! factor's setup and the settings are still the server's own pages.
 
 use dioxus::prelude::*;
-use my_money_types::Language;
+use my_money_types::{Language, Line};
+use wasm_bindgen::{JsCast, closure::Closure};
 
 mod account;
 mod api;
@@ -55,7 +56,33 @@ fn App() -> Element {
 #[component]
 fn LanguageProvider(language: Language) -> Element {
     use_context_provider(|| language);
+    use_context_provider(screen_line);
     rsx! { Router::<Route> {} }
+}
+
+/// The phone's width, as the style sheet has it.
+const PHONE: &str = "(max-width: 40rem)";
+
+/// Which line a transaction has room for (US-74), kept up to date as the
+/// window is resized or the phone turned.
+fn screen_line() -> Signal<Line> {
+    let line_of = |phone: bool| if phone { Line::Narrow } else { Line::Wide };
+    let Some(query) = web_sys::window().and_then(|window| window.match_media(PHONE).ok().flatten())
+    else {
+        return Signal::new(Line::Narrow);
+    };
+    let mut line = Signal::new(line_of(query.matches()));
+    let watch = query.clone();
+    let changed = Closure::<dyn FnMut()>::new(move || line.set(line_of(watch.matches())));
+    // The app's own for as long as it runs: there is one.
+    let _ = query.add_event_listener_with_callback("change", changed.as_ref().unchecked_ref());
+    changed.forget();
+    line
+}
+
+/// The line the screen has room for.
+fn use_line() -> Line {
+    use_context::<Signal<Line>>()()
 }
 
 /// The device's language, as every screen reads it.

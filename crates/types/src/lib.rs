@@ -252,9 +252,10 @@ pub struct SplitLine {
 /// opens them only if there is something.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Details<'a> {
-    /// Unless it is the payee's name over again.
+    /// Unless it is the payee's name over again, or on the line already.
     pub statement_text: Option<&'a str>,
-    /// The parts of a split; one category alone is on the line already.
+    /// The parts of a split, with their amounts; one category alone is on
+    /// the line already.
     pub splits: &'a [SplitLine],
     /// The other side of a transfer, unless the line shows it already:
     /// the other account, and in the same currency the line's amount
@@ -268,16 +269,34 @@ impl Details<'_> {
     }
 }
 
+/// Which line a transaction has: the phone's leaves out what a wider
+/// screen has room for (US-74).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// Date, payee, amount, category or number of parts, balance.
+    Narrow,
+    /// Also the statement text, and a split's categories in place of their
+    /// number.
+    Wide,
+}
+
 impl TransactionRow {
-    /// What the details add to the line, on an account in `currency`.
-    pub fn details(&self, currency: &str) -> Details<'_> {
+    /// The statement text, unless it is the payee's name over again.
+    pub fn statement_text_of_its_own(&self) -> Option<&str> {
+        self.statement_text.as_deref().filter(|text| {
+            self.payee
+                .as_deref()
+                .is_none_or(|payee| !same_words(text, payee))
+        })
+    }
+
+    /// What the details add to the `line`, on an account in `currency`.
+    pub fn details(&self, currency: &str, line: Line) -> Details<'_> {
+        let narrow = line == Line::Narrow;
         Details {
-            statement_text: self.statement_text.as_deref().filter(|text| {
-                self.payee
-                    .as_deref()
-                    .is_none_or(|payee| !same_words(text, payee))
-            }),
+            statement_text: self.statement_text_of_its_own().filter(|_| narrow),
             splits: match self.category {
+                // The wide line names the parts, but leaves out their amounts.
                 Categorized::Split { .. } => &self.splits,
                 _ => &[],
             },
@@ -321,12 +340,18 @@ mod tests {
     #[test]
     fn a_statement_text_that_only_repeats_the_payee_adds_nothing() {
         let same = row(Some("Arbeitgeber AS"), Some("ARBEITGEBER  AS "));
-        assert!(same.details("NOK").is_empty());
+        assert!(same.details("NOK", Line::Narrow).is_empty());
 
         let other = row(Some("Rema 1000"), Some("REMA 1000 OSLO"));
-        assert_eq!(other.details("NOK").statement_text, Some("REMA 1000 OSLO"));
+        assert_eq!(
+            other.details("NOK", Line::Narrow).statement_text,
+            Some("REMA 1000 OSLO")
+        );
         let no_payee = row(None, Some("Overføring"));
-        assert_eq!(no_payee.details("NOK").statement_text, Some("Overføring"));
+        assert_eq!(
+            no_payee.details("NOK", Line::Narrow).statement_text,
+            Some("Overføring")
+        );
     }
 
     fn part(category: &str, amount: i64) -> SplitLine {
@@ -346,7 +371,7 @@ mod tests {
             splits: vec![part("Haushalt › Lebensmittel", -100_00)],
             ..row(Some("Rema 1000"), None)
         };
-        assert!(one.details("NOK").is_empty());
+        assert!(one.details("NOK", Line::Narrow).is_empty());
 
         let parts = vec![
             part("Haushalt › Lebensmittel", -200_00),
@@ -357,7 +382,7 @@ mod tests {
             splits: parts.clone(),
             ..row(Some("Kiwi"), None)
         };
-        assert_eq!(split.details("NOK").splits, parts.as_slice());
+        assert_eq!(split.details("NOK", Line::Narrow).splits, parts.as_slice());
     }
 
     #[test]
@@ -373,14 +398,14 @@ mod tests {
             transfer: Some(other(100_00, "NOK")),
             ..row(None, None)
         };
-        assert!(same_currency.details("NOK").is_empty());
+        assert!(same_currency.details("NOK", Line::Narrow).is_empty());
 
         let between = TransactionRow {
             transfer: Some(other(-500_00, "EUR")),
             ..row(None, None)
         };
         assert_eq!(
-            between.details("NOK").other_side,
+            between.details("NOK", Line::Narrow).other_side,
             Some(&other(-500_00, "EUR"))
         );
     }
@@ -405,8 +430,44 @@ mod tests {
             ..row(None, None)
         };
         assert_eq!(
-            with_fee.details("NOK").other_side.map(|other| other.amount),
+            with_fee
+                .details("NOK", Line::Narrow)
+                .other_side
+                .map(|other| other.amount),
             Some(1_000_00)
         );
+    }
+
+    #[test]
+    fn the_wide_line_leaves_only_the_amounts_to_the_details() {
+        let purchase = row(Some("Rema 1000"), Some("REMA 1000 OSLO"));
+        assert!(purchase.details("NOK", Line::Wide).is_empty());
+
+        let split = TransactionRow {
+            category: Categorized::Split { parts: 2 },
+            splits: vec![
+                part("Haushalt › Lebensmittel", -200_00),
+                part("Haushalt", -100_00),
+            ],
+            ..row(Some("Kiwi"), Some("KIWI MAJORSTUEN"))
+        };
+        // The line names the parts, but not what each one is.
+        let details = split.details("NOK", Line::Wide);
+        assert_eq!(details.statement_text, None);
+        assert_eq!(details.splits.len(), 2);
+
+        let between = TransactionRow {
+            transfer: Some(OtherSide {
+                account_id: 3,
+                account_name: "N26 Konto".into(),
+                row_id: 9,
+                amount: -500_00,
+                currency: "EUR".into(),
+            }),
+            ..row(None, Some("Overføring fra N26"))
+        };
+        let details = between.details("NOK", Line::Wide);
+        assert_eq!(details.statement_text, None);
+        assert_eq!(details.other_side.map(|other| other.amount), Some(-500_00));
     }
 }
