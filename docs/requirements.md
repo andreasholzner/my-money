@@ -29,10 +29,10 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-9–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
-| 2    | US-17–US-49 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. |
+| 1    | US-11–US-16 | Foundation: hosting, login and the converted history, so the data can be browsed before anything new is built. |
+| 2    | US-17–US-49, then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
-| 4    | US-54–US-62 | Securities: trades are rare now, so they come after the everyday accounts. |
+| 4    | US-54–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
 
 ## Story index
 
@@ -110,6 +110,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-66](#us-66--log-in-with-a-passkey)                       | ⏳    | Log in with a passkey                       | [Platform](#platform)             |
 | [US-67](#us-67--richer-visualizations)                       | ⏳    | Richer visualizations                       | [Looking back](#looking-back)     |
 | [US-68](#us-68--budgets)                                     | ⏳    | Budgets                                     | [Looking back](#looking-back)     |
+| [US-69](#us-69--holdings-in-the-beancount-export)            | 📋    | Holdings in the beancount export            | [Securities](#securities)         |
 
 ### Maintaining this file
 
@@ -204,8 +205,15 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 **Planned 📋** — As the owner, I want the backup to contain an export of the ledger in an open format, so my data stays readable without the app.
 
-**Acceptance criteria:**
-- The backup contains accounts, transactions with their categories, payees and transfers as CSV or JSON.
+**Acceptance criteria:** checked by an automated test that runs beancount's own check on a file made from dummy data.
+- The backup contains the ledger as one beancount file that beancount's own check accepts without errors.
+- It holds every account and every transaction with its payee and its category or split. A transfer is one transaction; one between currencies carries both amounts as on the statements, and no amount is converted at a rate the statements don't show.
+- A transaction not yet categorized is booked to one account for the uncategorized, so the file always balances.
+- The closing balance of every reconciled statement is a balance assertion on its account.
+- All account names are German, the root accounts included. Names that beancount does not accept are converted the same way every time, and no two names end up the same.
+- Every statement and bank document is attached to its account on its date, by a path relative to the beancount file, so fava opens it from the backup folder. A bank document that belongs to no account goes on the bank's main account.
+
+**Notes:** The snapshot (US-8) is what a restore uses; the beancount file is the view without the app, opened with fava, so it need not hold what only the app knows, such as review state or which decisions were automatic. Securities appear only as money paid and received; holdings follow in US-69. Moved to the end of step 2, since the app is not used for real before then (owner, 2026-12-18).
 
 **Decisions:** US-9 → [ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)
 
@@ -214,8 +222,15 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 **Planned 📋** — As the owner, I want a command-line program on my notebook that pulls the backup into a configured folder, so borg can back it up, by hand or from cron.
 
 **Acceptance criteria:**
-- One command pulls the backup from the app into the configured folder.
-- A failed or incomplete download is reported and does not replace the previous backup.
+- One command pulls the whole backup (the ledger's snapshot, the beancount file and the statement archive) into the configured folder. The app's address, the API key and the folder come from a configuration file.
+- Afterwards the folder holds exactly the latest backup: a document removed in the app is gone from it too. borg keeps the older states.
+- The new backup replaces the previous one only once it has arrived complete. A failed or incomplete run leaves the previous one untouched, says what failed and ends with an error status, so cron reports it; a successful run prints nothing.
+- A document already in the previous backup with the same path and size is not downloaded again.
+- After a successful run the binary tells the app, which records the moment as the last backup (US-12); a failed run tells it nothing.
+- A documented restore procedure brings the app back from the backup folder onto a fresh Fly volume. An automated test restores a pulled backup into an empty data directory and checks that the app serves the same ledger and documents.
+- The owner has followed the restore procedure once into a fresh Fly app and found the same ledger, documents and login there.
+
+**Notes:** Moved to the end of step 2 with US-9 (owner, 2026-12-18).
 
 **Decisions:** US-10 → [ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)
 
@@ -232,8 +247,10 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 **Planned 📋** — As the owner, I want a reminder among the things to do when the last pulled backup is too old, so I don't forget it.
 
 **Acceptance criteria:**
-- The app shows when the last backup was pulled.
+- The app shows when the backup binary last confirmed a complete backup.
 - After 14 days without a backup, a reminder appears among the things to do.
+
+**Notes:** Stays in step 1 while the backup binary comes at the end of step 2: until the first backup is pulled, the reminder is always due (owner, 2026-12-18).
 
 ### US-66 — Log in with a passkey
 
@@ -524,3 +541,9 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 ### US-65 — Tax figures
 
 **Backlog ⏳** — As the owner, I want tax figures such as the skjermingsfradrag computed, so I need not work them out myself.
+
+### US-69 — Holdings in the beancount export
+
+**Planned 📋** — As the owner, I want my securities in the backup's beancount file with units, cost and prices, so fava shows holdings, value and gains without the app.
+
+**Notes:** Split off from US-9, which exports securities only as money paid and received (owner, 2026-12-18). Lots are booked first in, first out as in US-57; prices come from US-58–US-60.
