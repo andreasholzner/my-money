@@ -1,0 +1,295 @@
+//! An account's transactions (US-16): one list, newest first, that loads
+//! more as it is scrolled; a month or a year to jump to; a search within the
+//! account; each transaction's details on a tap.
+
+use dioxus::prelude::*;
+use my_money_types::{AccountSummary, Categorized, Language, TransactionQuery, TransactionRow};
+
+use crate::texts::Texts;
+use crate::{Route, api, use_language};
+
+#[component]
+pub fn AccountScreen(id: i64, at: String) -> Element {
+    // A new account, or a new row to start at, is a new list: a key starts
+    // the list afresh, and Dioxus heeds keys only in a list of siblings.
+    let list = format!("{id}-{at}");
+    rsx! {
+        for list in [list] {
+            Transactions { key: "{list}", id, at: at.parse::<i64>().ok() }
+        }
+    }
+}
+
+/// Where the list starts.
+#[derive(Clone, Debug, PartialEq)]
+enum Start {
+    Newest,
+    /// At this row, which a transfer on another account led to.
+    At(i64),
+    /// At the end of this day: a chosen month's or year's last.
+    Until(String),
+}
+
+#[component]
+fn Transactions(id: i64, at: Option<i64>) -> Element {
+    let (language, texts) = use_language();
+    let mut start = use_signal(|| at.map_or(Start::Newest, Start::At));
+    let mut search = use_signal(String::new);
+    let mut year = use_signal(|| None::<i32>);
+    let mut month = use_signal(|| None::<u32>);
+
+    let mut account = use_signal(|| None::<(AccountSummary, Vec<i32>)>);
+    let mut rows = use_signal(Vec::<TransactionRow>::new);
+    let mut more = use_signal(|| false);
+    let mut loading = use_signal(|| true);
+    let mut failed = use_signal(|| false);
+    let mut open = use_signal(|| None::<i64>);
+    // Only the answer to the latest request counts: typing a search sends
+    // one per letter.
+    let mut generation = use_signal(|| 0_u32);
+
+    let mut load = move |from_start: bool| {
+        let before = if from_start {
+            None
+        } else {
+            rows.peek().last().map(|row| row.id)
+        };
+        let query = TransactionQuery {
+            before,
+            at: match &*start.peek() {
+                Start::At(row) if before.is_none() => Some(*row),
+                _ => None,
+            },
+            until: match &*start.peek() {
+                Start::Until(day) => Some(day.clone()),
+                _ => None,
+            },
+            search: Some(search.peek().trim().to_string()).filter(|s| !s.is_empty()),
+        };
+        let this = *generation.peek() + 1;
+        generation.set(this);
+        loading.set(true);
+        spawn(async move {
+            let answer = api::transactions(id, &query).await;
+            if *generation.peek() != this {
+                return;
+            }
+            loading.set(false);
+            match answer {
+                Ok(page) => {
+                    failed.set(false);
+                    account.set(Some((page.account, page.years)));
+                    if from_start {
+                        rows.set(page.rows);
+                    } else {
+                        rows.write().extend(page.rows);
+                    }
+                    more.set(page.more);
+                }
+                Err(_) => failed.set(true),
+            }
+        });
+    };
+    // From the start whenever where it starts or what it searches changes.
+    use_effect(move || {
+        start.read();
+        search.read();
+        load(true);
+    });
+
+    let mut jump = move |year: Option<i32>, month: Option<u32>| {
+        start.set(match year {
+            None => Start::Newest,
+            Some(year) => Start::Until(last_day(year, month)),
+        });
+    };
+
+    let years = account
+        .read()
+        .as_ref()
+        .map(|(_, years)| years.clone())
+        .unwrap_or_default();
+    rsx! {
+        if let Some((summary, _)) = &*account.read() {
+            h1 { {summary.name.clone()} }
+            p { class: "account-balance",
+                "{texts.balance}: "
+                span { class: "amount", {language.format_money(summary.balance, &summary.currency)} }
+            }
+        }
+        div { class: "tools",
+            label { class: "search",
+                span { {texts.search_label} }
+                input {
+                    r#type: "search",
+                    placeholder: texts.search,
+                    value: "{search}",
+                    oninput: move |event| search.set(event.value()),
+                }
+            }
+            label { class: "jump",
+                span { {texts.jump_to} }
+                select {
+                    "aria-label": texts.year,
+                    onchange: move |event| {
+                        let chosen = event.value().parse::<i32>().ok();
+                        year.set(chosen);
+                        jump(chosen, *month.peek());
+                    },
+                    option { value: "", selected: year().is_none(), {texts.newest} }
+                    for y in years {
+                        option { value: "{y}", selected: year() == Some(y), "{y}" }
+                    }
+                }
+                select {
+                    "aria-label": texts.month,
+                    disabled: year().is_none(),
+                    onchange: move |event| {
+                        let chosen = event.value().parse::<u32>().ok();
+                        month.set(chosen);
+                        jump(*year.peek(), chosen);
+                    },
+                    option { value: "", selected: month().is_none(), {texts.whole_year} }
+                    for (number, name) in (1..).zip(texts.months) {
+                        option { value: "{number}", selected: month() == Some(number), {name} }
+                    }
+                }
+            }
+        }
+        if failed() {
+            p { role: "alert", {texts.failed} }
+        }
+        ol { class: "transactions",
+            for row in rows.read().iter().cloned() {
+                Row {
+                    key: "{row.id}",
+                    open: open() == Some(row.id),
+                    chosen: at == Some(row.id),
+                    ontoggle: move |id: i64| open.set(if open() == Some(id) { None } else { Some(id) }),
+                    row,
+                }
+            }
+        }
+        if loading() {
+            p { class: "loading", {texts.loading} }
+        } else if rows.read().is_empty() && !failed() {
+            p { if search.read().trim().is_empty() { {texts.no_transactions} } else { {texts.nothing_found} } }
+        }
+        if more() && !loading() {
+            // Loads the next page as soon as the list's end comes into view;
+            // the button is there for when that does not happen.
+            div {
+                class: "more",
+                onvisible: move |event| {
+                    if event.is_intersecting().unwrap_or(false) && more() && !loading() {
+                        load(false);
+                    }
+                },
+                button { onclick: move |_| load(false), {texts.load_more} }
+            }
+        }
+    }
+}
+
+/// The last day of `month` in `year`, or of the whole year: `YYYY-MM-DD`.
+fn last_day(year: i32, month: Option<u32>) -> String {
+    let Some(month) = month else {
+        return format!("{year:04}-12-31");
+    };
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let day = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+#[component]
+fn Row(row: TransactionRow, open: bool, chosen: bool, ontoggle: EventHandler<i64>) -> Element {
+    let (language, texts) = use_language();
+    let id = row.id;
+    let mut class = String::from("row");
+    if open {
+        class.push_str(" open");
+    }
+    if chosen {
+        class.push_str(" chosen");
+    }
+    rsx! {
+        li { class,
+            div {
+                class: "line",
+                role: "button",
+                tabindex: "0",
+                "aria-expanded": if open { "true" } else { "false" },
+                onclick: move |_| ontoggle.call(id),
+                onkeydown: move |event| {
+                    if event.key() == Key::Enter {
+                        ontoggle.call(id);
+                    }
+                },
+                span { class: "date", {language.format_date(&row.date)} }
+                span { class: "payee", {row.payee.clone().unwrap_or_default()} }
+                span { class: "amount", {language.format_decimal(row.amount, 2)} }
+                span { class: "category", {category(&row, texts)} }
+                span { class: "balance", {language.format_decimal(row.balance, 2)} }
+            }
+            if open {
+                Details { row: row.clone(), language }
+            }
+        }
+    }
+}
+
+/// The row's category; for a split the number of its parts; for a transfer
+/// the other account, leading to the same transfer there.
+fn category(row: &TransactionRow, texts: &Texts) -> Element {
+    match (&row.category, &row.transfer) {
+        (Categorized::One { name }, _) => rsx! { {name.clone()} },
+        (Categorized::Split { parts }, _) => rsx! { "{parts} {texts.parts}" },
+        (Categorized::None, Some(other)) => rsx! {
+            Link {
+                class: "transfer",
+                to: Route::AccountScreen { id: other.account_id, at: other.row_id.to_string() },
+                "⇄ {other.account_name}"
+            }
+        },
+        (Categorized::None, None) => rsx! {},
+    }
+}
+
+#[component]
+fn Details(row: TransactionRow, language: Language) -> Element {
+    let texts = crate::texts::texts(language);
+    rsx! {
+        dl { class: "details",
+            if let Some(text) = &row.statement_text {
+                dt { {texts.statement_text} }
+                dd { class: "statement-text", {text.clone()} }
+            }
+            if !row.splits.is_empty() {
+                dt { {texts.splits} }
+                dd {
+                    ul { class: "splits",
+                        for split in row.splits.iter() {
+                            li {
+                                span { {split.category.clone()} }
+                                " "
+                                span { class: "amount", {language.format_money(split.amount, &split.currency)} }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(other) = &row.transfer {
+                dt { "{texts.transfer_with} {other.account_name}" }
+                dd { class: "other-side",
+                    "{texts.other_side}: "
+                    span { class: "amount", {language.format_money(other.amount, &other.currency)} }
+                }
+            }
+        }
+    }
+}

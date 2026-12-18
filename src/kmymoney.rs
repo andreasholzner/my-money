@@ -28,6 +28,8 @@ pub struct Account {
     pub parent: Option<String>,
     pub institution: Option<String>,
     pub closed: bool,
+    /// KMyMoney's loan: money owed, such as the house loan.
+    pub loan: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,6 +264,7 @@ fn account(node: roxmltree::Node, institutions: &HashMap<&str, &str>) -> anyhow:
         parent: non_empty(node.attribute("parentaccount")),
         institution,
         closed,
+        loan: !id.starts_with("AStd::") && attribute(node, "type")? == "5",
     })
 }
 

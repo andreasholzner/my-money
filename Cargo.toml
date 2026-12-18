@@ -1,11 +1,17 @@
-# The my-money server: one binary on Fly.io (ADR-0007). The Dioxus SPA
-# (ADR-0006) joins as a workspace crate once there is something to show.
+# The my-money server: one binary on Fly.io (ADR-0007). `crates/types` holds
+# the JSON API's shapes it shares with the Dioxus SPA in `crates/ui`
+# (ADR-0006), which it serves.
+[workspace]
+members = ["crates/types", "crates/ui"]
+
 [package]
 name = "my-money"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+my-money-types = { path = "crates/types" }
+
 axum  = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 
@@ -43,6 +49,9 @@ roxmltree = "0.21"
 toml      = "1.2"
 ureq      = { version = "3.6", features = ["json"] }
 
+# The SPA's built bundle (US-70), served from its folder.
+tower-http = { version = "0.6", features = ["fs", "set-header"] }
+
 anyhow             = "1"
 thiserror          = "2"
 tracing            = "0.1"
@@ -55,3 +64,10 @@ tower    = { version = "0.5", features = ["util"] } # ServiceExt::oneshot
 # are rarely stepped into; this crate keeps its own.
 [profile.dev.package."*"]
 debug = false
+
+# `dx build` builds the SPA under this profile and turns debug info on in
+# it, which `wasm-opt` cannot parse: it then ships the module unoptimized.
+# Stripping at link time wins over `dx`'s setting (as in trip-archive).
+[profile.wasm-release]
+inherits = "release"
+strip = "debuginfo"

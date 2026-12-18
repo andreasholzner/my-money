@@ -1,0 +1,74 @@
+// The ledger the tests look at: made-up accounts shaped like the owner's,
+// written straight into the ledger the server made, as the conversion from
+// KMyMoney would have filled it (US-13).
+import { DatabaseSync } from "node:sqlite";
+import { ACCOUNTS, DAILY_PURCHASES } from "./fixture";
+
+export function fill(dbPath: string) {
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec(`
+    INSERT INTO account (id, name, currency, bank, closed, depot, loan) VALUES
+      (1, 'DNB brukskonto', 'NOK', 'DNB', 0, 0, 0),
+      (2, 'DNB sparekonto', 'NOK', 'DNB', 0, 0, 0),
+      (3, 'N26 Konto', 'EUR', 'N26', 0, 0, 0),
+      (4, 'Bargeld', 'EUR', NULL, 0, 0, 0),
+      (5, 'Altes Sparbuch', 'EUR', NULL, 1, 0, 0),
+      (6, 'Huslån', 'NOK', 'DNB', 0, 0, 1),
+      (7, 'Depot', 'EUR', 'N26', 0, 1, 0);
+    INSERT INTO category (id, parent_id, name_de, name_no) VALUES
+      (1, NULL, 'Haushalt', 'Husholdning'),
+      (2, 1, 'Lebensmittel', 'Dagligvarer'),
+      (3, NULL, 'Gehalt', 'Lønn');
+    INSERT INTO payee (id, name) VALUES (1, 'Rema 1000'), (2, 'Kiwi'), (3, 'Arbeitgeber AS');
+  `);
+  let txn = 0;
+  const add = (
+    date: string,
+    payee: number | null,
+    legs: [number, number, string | null][],
+    splits: [number, number, string][] = [],
+  ) => {
+    txn += 1;
+    db.prepare("INSERT INTO txn (id, date, payee_id) VALUES (?, ?, ?)").run(txn, date, payee);
+    for (const [account, amount, text] of legs) {
+      db.prepare(
+        "INSERT INTO leg (txn_id, account_id, amount, statement_text) VALUES (?, ?, ?, ?)",
+      ).run(txn, account, amount, text);
+    }
+    for (const [category, amount, currency] of splits) {
+      db.prepare(
+        "INSERT INTO split (txn_id, category_id, amount, currency) VALUES (?, ?, ?, ?)",
+      ).run(txn, category, amount, currency);
+    }
+  };
+  const { dnbCurrent, dnbSavings, n26, cash, oldSavings, houseLoan } = ACCOUNTS;
+  db.exec("BEGIN");
+  add("2020-01-01", 3, [[dnbCurrent, 50_000_00, "LØNN"]], [[3, 50_000_00, "NOK"]]);
+  for (let day = 0; day < DAILY_PURCHASES; day++) {
+    const date = new Date(Date.UTC(2020, 0, 2 + day)).toISOString().slice(0, 10);
+    add(date, 1, [[dnbCurrent, -100_00, "REMA 1000 OSLO"]], [[2, -100_00, "NOK"]]);
+  }
+  add(
+    "2020-02-15",
+    2,
+    [[dnbCurrent, -300_00, "KIWI MAJORSTUEN"]],
+    [
+      [2, -200_00, "NOK"],
+      [1, -100_00, "NOK"],
+    ],
+  );
+  add("2020-01-01", null, [[n26, 1_000_00, null]]);
+  // 500 EUR at the bank's rate, 5,750 NOK on the other side.
+  add("2020-05-02", null, [
+    [n26, -500_00, "Überweisung an DNB"],
+    [dnbCurrent, 5_750_00, "Overføring fra N26"],
+  ]);
+  add("2020-01-01", null, [[dnbSavings, 10_000_00, null]]);
+  add("2020-01-01", null, [[cash, 20_00, null]]);
+  add("2004-12-30", null, [[oldSavings, 10_00, null]]);
+  add("2005-01-10", null, [[oldSavings, -10_00, null]]);
+  add("2020-01-01", null, [[houseLoan, -2_000_000_00, null]]);
+  db.exec("COMMIT");
+  db.close();
+}

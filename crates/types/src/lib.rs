@@ -1,0 +1,249 @@
+//! What the server and the SPA both know (ADR-0006): the JSON API's shapes,
+//! and how each of the app's languages writes amounts and dates (US-7).
+//!
+//! Amounts are whole minor units of their currency (cents, øre), as the
+//! ledger keeps them; dates are `YYYY-MM-DD`.
+
+use serde::{Deserialize, Serialize};
+
+/// Where the SPA learns the device's language: the cookie that keeps it is
+/// out of the page's reach.
+pub const DEVICE_PATH: &str = "/api/device";
+/// Where the overview's data comes from (US-70).
+pub const OVERVIEW_PATH: &str = "/api/overview";
+/// Where an account's transactions come from (US-16), page by page, with a
+/// [`TransactionQuery`]: the route, as the server declares it.
+pub const TRANSACTIONS_ROUTE: &str = "/api/accounts/{account_id}/transactions";
+
+/// [`TRANSACTIONS_ROUTE`] for one account.
+pub fn transactions_path(account_id: i64) -> String {
+    TRANSACTIONS_ROUTE.replace("{account_id}", &account_id.to_string())
+}
+
+/// A language of the app. German until the device switches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Language {
+    #[default]
+    #[serde(rename = "de")]
+    German,
+    #[serde(rename = "nb")]
+    Norwegian,
+}
+
+impl Language {
+    /// The language's tag in HTML's `lang` and in the cookie.
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::German => "de",
+            Language::Norwegian => "nb",
+        }
+    }
+
+    /// The language with the tag `code`, if it is one of the app's.
+    pub fn from_code(code: &str) -> Option<Language> {
+        match code {
+            "de" => Some(Language::German),
+            "nb" => Some(Language::Norwegian),
+            _ => None,
+        }
+    }
+
+    /// The language's name in itself, as the switch offers it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::German => "Deutsch",
+            Language::Norwegian => "Norsk",
+        }
+    }
+
+    /// The app's other language: the one to switch to.
+    pub fn other(self) -> Language {
+        match self {
+            Language::German => Language::Norwegian,
+            Language::Norwegian => Language::German,
+        }
+    }
+
+    /// A number given as `units` of `10^-scale`, e.g. an amount in cents
+    /// with `scale` 2, as the language writes it.
+    pub fn format_decimal(self, units: i64, scale: u32) -> String {
+        let (minus, group_separator) = match self {
+            Language::German => ("-", '.'),
+            Language::Norwegian => ("\u{2212}", '\u{a0}'),
+        };
+        let digits = units.unsigned_abs().to_string();
+        let scale = scale as usize;
+        let digits = format!("{digits:0>width$}", width = scale + 1);
+        let (whole, fraction) = digits.split_at(digits.len() - scale);
+
+        let mut formatted = String::new();
+        if units < 0 {
+            formatted.push_str(minus);
+        }
+        for (i, digit) in whole.chars().enumerate() {
+            if i > 0 && (whole.len() - i) % 3 == 0 {
+                formatted.push(group_separator);
+            }
+            formatted.push(digit);
+        }
+        if !fraction.is_empty() {
+            formatted.push(',');
+            formatted.push_str(fraction);
+        }
+        formatted
+    }
+
+    /// An amount in minor units with its currency: "-1.234,50 EUR",
+    /// "−1 234,50 NOK". Every currency the owner has counts in hundredths.
+    pub fn format_money(self, amount: i64, currency: &str) -> String {
+        format!("{}\u{a0}{currency}", self.format_decimal(amount, 2))
+    }
+
+    /// A date given as `YYYY-MM-DD`, as the language writes it: the same in
+    /// both, 17.12.2026. Anything else is shown as it is.
+    pub fn format_date(self, date: &str) -> String {
+        match (date.get(0..4), date.get(5..7), date.get(8..10)) {
+            (Some(year), Some(month), Some(day)) if date.len() == 10 => {
+                format!("{day}.{month}.{year}")
+            }
+            _ => date.to_string(),
+        }
+    }
+}
+
+/// What the SPA needs to know about the device before it shows anything.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub language: Language,
+}
+
+/// The start screen's data (US-70): the owner's accounts with their
+/// balances, grouped, and the net worth in each currency.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Overview {
+    /// The banks in alphabetical order, then the accounts without a bank,
+    /// then the loans. A group has at least one account.
+    pub groups: Vec<Group>,
+    /// The net worth in each currency, in alphabetical order: every
+    /// account's balance added up, a loan's being negative. Depots are left
+    /// out.
+    pub net_worth: Vec<Money>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub kind: GroupKind,
+    /// In alphabetical order, closed ones included.
+    pub accounts: Vec<AccountSummary>,
+}
+
+/// In the order the overview shows the groups.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "name", rename_all = "snake_case")]
+pub enum GroupKind {
+    /// The accounts at one bank.
+    Bank(String),
+    /// The accounts at no bank.
+    NoBank,
+    /// The loans, such as the house loan, at whichever bank.
+    Loans,
+}
+
+/// One account with its current balance: the sum of all its transactions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountSummary {
+    pub id: i64,
+    pub name: String,
+    pub currency: String,
+    pub closed: bool,
+    pub balance: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Money {
+    pub currency: String,
+    pub amount: i64,
+}
+
+/// Which page of an account's transactions to send (US-16). Newest first;
+/// without `before` or `at`, from the newest on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TransactionQuery {
+    /// The page after the row with this id: the rows older than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<i64>,
+    /// The rows from the one with this id on, it included: where a transfer
+    /// leads from the other account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    /// The rows from this day (`YYYY-MM-DD`) back: a chosen month's or
+    /// year's last day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    /// Only the rows whose payee or statement text holds this, or whose
+    /// amount it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
+}
+
+/// One page of an account's transactions (US-16).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransactionPage {
+    pub account: AccountSummary,
+    /// The years the account has transactions in, newest first: to jump to.
+    pub years: Vec<i32>,
+    /// Newest first.
+    pub rows: Vec<TransactionRow>,
+    /// Whether older rows follow: the next page is `before` the last row.
+    pub more: bool,
+}
+
+/// What one transaction does to the account: a row of its list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransactionRow {
+    /// The row's own id, to page and to lead to it.
+    pub id: i64,
+    pub date: String,
+    pub payee: Option<String>,
+    /// In the account's currency.
+    pub amount: i64,
+    /// The account's balance once this transaction is counted.
+    pub balance: i64,
+    pub category: Categorized,
+    /// For a transfer: the other account's side of it.
+    pub transfer: Option<OtherSide>,
+    /// The details, shown when the row is tapped.
+    pub statement_text: Option<String>,
+    pub splits: Vec<SplitLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Categorized {
+    /// In no category, such as a transfer.
+    None,
+    /// In one category, named `Parent › Name` in the device's language.
+    One { name: String },
+    /// Split into this many parts.
+    Split { parts: usize },
+}
+
+/// The other account's side of a transfer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OtherSide {
+    pub account_id: i64,
+    pub account_name: String,
+    /// The other account's row for the same transfer.
+    pub row_id: i64,
+    /// In the other account's currency.
+    pub amount: i64,
+    pub currency: String,
+}
+
+/// One part of a transaction in one category.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SplitLine {
+    pub category: String,
+    pub amount: i64,
+    pub currency: String,
+}

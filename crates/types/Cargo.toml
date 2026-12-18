@@ -1,0 +1,11 @@
+# What the server and the SPA (ADR-0006) both know: the JSON API's shapes,
+# and how each language writes amounts and dates. Kept free of the server's
+# dependencies, so it compiles to WebAssembly too.
+[package]
+name = "my-money-types"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

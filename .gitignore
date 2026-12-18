@@ -19,3 +19,9 @@ out/
 /data/
 /TODO.md
 .env
+
+# The browser tests (e2e/)
+/e2e/node_modules/
+/e2e/.run/
+/e2e/test-results/
+/e2e/playwright-report/

@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-70, US-16, US-11, US-12 | Foundation: the app's frame over the converted history, so the data can be browsed before anything new is built. In this order: the overview is the first screen of the single-page app; the notifications go into its header. |
+| 1    | US-11, US-12 | Foundation: the app's frame over the converted history, so the data can be browsed before anything new is built. The notifications go into the header of the single-page app. |
 | 2    | US-17–US-49, then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -57,7 +57,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-13](#us-13--convert-kmymoney-accounts-and-transactions)  | ✅    | Convert KMyMoney accounts and transactions  | [History](#history)               |
 | [US-14](#us-14--categories-in-german-and-norwegian)          | ✅    | Categories in German and Norwegian          | [History](#history)               |
 | [US-15](#us-15--map-kmymoneys-categories)                    | ✅    | Map KMyMoney's categories                   | [History](#history)               |
-| [US-16](#us-16--browse-accounts-and-transactions)            | 📋    | Browse accounts and transactions            | [History](#history)               |
+| [US-16](#us-16--browse-accounts-and-transactions)            | ✅    | Browse accounts and transactions            | [History](#history)               |
 | [US-17](#us-17--upload-statements-in-a-batch)                | 📋    | Upload statements in a batch                | [Statements](#statements)         |
 | [US-18](#us-18--recognize-uploaded-documents)                | 📋    | Recognize uploaded documents                | [Statements](#statements)         |
 | [US-19](#us-19--ask-when-recognition-fails)                  | 📋    | Ask when recognition fails                  | [Statements](#statements)         |
@@ -111,7 +111,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-67](#us-67--richer-visualizations)                       | ⏳    | Richer visualizations                       | [Looking back](#looking-back)     |
 | [US-68](#us-68--budgets)                                     | ⏳    | Budgets                                     | [Looking back](#looking-back)     |
 | [US-69](#us-69--holdings-in-the-beancount-export)            | 📋    | Holdings in the beancount export            | [Securities](#securities)         |
-| [US-70](#us-70--overview-of-my-finances)                     | 📋    | Overview of my finances                     | [Looking back](#looking-back)     |
+| [US-70](#us-70--overview-of-my-finances)                     | ✅    | Overview of my finances                     | [Looking back](#looking-back)     |
 | [US-71](#us-71--search-all-transactions)                     | ⏳    | Search all transactions                     | [Looking back](#looking-back)     |
 
 ### Maintaining this file
@@ -306,7 +306,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-16 — Browse accounts and transactions
 
-**Planned 📋** — As the owner, I want to see each account's transactions and look things up in them, so I can look at my history.
+**Done ✅** — As the owner, I want to see each account's transactions and look things up in them, so I can look at my history.
 
 **Acceptance criteria:**
 - Each account in the overview (US-70) leads to its transactions: one list, newest first, that loads more as it is scrolled.
@@ -521,7 +521,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-70 — Overview of my finances
 
-**Planned 📋** — As the owner, I want the start screen to be an overview of my finances, so I see where I stand whenever I open the app.
+**Done ✅** — As the owner, I want the start screen to be an overview of my finances, so I see where I stand whenever I open the app.
 
 **Acceptance criteria:**
 - The start screen shows every open account with its current balance in its currency, grouped by bank; the house loan is in a group of its own.

@@ -1,0 +1,5 @@
+[application]
+name = "my-money-ui"
+
+[web.app]
+title = "MyMoney"

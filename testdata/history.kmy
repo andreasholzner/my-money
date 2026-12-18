@@ -75,6 +75,7 @@
       </SUBACCOUNTS>
     </ACCOUNT>
     <ACCOUNT id="A000006" parentaccount="A000005" institution="" type="15" name="Weltfonds A" currency="E000001"/>
+    <ACCOUNT id="A000008" parentaccount="AStd::Liability" institution="I000001" type="5" name="Huslån" currency="NOK"/>
     <ACCOUNT id="A000007" parentaccount="AStd::Equity" institution="" type="16" name="Anfangsbestand" currency="EUR"/>
     <ACCOUNT id="A000010" parentaccount="AStd::Expense" institution="" type="13" name="Aufwendungen" currency="EUR">
       <SUBACCOUNTS>
@@ -142,6 +143,13 @@
       <SPLITS>
         <SPLIT id="S0001" payee="" action="Deposit" value="1000/1" shares="1000/1" price="1/1" memo="Anfangsbestand" account="A000004"/>
         <SPLIT id="S0002" payee="" action="" value="-1000/1" shares="-1000/1" price="1/1" memo="Anfangsbestand" account="A000007"/>
+      </SPLITS>
+    </TRANSACTION>
+    <!-- The house loan, owed from the start. -->
+    <TRANSACTION id="T000000000000000099" postdate="2004-12-30" memo="" commodity="NOK">
+      <SPLITS>
+        <SPLIT id="S0001" payee="" action="" value="-2000000/1" shares="-2000000/1" price="1/1" memo="Anfangsbestand" account="A000008"/>
+        <SPLIT id="S0002" payee="" action="" value="2000000/1" shares="2000000/1" price="1/1" memo="Anfangsbestand" account="A000007"/>
       </SPLITS>
     </TRANSACTION>
     <TRANSACTION id="T000000000000000002" postdate="2005-01-10" memo="" commodity="EUR">

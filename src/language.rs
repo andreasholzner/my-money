@@ -106,30 +106,15 @@ impl Language {
     /// A number given as `units` of `10^-scale`, e.g. an amount in cents
     /// with `scale` 2, as the language writes it.
     pub fn format_decimal(self, units: i64, scale: u32) -> String {
-        let (minus, group_separator) = match self {
-            Language::German => ("-", '.'),
-            Language::Norwegian => ("\u{2212}", '\u{a0}'),
-        };
-        let digits = units.unsigned_abs().to_string();
-        let scale = scale as usize;
-        let digits = format!("{digits:0>width$}", width = scale + 1);
-        let (whole, fraction) = digits.split_at(digits.len() - scale);
+        self.shared().format_decimal(units, scale)
+    }
 
-        let mut formatted = String::new();
-        if units < 0 {
-            formatted.push_str(minus);
+    /// The same language as the SPA knows it.
+    pub fn shared(self) -> my_money_types::Language {
+        match self {
+            Language::German => my_money_types::Language::German,
+            Language::Norwegian => my_money_types::Language::Norwegian,
         }
-        for (i, digit) in whole.chars().enumerate() {
-            if i > 0 && (whole.len() - i) % 3 == 0 {
-                formatted.push(group_separator);
-            }
-            formatted.push(digit);
-        }
-        if !fraction.is_empty() {
-            formatted.push(',');
-            formatted.push_str(fraction);
-        }
-        formatted
     }
 }
 
@@ -148,7 +133,6 @@ impl<S: Send + Sync> FromRequestParts<S> for Language {
 /// Every text the app shows, one set per language. Plain text, written into
 /// HTML as it is: none holds `<`, `>` or `&`.
 pub struct Texts {
-    pub ledger_created: &'static str,
     pub log_out_everywhere: &'static str,
     pub password: &'static str,
     pub code_or_recovery_code: &'static str,
@@ -175,7 +159,6 @@ pub struct Texts {
 }
 
 const GERMAN: Texts = Texts {
-    ledger_created: "Haushaltsbuch angelegt am",
     log_out_everywhere: "Auf allen Geräten abmelden",
     password: "Passwort",
     code_or_recovery_code: "Code oder Wiederherstellungscode",
@@ -200,7 +183,6 @@ const GERMAN: Texts = Texts {
 };
 
 const NORWEGIAN: Texts = Texts {
-    ledger_created: "Husholdningsregnskapet opprettet",
     log_out_everywhere: "Logg ut på alle enheter",
     password: "Passord",
     code_or_recovery_code: "Kode eller gjenopprettingskode",

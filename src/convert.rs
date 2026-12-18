@@ -184,6 +184,7 @@ fn history(
                 bank: a.institution.clone(),
                 closed: a.closed,
                 depot: a.kind == AccountKind::Investment,
+                loan: a.loan,
             })
             .collect(),
         categories: mapping.categories().to_vec(),
@@ -508,7 +509,7 @@ mod tests {
         let ledger = Ledger::open(data.path()).await.unwrap();
         let auth = Auth::new(ledger.clone(), Password::new("secret".into()).unwrap());
         let key = auth.make_api_key().await.unwrap().as_str().to_string();
-        let router = crate::http::router(ledger.clone(), auth);
+        let router = crate::http::router(ledger.clone(), auth, data.path().join("spa"));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -587,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn accounts_keep_their_currency_bank_and_whether_they_are_closed() {
+    fn accounts_keep_their_currency_bank_whether_they_are_closed_and_loans() {
         let history = convert(&file(), &mapping()).unwrap().history;
 
         let accounts: Vec<_> = history
@@ -600,6 +601,7 @@ mod tests {
                     a.bank.as_deref(),
                     a.closed,
                     a.depot,
+                    a.loan,
                 )
             })
             .collect();
@@ -607,10 +609,11 @@ mod tests {
         assert_eq!(
             accounts,
             vec![
-                ("DNB brukskonto", "NOK", Some("DNB"), false, false),
-                ("N26 Konto", "EUR", Some("N26"), false, false),
-                ("Altes Sparbuch", "EUR", None, true, false),
-                ("Depot", "EUR", Some("N26"), false, true),
+                ("DNB brukskonto", "NOK", Some("DNB"), false, false, false),
+                ("N26 Konto", "EUR", Some("N26"), false, false, false),
+                ("Altes Sparbuch", "EUR", None, true, false, false),
+                ("Depot", "EUR", Some("N26"), false, true, false),
+                ("Huslån", "NOK", Some("DNB"), false, false, true),
             ]
         );
     }
@@ -726,7 +729,7 @@ mod tests {
                 .iter()
                 .all(|t| t.date.as_str() <= "2024-12-31")
         );
-        assert_eq!(history.transactions.len(), 12);
+        assert_eq!(history.transactions.len(), 13);
     }
 
     #[test]

@@ -1,11 +1,10 @@
-//! The HTTP routes. For now only a start page (US-1), the login screen
-//! (US-2), the second factor's setup (US-3, US-4), logging out everywhere
-//! (US-5), what the phone needs to add the app to its home screen (US-6),
-//! switching between German and Norwegian (US-7) and the settings with the
-//! API key (US-8), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
-//! JSON API (ADR-0006), which replaces these pages once it has something to
-//! show.
+//! The HTTP routes: the single-page app (ADR-0006) and its JSON API, and
+//! the pages the server still renders itself: the login screen (US-2), the
+//! second factor's setup (US-3, US-4), logging out everywhere (US-5), what the
+//! phone needs to add the app to its home screen (US-6), switching between
+//! German and Norwegian (US-7) and the settings with the API key (US-8).
 
+use axum::http::HeaderValue;
 use axum::{
     Form, Router,
     extract::{DefaultBodyLimit, State, rejection::FormRejection},
@@ -15,7 +14,11 @@ use axum::{
     routing::{get, post},
 };
 use serde::Deserialize;
+use tower_http::{services::ServeDir, set_header::SetResponseHeader};
 
+use std::path::PathBuf;
+
+use crate::accounts;
 use crate::auth::{self, Auth};
 use crate::backup;
 use crate::conversion;
@@ -27,9 +30,14 @@ use crate::totp::Secret;
 /// Every route, behind the login's gate (US-2). The backup's routes (US-8)
 /// and the conversion's (US-13) have no page: they are for the owner's
 /// programs on the notebook.
-pub fn router(ledger: Ledger, auth: Auth) -> Router {
+pub fn router(ledger: Ledger, auth: Auth, spa_dir: PathBuf) -> Router {
     Router::new()
-        .route("/", get(start_page))
+        .route(my_money_types::DEVICE_PATH, get(accounts::device))
+        .route(my_money_types::OVERVIEW_PATH, get(accounts::overview))
+        .route(
+            my_money_types::TRANSACTIONS_ROUTE,
+            get(accounts::transactions),
+        )
         .route(backup::LEDGER_PATH, get(backup::ledger_snapshot))
         .route(backup::DOCUMENTS_PATH, get(backup::documents))
         .route(backup::DOCUMENT_ROUTE, get(backup::document))
@@ -49,32 +57,48 @@ pub fn router(ledger: Ledger, auth: Auth) -> Router {
         .route(auth::ICON_192_PATH, get(|| png(ICON_192)))
         .route(auth::ICON_512_PATH, get(|| png(ICON_512)))
         .route(auth::APPLE_TOUCH_ICON_PATH, get(|| png(APPLE_TOUCH_ICON)))
+        // The single-page app at each of its screens' paths, so a reload or
+        // the home screen opens the same screen; its content-hashed files
+        // under `assets/`.
+        .route("/", get(spa_page))
+        .route("/accounts/{account_id}", get(spa_page))
+        .nest_service("/assets", hashed_files(spa_dir.join("assets")))
+        .with_state(spa_dir)
         .layer(middleware::from_fn_with_state(auth, auth::gate))
 }
 
-/// A placeholder until the app has screens: it names the app and says when
-/// the ledger was created, which a redeploy that kept the volume leaves alone.
-/// It also holds the one action that ends the sessions on all devices (US-5),
-/// and leads to the settings (US-8).
-async fn start_page(State(ledger): State<Ledger>, language: Language) -> Html<String> {
-    let texts = language.texts();
-    let created = language.format_date_time_utc(ledger.created_at());
-    let log_out_everywhere = auth::LOG_OUT_EVERYWHERE_PATH;
-    let settings = auth::SETTINGS_PATH;
-    Html(page(
-        language,
-        Some("/"),
-        &format!(
-            r#"<h1>MyMoney</h1>
-<p>{} {created}.</p>
-<p><a href="{settings}">{}</a></p>
-<form method="post" action="{log_out_everywhere}">
-<button type="submit">{}</button>
-</form>
-"#,
-            texts.ledger_created, texts.settings, texts.log_out_everywhere
-        ),
-    ))
+/// The app's page, `index.html` of its bundle in `spa_dir`, in the device's
+/// language from the start. The browser asks again each time, so a new
+/// deploy's app is used at once, the one on the home screen too.
+async fn spa_page(State(spa_dir): State<PathBuf>, language: Language) -> Response {
+    match tokio::fs::read_to_string(spa_dir.join("index.html")).await {
+        Ok(page) => (
+            [(header::CACHE_CONTROL, "no-cache")],
+            Html(page.replacen(
+                r#"<html lang="de">"#,
+                &format!(r#"<html lang="{}">"#, language.code()),
+                1,
+            )),
+        )
+            .into_response(),
+        Err(error) => {
+            tracing::error!(
+                "The app's page is missing from {}: {error}",
+                spa_dir.display()
+            );
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }
+}
+
+/// The bundle's content-hashed files: a name changes whenever its content
+/// does, so the browser may keep a copy for good.
+fn hashed_files(dir: PathBuf) -> SetResponseHeader<ServeDir, HeaderValue> {
+    SetResponseHeader::overriding(
+        ServeDir::new(dir),
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    )
 }
 
 #[derive(Deserialize)]
@@ -97,10 +121,11 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
     };
     // Back only to a screen of the app's own, never to wherever a form
     // says: the route is open without a session.
-    let back = SWITCHABLE_SCREENS
-        .into_iter()
-        .find(|&screen| screen == form.back)
-        .unwrap_or("/");
+    let back = if SWITCHABLE_SCREENS.contains(&form.back.as_str()) || is_an_app_screen(&form.back) {
+        form.back.as_str()
+    } else {
+        "/"
+    };
     (
         [(header::SET_COOKIE, language.set_cookie())],
         Redirect::to(back),
@@ -110,9 +135,24 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 
 /// The screens that offer to switch the language, and are shown again after
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
-/// switching would lose them.
+/// switching would lose them. The app's screens too, see
+/// [`is_an_app_screen`].
 const SWITCHABLE_SCREENS: [&str; 4] =
     ["/", auth::LOGIN_PATH, auth::SETUP_PATH, auth::SETTINGS_PATH];
+
+/// Whether `path` is a screen of the single-page app other than its start:
+/// an account's transactions, `/accounts/<id>`, possibly from a row on,
+/// `?at=<row>`.
+fn is_an_app_screen(path: &str) -> bool {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let Some(rest) = path.strip_prefix("/accounts/") else {
+        return false;
+    };
+    match rest.split_once("?at=") {
+        Some((id, at)) => digits(id) && (at.is_empty() || digits(at)),
+        None => digits(rest),
+    }
+}
 
 /// The web app manifest (US-6): added to the home screen, the app opens in
 /// a window of its own, without the browser's bars.
@@ -402,7 +442,8 @@ fn setup_page(language: Language, secret: &Secret, failed: bool) -> String {
 }
 
 /// The settings (US-8): for now the API key, said when it was made but
-/// never shown again, and the action that makes a new one.
+/// never shown again, and the action that makes a new one; and the one
+/// action that ends the sessions on all devices (US-5).
 async fn settings_screen(State(auth): State<Auth>, language: Language) -> Response {
     let made_at = match auth.api_key_made_at().await {
         Ok(made_at) => made_at,
@@ -431,13 +472,18 @@ async fn settings_screen(State(auth): State<Auth>, language: Language) -> Respon
 <form method="post" action="{}">
 <button type="submit">{}</button>
 </form>
+<form method="post" action="{}">
+<button type="submit">{}</button>
+</form>
 <p><a href="/">MyMoney</a></p>
 "#,
             texts.settings,
             texts.api_key,
             texts.api_key_explained,
             auth::API_KEY_PATH,
-            texts.make_api_key
+            texts.make_api_key,
+            auth::LOG_OUT_EVERYWHERE_PATH,
+            texts.log_out_everywhere
         ),
     ))
     .into_response()
@@ -504,6 +550,10 @@ mod tests {
 
     const PASSWORD: &str = "correct horse battery staple";
 
+    /// The app's page as `dx` builds it from this template, which keeps its
+    /// head.
+    const APP_PAGE: &str = include_str!("../crates/ui/index.html");
+
     async fn app() -> (Router, Ledger, tempfile::TempDir) {
         app_with(|auth| auth).await
     }
@@ -513,7 +563,15 @@ mod tests {
         let ledger = Ledger::open(data.path()).await.unwrap();
         let auth = Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap())
             .with_failure_delay(std::time::Duration::ZERO);
-        (router(ledger.clone(), configure(auth)), ledger, data)
+        let spa_dir = data.path().join("spa");
+        std::fs::create_dir_all(spa_dir.join("assets")).unwrap();
+        std::fs::write(spa_dir.join("index.html"), APP_PAGE).unwrap();
+        std::fs::write(spa_dir.join("assets/app-dxh1234.js"), "// the app").unwrap();
+        (
+            router(ledger.clone(), configure(auth), spa_dir),
+            ledger,
+            data,
+        )
     }
 
     async fn get(app: &Router, path: &str, cookie: Option<&str>) -> axum::response::Response {
@@ -967,40 +1025,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_start_page_offers_to_log_out_everywhere() {
+    async fn the_settings_offer_to_log_out_everywhere() {
         // The one action that ends every session (US-5), at hand on any device.
         let (app, ledger, _data) = app().await;
         let session = session_cookie(&log_in(&app, PASSWORD).await);
         set_up_totp(&app, &session).await;
 
-        let body = body_text(get(&app, "/", Some(&session)).await).await;
+        let body = body_text(get(&app, "/settings", Some(&session)).await).await;
 
         assert!(
             body.contains(r#"<form method="post" action="/log-out-everywhere">"#),
             "{body}"
         );
-        ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn the_start_page_says_when_the_ledger_was_created() {
-        // After a redeploy, the same date shows that the volume was kept (US-1).
-        let (app, ledger, _data) = app().await;
-        let session = session_cookie(&log_in(&app, PASSWORD).await);
-        set_up_totp(&app, &session).await;
-        // As German writes it, until the device switches (US-7): 17.12.2026.
-        let date = ledger.created_at().date();
-        let created_on = format!(
-            "{:02}.{:02}.{}",
-            date.day(),
-            date.month() as u8,
-            date.year()
-        );
-
-        let response = get(&app, "/", Some(&session)).await;
-
-        let body = body_text(response).await;
-        assert!(body.contains(&created_on), "{body}");
         ledger.close().await.unwrap();
     }
 
@@ -1119,9 +1155,12 @@ mod tests {
                 r#"<link rel="manifest" href="/manifest.webmanifest">"#,
                 r#"<link rel="apple-touch-icon" href="/apple-touch-icon.png">"#,
                 r#"<meta name="apple-mobile-web-app-capable" content="yes">"#,
-                "<style>",
             ] {
                 assert!(page.contains(expected), "{expected} missing in {page}");
+            }
+            // The app brings its own style sheet.
+            if !page.contains(r#"<div id="main">"#) {
+                assert!(page.contains("<style>"), "{page}");
             }
         }
         ledger.close().await.unwrap();
@@ -1195,8 +1234,8 @@ mod tests {
     }
 
     /// Every screen the app has, as a device in `cookie`'s language sees it:
-    /// login, failed login, setup, failed setup, recovery codes, start page,
-    /// settings with and without an API key, and the new key.
+    /// login, failed login, setup, failed setup, recovery codes, settings
+    /// with and without an API key, and the new key.
     async fn every_screen(cookie: &str) -> Vec<String> {
         let (app, ledger, _data) = app().await;
         let with_session = |session: &str| format!("{cookie}; {session}");
@@ -1229,7 +1268,6 @@ mod tests {
             .await,
         )
         .await;
-        let start = body_text(get(&app, "/", Some(&with_session(&session))).await).await;
         let settings_without_key =
             body_text(get(&app, "/settings", Some(&with_session(&session))).await).await;
         let api_key =
@@ -1244,7 +1282,6 @@ mod tests {
             setup,
             wrong_setup,
             recovery_codes,
-            start,
             settings_without_key,
             api_key,
             settings_with_key,
@@ -1268,7 +1305,7 @@ mod tests {
     }
 
     /// Words only German has, among the app's texts.
-    const GERMAN_WORDS: [&str; 12] = [
+    const GERMAN_WORDS: [&str; 11] = [
         "Einstellung",
         "API-Schlüssel",
         "Sicherung",
@@ -1279,11 +1316,10 @@ mod tests {
         "Schlüssel",
         "Wiederherstellung",
         "Weiter",
-        "Haushaltsbuch",
         "Geräten",
     ];
     /// Words only Norwegian has, among the app's texts.
-    const NORWEGIAN_WORDS: [&str; 12] = [
+    const NORWEGIAN_WORDS: [&str; 11] = [
         "Innstilling",
         "API-nøkkel",
         "sikkerhetskopi",
@@ -1294,7 +1330,6 @@ mod tests {
         "Nøkkel",
         "Gjenoppretting",
         "Videre",
-        "Husholdningsregnskap",
         "enheter",
     ];
     /// English the app is not to show (US-7).
@@ -1337,29 +1372,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_start_page_writes_the_date_the_norwegian_way() {
-        let (app, ledger, _data) = app().await;
-        let session = session_cookie(&log_in(&app, PASSWORD).await);
-        set_up_totp(&app, &session).await;
-        let created_at = ledger.created_at();
-        let expected = format!(
-            "{:02}.{:02}.{} kl. {:02}:{:02}",
-            created_at.day(),
-            created_at.month() as u8,
-            created_at.year(),
-            created_at.hour(),
-            created_at.minute()
-        );
-
-        let cookie = format!("my_money_language=nb; {session}");
-        let body = body_text(get(&app, "/", Some(&cookie)).await).await;
-
-        assert!(body.contains(&expected), "{expected} missing in {body}");
-        ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn the_start_page_the_setup_and_the_settings_switch_back_to_themselves() {
+    async fn the_setup_and_the_settings_switch_back_to_themselves() {
         let (app, ledger, _data) = app().await;
         let session = session_cookie(&log_in(&app, PASSWORD).await);
         let setup = body_text(get(&app, "/second-factor", Some(&session)).await).await;
@@ -1368,15 +1381,20 @@ mod tests {
             "{setup}"
         );
         set_up_totp(&app, &session).await;
-        let start = body_text(get(&app, "/", Some(&session)).await).await;
-        assert!(start.contains(r#"name="back" value="/""#), "{start}");
         let settings = body_text(get(&app, "/settings", Some(&session)).await).await;
         assert!(
             settings.contains(r#"name="back" value="/settings""#),
             "{settings}"
         );
 
-        for back in ["/", "/second-factor", "/settings"] {
+        // The app's screens too, which offer the switch themselves.
+        for back in [
+            "/",
+            "/second-factor",
+            "/settings",
+            "/accounts/12",
+            "/accounts/12?at=345",
+        ] {
             let response = switch_language(&app, "nb", back).await;
             assert_eq!(response.headers()[header::LOCATION], back);
         }
@@ -1394,6 +1412,9 @@ mod tests {
             "//example.com/",
             "/log-out-everywhere",
             "",
+            "/accounts/",
+            "/accounts/12/../../x",
+            "/accounts/12?at=//example.com",
         ] {
             let response = switch_language(&app, "de", back).await;
             assert_eq!(response.status(), StatusCode::SEE_OTHER, "{back}");
@@ -1784,17 +1805,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_start_page_leads_to_the_settings() {
-        let (app, ledger, _data) = app().await;
-        let session = full_session(&app).await;
-
-        let start = body_text(get(&app, "/", Some(&session)).await).await;
-
-        assert!(start.contains(r#"<a href="/settings">"#), "{start}");
-        ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
     async fn a_login_without_a_password_is_refused_like_a_wrong_one() {
         let (app, ledger, _data) = app().await;
         let request = Request::post("/login")
@@ -1807,6 +1817,47 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         let body = body_text(response).await;
         assert!(body.contains("Anmeldung fehlgeschlagen."), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_app_is_served_at_each_of_its_screens_in_the_devices_language() {
+        // US-70: the start screen is the app's; US-16: an account's
+        // transactions, also after a reload or from a link.
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+
+        for path in ["/", "/accounts/7", "/accounts/7?at=12"] {
+            let response = get(&app, path, Some(&session)).await;
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+            let page = body_text(response).await;
+            assert!(page.contains(r#"<div id="main">"#), "{page}");
+            assert!(page.contains(r#"<html lang="de">"#), "{page}");
+        }
+        let norwegian = format!("my_money_language=nb; {session}");
+        let page = body_text(get(&app, "/", Some(&norwegian)).await).await;
+        assert!(page.contains(r#"<html lang="nb">"#), "{page}");
+
+        let response = get(&app, "/assets/app-dxh1234.js", Some(&session)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(body_text(response).await, "// the app");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_app_and_its_files_want_a_login() {
+        let (app, ledger, _data) = app().await;
+
+        for path in ["/", "/accounts/7", "/assets/app-dxh1234.js"] {
+            let response = get(&app, path, None).await;
+            assert_eq!(response.status(), StatusCode::SEE_OTHER, "{path}");
+            assert_eq!(response.headers()[header::LOCATION], "/login", "{path}");
+        }
         ledger.close().await.unwrap();
     }
 }

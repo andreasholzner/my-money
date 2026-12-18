@@ -191,13 +191,15 @@ async fn write(tx: &mut SqliteConnection, history: &History) -> sqlx::Result<()>
     for account in &history.accounts {
         let id = insert(
             sqlx::query(
-                "INSERT INTO account (name, currency, bank, closed, depot) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO account (name, currency, bank, closed, depot, loan) \
+                 VALUES (?, ?, ?, ?, ?, ?)",
             )
             .bind(&account.name)
             .bind(&account.currency)
             .bind(&account.bank)
             .bind(account.closed)
-            .bind(account.depot),
+            .bind(account.depot)
+            .bind(account.loan),
             tx,
         )
         .await?;
@@ -305,6 +307,17 @@ async fn write(tx: &mut SqliteConnection, history: &History) -> sqlx::Result<()>
     Ok(())
 }
 
+/// Puts `history` in place of the ledger's content, unchecked: for tests
+/// that need a ledger with something in it.
+#[cfg(test)]
+pub(crate) async fn put(ledger: &Ledger, history: &History) -> anyhow::Result<()> {
+    let mut tx = ledger.pool().begin().await?;
+    clear(&mut tx).await?;
+    write(&mut tx, history).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Runs an INSERT and returns the new row's id.
 async fn insert<'q>(
     query: sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
@@ -377,7 +390,12 @@ mod tests {
         let ledger = Ledger::open(data.path()).await.unwrap();
         let auth = Auth::new(ledger.clone(), Password::new("secret".into()).unwrap());
         let key = auth.make_api_key().await.unwrap().as_str().to_string();
-        (crate::http::router(ledger.clone(), auth), ledger, key, data)
+        (
+            crate::http::router(ledger.clone(), auth, data.path().join("spa")),
+            ledger,
+            key,
+            data,
+        )
     }
 
     async fn send(app: &Router, key: Option<&str>, upload: &Upload) -> (StatusCode, String) {
@@ -411,6 +429,7 @@ mod tests {
             bank: Some("DNB".into()),
             closed: false,
             depot: false,
+            loan: false,
         }
     }
 

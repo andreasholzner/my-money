@@ -42,6 +42,9 @@ pub struct Account {
     pub closed: bool,
     /// Holds securities rather than money.
     pub depot: bool,
+    /// Money owed, such as the house loan: its balance is negative.
+    #[serde(default)]
+    pub loan: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

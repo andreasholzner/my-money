@@ -1,0 +1,982 @@
+//! The accounts as the SPA shows them (ADR-0006): the overview of every
+//! account with its balance (US-70), and each account's transactions
+//! (US-16). Read only: nothing here changes the ledger.
+
+use axum::{
+    Json,
+    extract::{Path, Query, State, rejection::QueryRejection},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use std::collections::BTreeMap;
+
+use my_money_types::{
+    AccountSummary, Categorized, Device, Group, GroupKind, Money, OtherSide, Overview, SplitLine,
+    TransactionPage, TransactionQuery, TransactionRow,
+};
+
+use crate::language::Language;
+use crate::ledger::Ledger;
+
+/// GET [`my_money_types::DEVICE_PATH`]: the device's language.
+pub async fn device(language: Language) -> Json<Device> {
+    Json(Device {
+        language: language.shared(),
+    })
+}
+
+/// GET [`my_money_types::OVERVIEW_PATH`].
+pub async fn overview(State(ledger): State<Ledger>) -> Response {
+    match read_overview(&ledger).await {
+        Ok(overview) => Json(overview).into_response(),
+        Err(error) => {
+            tracing::error!("Reading the overview failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Every account but the depots, with its balance: the banks' accounts by
+/// bank, then those at no bank, then the loans. The net worth adds up all of
+/// them per currency, a loan's negative balance included.
+async fn read_overview(ledger: &Ledger) -> anyhow::Result<Overview> {
+    let rows: Vec<AccountRow> = sqlx::query_as(
+        "SELECT account.id, account.name, account.currency, account.bank, account.closed, \
+                account.loan, coalesce(sum(leg.amount), 0) AS balance \
+         FROM account LEFT JOIN leg ON leg.account_id = account.id \
+         WHERE NOT account.depot \
+         GROUP BY account.id \
+         ORDER BY account.name",
+    )
+    .fetch_all(ledger.pool())
+    .await?;
+
+    let mut groups: BTreeMap<GroupKind, Vec<AccountSummary>> = BTreeMap::new();
+    let mut net_worth: BTreeMap<String, i64> = BTreeMap::new();
+    for AccountRow {
+        id,
+        name,
+        currency,
+        bank,
+        closed,
+        loan,
+        balance,
+    } in rows
+    {
+        let order = match (loan, bank) {
+            (true, _) => GroupKind::Loans,
+            (false, Some(bank)) => GroupKind::Bank(bank),
+            (false, None) => GroupKind::NoBank,
+        };
+        *net_worth.entry(currency.clone()).or_default() += balance;
+        groups.entry(order).or_default().push(AccountSummary {
+            id,
+            name,
+            currency,
+            closed,
+            balance,
+        });
+    }
+    Ok(Overview {
+        groups: groups
+            .into_iter()
+            .map(|(kind, accounts)| Group { kind, accounts })
+            .collect(),
+        net_worth: net_worth
+            .into_iter()
+            .map(|(currency, amount)| Money { currency, amount })
+            .collect(),
+    })
+}
+
+/// How many rows a page of transactions has.
+const PAGE_SIZE: usize = 50;
+
+/// GET [`my_money_types::transactions_path`]: a page of one account's
+/// transactions, in the device's language. Not found for a depot, which has
+/// no money of its own.
+pub async fn transactions(
+    State(ledger): State<Ledger>,
+    Path(account_id): Path<i64>,
+    language: Language,
+    query: Result<Query<TransactionQuery>, QueryRejection>,
+) -> Response {
+    let Ok(Query(query)) = query else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    match read_page(&ledger, account_id, &query, language).await {
+        Ok(Some(page)) => Json(page).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!("Reading the transactions failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// One leg of the account, with what the list shows of its transaction.
+#[derive(sqlx::FromRow)]
+struct Leg {
+    id: i64,
+    txn_id: i64,
+    date: String,
+    payee: Option<String>,
+    amount: i64,
+    statement_text: Option<String>,
+    balance: i64,
+}
+
+impl Leg {
+    fn matches(&self, search: &Search) -> bool {
+        let holds = |text: &Option<String>| {
+            text.as_ref()
+                .is_some_and(|text| text.to_lowercase().contains(&search.text))
+        };
+        holds(&self.payee)
+            || holds(&self.statement_text)
+            || search.amount == Some(self.amount.abs())
+    }
+}
+
+/// What a search looks for: text in the payee or the statement text, any
+/// case, or an amount, either sign.
+struct Search {
+    text: String,
+    amount: Option<i64>,
+}
+
+impl Search {
+    fn of(query: &str) -> Option<Search> {
+        let query = query.trim();
+        (!query.is_empty()).then(|| Search {
+            text: query.to_lowercase(),
+            amount: parse_amount(query),
+        })
+    }
+}
+
+/// An amount as the owner types it, in hundredths, without its sign:
+/// "1.234,50", "1 234,50", "1234.5", "12".
+fn parse_amount(text: &str) -> Option<i64> {
+    let text: String = text
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\u{a0}'))
+        .collect();
+    let text = text.trim_start_matches(['-', '+', '\u{2212}']);
+    if text.is_empty()
+        || !text
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+    {
+        return None;
+    }
+    let (whole, fraction) = match (text.rfind(','), text.rfind('.')) {
+        (Some(comma), _) => (text[..comma].replace('.', ""), &text[comma + 1..]),
+        (None, Some(point))
+            if text.matches('.').count() == 1 && (1..=2).contains(&(text.len() - point - 1)) =>
+        {
+            (text[..point].to_string(), &text[point + 1..])
+        }
+        _ => (text.replace('.', ""), ""),
+    };
+    if whole.contains(',') || fraction.len() > 2 || !fraction.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let whole: i64 = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().ok()?
+    };
+    let fraction: i64 = format!("{fraction:0<2}").parse().ok()?;
+    whole.checked_mul(100)?.checked_add(fraction)
+}
+
+async fn read_page(
+    ledger: &Ledger,
+    account_id: i64,
+    query: &TransactionQuery,
+    language: Language,
+) -> anyhow::Result<Option<TransactionPage>> {
+    let account: Option<(i64, String, String, bool, i64)> = sqlx::query_as(
+        "SELECT account.id, account.name, account.currency, account.closed, \
+                coalesce((SELECT sum(amount) FROM leg WHERE leg.account_id = account.id), 0) \
+         FROM account WHERE account.id = ? AND NOT account.depot",
+    )
+    .bind(account_id)
+    .fetch_optional(ledger.pool())
+    .await?;
+    let Some((id, name, currency, closed, balance)) = account else {
+        return Ok(None);
+    };
+    let years: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT substr(txn.date, 1, 4) FROM leg JOIN txn ON txn.id = leg.txn_id \
+         WHERE leg.account_id = ? ORDER BY 1 DESC",
+    )
+    .bind(account_id)
+    .fetch_all(ledger.pool())
+    .await?;
+
+    // Every leg, newest first, each with the balance once it is counted.
+    // A few thousand at most: filtered here, where any case of any letter
+    // compares as it should.
+    let legs: Vec<Leg> = sqlx::query_as(
+        "SELECT leg.id, txn.id AS txn_id, txn.date, payee.name AS payee, leg.amount, \
+                leg.statement_text, \
+                sum(leg.amount) OVER (ORDER BY txn.date, txn.id, leg.id) AS balance \
+         FROM leg JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
+         WHERE leg.account_id = ? \
+         ORDER BY txn.date DESC, txn.id DESC, leg.id DESC",
+    )
+    .bind(account_id)
+    .fetch_all(ledger.pool())
+    .await?;
+
+    let mut from = legs.iter();
+    if let Some(before) = query.before {
+        from.by_ref().find(|leg| leg.id == before);
+    }
+    let search = query.search.as_deref().and_then(Search::of);
+    let mut page: Vec<&Leg> = from
+        .skip_while(|leg| query.at.is_some_and(|at| leg.id != at))
+        .skip_while(|leg| query.until.as_ref().is_some_and(|until| leg.date > *until))
+        .filter(|leg| search.as_ref().is_none_or(|search| leg.matches(search)))
+        .take(PAGE_SIZE + 1)
+        .collect();
+    let more = page.len() > PAGE_SIZE;
+    page.truncate(PAGE_SIZE);
+
+    let txn_ids = serde_json::to_string(&page.iter().map(|leg| leg.txn_id).collect::<Vec<_>>())?;
+    let name_column = match language {
+        Language::German => "name_de",
+        Language::Norwegian => "name_no",
+    };
+    let splits: Vec<SplitRow> = sqlx::query_as(&format!(
+        "SELECT split.txn_id, parent.{name_column} AS parent, category.{name_column} AS name, \
+                split.amount, \
+                split.currency \
+         FROM split JOIN category ON category.id = split.category_id \
+              LEFT JOIN category AS parent ON parent.id = category.parent_id \
+         WHERE split.txn_id IN (SELECT value FROM json_each(?)) \
+         ORDER BY split.id"
+    ))
+    .bind(&txn_ids)
+    .fetch_all(ledger.pool())
+    .await?;
+    let others: Vec<OtherLeg> = sqlx::query_as(
+        "SELECT leg.txn_id, leg.id, leg.account_id, account.name AS account_name, leg.amount, \
+                account.currency \
+         FROM leg JOIN account ON account.id = leg.account_id \
+         WHERE leg.txn_id IN (SELECT value FROM json_each(?)) AND leg.account_id <> ? \
+         ORDER BY leg.id",
+    )
+    .bind(&txn_ids)
+    .bind(account_id)
+    .fetch_all(ledger.pool())
+    .await?;
+
+    let rows = page
+        .into_iter()
+        .map(|leg| {
+            let splits: Vec<SplitLine> = splits
+                .iter()
+                .filter(|split| split.txn_id == leg.txn_id)
+                .map(|split| SplitLine {
+                    category: match &split.parent {
+                        Some(parent) => format!("{parent} › {}", split.name),
+                        None => split.name.clone(),
+                    },
+                    amount: split.amount,
+                    currency: split.currency.clone(),
+                })
+                .collect();
+            let category = match splits.as_slice() {
+                [] => Categorized::None,
+                [one] => Categorized::One {
+                    name: one.category.clone(),
+                },
+                parts => Categorized::Split { parts: parts.len() },
+            };
+            let transfer = others
+                .iter()
+                .find(|other| other.txn_id == leg.txn_id)
+                .map(|other| OtherSide {
+                    account_id: other.account_id,
+                    account_name: other.account_name.clone(),
+                    row_id: other.id,
+                    amount: other.amount,
+                    currency: other.currency.clone(),
+                });
+            TransactionRow {
+                id: leg.id,
+                date: leg.date.clone(),
+                payee: leg.payee.clone(),
+                amount: leg.amount,
+                balance: leg.balance,
+                category,
+                transfer,
+                statement_text: leg.statement_text.clone(),
+                splits,
+            }
+        })
+        .collect();
+    Ok(Some(TransactionPage {
+        account: AccountSummary {
+            id,
+            name,
+            currency,
+            closed,
+            balance,
+        },
+        years: years.iter().filter_map(|year| year.parse().ok()).collect(),
+        rows,
+        more,
+    }))
+}
+
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: i64,
+    name: String,
+    currency: String,
+    bank: Option<String>,
+    closed: bool,
+    loan: bool,
+    balance: i64,
+}
+
+/// A part of a transaction in a category, named in the device's language.
+#[derive(sqlx::FromRow)]
+struct SplitRow {
+    txn_id: i64,
+    parent: Option<String>,
+    name: String,
+    amount: i64,
+    currency: String,
+}
+
+/// A transaction's leg on another account than the one listed.
+#[derive(sqlx::FromRow)]
+struct OtherLeg {
+    txn_id: i64,
+    id: i64,
+    account_id: i64,
+    account_name: String,
+    amount: i64,
+    currency: String,
+}
+
+#[cfg(test)]
+// Amounts in cents, written as whole units and hundredths: 1_234_50.
+#[allow(clippy::inconsistent_digit_grouping)]
+mod tests {
+    use super::*;
+    use crate::config::Password;
+    use crate::history::{Account, Category, History, Leg, Split, Transaction};
+    use crate::totp::{Secret, code_at, unix_now};
+    use axum::{Router, body::Body, http::Request, http::header};
+    use serde::de::DeserializeOwned;
+    use tower::ServiceExt;
+
+    const PASSWORD: &str = "correct horse battery staple";
+
+    /// The app over a ledger holding `history`, and a session that opens it.
+    async fn app(history: &History) -> (Router, String, Ledger, tempfile::TempDir) {
+        let data = tempfile::tempdir().unwrap();
+        let ledger = Ledger::open(data.path()).await.unwrap();
+        crate::conversion::put(&ledger, history).await.unwrap();
+        let auth = crate::auth::Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap())
+            .with_failure_delay(std::time::Duration::ZERO);
+        let app = crate::http::router(ledger.clone(), auth, data.path().join("spa"));
+        let session = session(&app).await;
+        (app, session, ledger, data)
+    }
+
+    /// Logs in and sets up the second factor, as the owner did once.
+    async fn session(app: &Router) -> String {
+        let response = send(
+            app,
+            "POST",
+            "/login",
+            &format!("password={}", PASSWORD.replace(' ', "+")),
+            None,
+        )
+        .await;
+        let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        let session = set_cookie.split(';').next().unwrap().to_string();
+        let page = text(send(app, "GET", "/second-factor", "", Some(&session)).await).await;
+        let (_, rest) = page.split_once(r#"<code id="secret">"#).unwrap();
+        let secret = Secret::from_base32(rest.split_once("</code>").unwrap().0).unwrap();
+        let form = format!("code={}", code_at(&secret, unix_now()));
+        send(app, "POST", "/second-factor", &form, Some(&session)).await;
+        session
+    }
+
+    async fn send(
+        app: &Router,
+        method: &str,
+        path: &str,
+        form: &str,
+        cookie: Option<&str>,
+    ) -> Response {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        app.clone()
+            .oneshot(request.body(Body::from(form.to_string())).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn text(response: Response) -> String {
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        String::from_utf8(body.to_vec()).unwrap()
+    }
+
+    async fn get_json<T: DeserializeOwned>(app: &Router, path: &str, cookie: &str) -> T {
+        let response = send(app, "GET", path, "", Some(cookie)).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        serde_json::from_str(&text(response).await).unwrap()
+    }
+
+    fn account(name: &str, currency: &str, bank: Option<&str>) -> Account {
+        Account {
+            name: name.into(),
+            currency: currency.into(),
+            bank: bank.map(Into::into),
+            closed: false,
+            depot: false,
+            loan: false,
+        }
+    }
+
+    fn leg(account: usize, amount: i64) -> Leg {
+        Leg {
+            account,
+            amount,
+            statement_text: None,
+        }
+    }
+
+    fn transaction(date: &str, legs: Vec<Leg>) -> Transaction {
+        Transaction {
+            date: date.into(),
+            payee: None,
+            legs,
+            splits: vec![],
+            trades: vec![],
+        }
+    }
+
+    // The accounts of `accounts()`, by position.
+    const DNB_CURRENT: usize = 0;
+    const DNB_SAVINGS: usize = 1;
+    const N26: usize = 2;
+    const CASH: usize = 3;
+    const OLD_SAVINGS: usize = 4;
+    const HOUSE_LOAN: usize = 5;
+
+    fn accounts() -> Vec<Account> {
+        vec![
+            account("DNB brukskonto", "NOK", Some("DNB")),
+            account("DNB sparekonto", "NOK", Some("DNB")),
+            account("N26 Konto", "EUR", Some("N26")),
+            account("Bargeld", "EUR", None),
+            Account {
+                closed: true,
+                ..account("Altes Sparbuch", "EUR", None)
+            },
+            Account {
+                loan: true,
+                ..account("Huslån", "NOK", Some("DNB"))
+            },
+            Account {
+                depot: true,
+                ..account("Depot", "EUR", Some("N26"))
+            },
+        ]
+    }
+
+    fn categories() -> Vec<Category> {
+        vec![
+            Category {
+                name_de: "Haushalt".into(),
+                name_no: "Husholdning".into(),
+                parent: None,
+            },
+            Category {
+                name_de: "Lebensmittel".into(),
+                name_no: "Dagligvarer".into(),
+                parent: Some(0),
+            },
+            Category {
+                name_de: "Gehalt".into(),
+                name_no: "Lønn".into(),
+                parent: None,
+            },
+        ]
+    }
+
+    fn split(category: usize, amount: i64, currency: &str) -> Split {
+        Split {
+            category,
+            amount,
+            currency: currency.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_overview_shows_every_account_with_its_balance_grouped_by_bank_loans_apart() {
+        let history = History {
+            accounts: accounts(),
+            categories: categories(),
+            transactions: vec![
+                transaction("2020-01-01", vec![leg(DNB_CURRENT, 1_000_00)]),
+                transaction("2020-02-01", vec![leg(DNB_CURRENT, -250_50)]),
+                transaction("2020-01-01", vec![leg(DNB_SAVINGS, 50_000_00)]),
+                transaction("2020-01-01", vec![leg(N26, 300_00)]),
+                transaction("2020-01-01", vec![leg(CASH, 20_00)]),
+                transaction("2004-12-30", vec![leg(OLD_SAVINGS, 10_00)]),
+                transaction("2005-01-10", vec![leg(OLD_SAVINGS, -10_00)]),
+                transaction("2020-01-01", vec![leg(HOUSE_LOAN, -2_000_000_00)]),
+                transaction("2020-03-01", vec![leg(HOUSE_LOAN, 10_000_00)]),
+            ],
+            ..History::default()
+        };
+        let (app, session, ledger, _data) = app(&history).await;
+
+        let overview: Overview = get_json(&app, "/api/overview", &session).await;
+
+        type Shown<'a> = Vec<(GroupKind, Vec<(&'a str, &'a str, bool, i64)>)>;
+        let groups: Shown = overview
+            .groups
+            .iter()
+            .map(|group| {
+                (
+                    group.kind.clone(),
+                    group
+                        .accounts
+                        .iter()
+                        .map(|a| (a.name.as_str(), a.currency.as_str(), a.closed, a.balance))
+                        .collect(),
+                )
+            })
+            .collect();
+        // The depot is left out until US-61 adds it.
+        assert_eq!(
+            groups,
+            vec![
+                (
+                    GroupKind::Bank("DNB".into()),
+                    vec![
+                        ("DNB brukskonto", "NOK", false, 749_50),
+                        ("DNB sparekonto", "NOK", false, 50_000_00),
+                    ]
+                ),
+                (
+                    GroupKind::Bank("N26".into()),
+                    vec![("N26 Konto", "EUR", false, 300_00)]
+                ),
+                (
+                    GroupKind::NoBank,
+                    vec![
+                        ("Altes Sparbuch", "EUR", true, 0),
+                        ("Bargeld", "EUR", false, 20_00),
+                    ]
+                ),
+                (
+                    GroupKind::Loans,
+                    vec![("Huslån", "NOK", false, -1_990_000_00)]
+                ),
+            ]
+        );
+        // Accounts count positive, the loan negative.
+        assert_eq!(
+            overview.net_worth,
+            vec![
+                Money {
+                    currency: "EUR".into(),
+                    amount: 320_00
+                },
+                Money {
+                    currency: "NOK".into(),
+                    amount: 749_50 + 50_000_00 - 1_990_000_00
+                },
+            ]
+        );
+        ledger.close().await.unwrap();
+    }
+
+    fn paid(date: &str, payee: &str, text: &str, amount: i64, splits: Vec<Split>) -> Transaction {
+        Transaction {
+            payee: Some(payee.into()),
+            legs: vec![Leg {
+                statement_text: Some(text.into()),
+                ..leg(DNB_CURRENT, amount)
+            }],
+            splits,
+            ..transaction(date, vec![])
+        }
+    }
+
+    /// The rows of a page as (date, payee, amount, balance, category).
+    fn rows(page: &TransactionPage) -> Vec<(&str, Option<&str>, i64, i64, Categorized)> {
+        page.rows
+            .iter()
+            .map(|r| {
+                (
+                    r.date.as_str(),
+                    r.payee.as_deref(),
+                    r.amount,
+                    r.balance,
+                    r.category.clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn one(name: &str) -> Categorized {
+        Categorized::One { name: name.into() }
+    }
+
+    #[tokio::test]
+    async fn an_accounts_transactions_come_newest_first_with_the_running_balance() {
+        let history = History {
+            accounts: accounts(),
+            categories: categories(),
+            transactions: vec![
+                paid(
+                    "2023-01-25",
+                    "Arbeitgeber GmbH",
+                    "LOHN",
+                    3_000_00,
+                    vec![split(2, 3_000_00, "NOK")],
+                ),
+                paid(
+                    "2023-02-03",
+                    "Rema 1000",
+                    "REMA 1000 OSLO",
+                    -800_00,
+                    vec![split(1, -800_00, "NOK")],
+                ),
+                paid(
+                    "2023-02-03",
+                    "Kiwi",
+                    "KIWI MAJORSTUEN",
+                    -200_00,
+                    vec![split(1, -150_00, "NOK"), split(0, -50_00, "NOK")],
+                ),
+                paid(
+                    "2024-07-01",
+                    "Kiwi",
+                    "KIWI",
+                    -100_00,
+                    vec![split(1, -100_00, "NOK")],
+                ),
+                transaction("2023-01-01", vec![leg(N26, 5_00)]),
+            ],
+            ..History::default()
+        };
+        let (app, session, ledger, _data) = app(&history).await;
+        let path = format!(
+            "/api/accounts/{}/transactions",
+            account_id(&app, &session, "DNB brukskonto").await
+        );
+
+        let page: TransactionPage = get_json(&app, &path, &session).await;
+
+        assert_eq!(page.account.name, "DNB brukskonto");
+        assert_eq!(page.account.balance, 1_900_00);
+        assert_eq!(page.years, vec![2024, 2023]);
+        // On one day, in the order they were recorded.
+        assert_eq!(
+            rows(&page),
+            vec![
+                (
+                    "2024-07-01",
+                    Some("Kiwi"),
+                    -100_00,
+                    1_900_00,
+                    one("Haushalt › Lebensmittel")
+                ),
+                (
+                    "2023-02-03",
+                    Some("Kiwi"),
+                    -200_00,
+                    2_000_00,
+                    Categorized::Split { parts: 2 }
+                ),
+                (
+                    "2023-02-03",
+                    Some("Rema 1000"),
+                    -800_00,
+                    2_200_00,
+                    one("Haushalt › Lebensmittel")
+                ),
+                (
+                    "2023-01-25",
+                    Some("Arbeitgeber GmbH"),
+                    3_000_00,
+                    3_000_00,
+                    one("Gehalt")
+                ),
+            ]
+        );
+        assert!(!page.more);
+        // The details: the statement text, and the splits.
+        let split_row = &page.rows[1];
+        assert_eq!(split_row.statement_text.as_deref(), Some("KIWI MAJORSTUEN"));
+        assert_eq!(
+            split_row.splits,
+            vec![
+                SplitLine {
+                    category: "Haushalt › Lebensmittel".into(),
+                    amount: -150_00,
+                    currency: "NOK".into()
+                },
+                SplitLine {
+                    category: "Haushalt".into(),
+                    amount: -50_00,
+                    currency: "NOK".into()
+                },
+            ]
+        );
+        // In Norwegian, the categories' Norwegian names.
+        let cookie = format!("my_money_language=nb; {session}");
+        let page: TransactionPage = get_json(&app, &path, &cookie).await;
+        assert_eq!(page.rows[0].category, one("Husholdning › Dagligvarer"));
+        ledger.close().await.unwrap();
+    }
+
+    /// The id the overview gives the account called `name`.
+    async fn account_id(app: &Router, session: &str, name: &str) -> i64 {
+        let overview: Overview = get_json(app, "/api/overview", session).await;
+        overview
+            .groups
+            .iter()
+            .flat_map(|g| &g.accounts)
+            .find(|a| a.name == name)
+            .unwrap()
+            .id
+    }
+
+    /// One purchase a day on the current account, from 1.1.2020 on.
+    fn daily_purchases(days: i64) -> History {
+        let start = time::macros::date!(2020 - 01 - 01);
+        History {
+            accounts: accounts(),
+            categories: categories(),
+            transactions: (0..days)
+                .map(|day| {
+                    let date = (start + time::Duration::days(day)).to_string();
+                    paid(&date, "Rema 1000", "REMA", -(day + 1) * 100, vec![])
+                })
+                .collect(),
+            ..History::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn the_list_comes_in_pages_each_after_the_last_row_of_the_one_before() {
+        let (app, session, ledger, _data) = app(&daily_purchases(120)).await;
+        let path = format!(
+            "/api/accounts/{}/transactions",
+            account_id(&app, &session, "DNB brukskonto").await
+        );
+
+        let first: TransactionPage = get_json(&app, &path, &session).await;
+        let after =
+            |page: &TransactionPage| format!("{path}?before={}", page.rows.last().unwrap().id);
+        let second: TransactionPage = get_json(&app, &after(&first), &session).await;
+        let third: TransactionPage = get_json(&app, &after(&second), &session).await;
+
+        assert_eq!((first.rows.len(), first.more), (50, true));
+        assert_eq!((second.rows.len(), second.more), (50, true));
+        assert_eq!((third.rows.len(), third.more), (20, false));
+        let dates: Vec<&str> = [&first, &second, &third]
+            .iter()
+            .flat_map(|page| page.rows.iter().map(|r| r.date.as_str()))
+            .collect();
+        assert_eq!(dates.first(), Some(&"2020-04-29"));
+        assert_eq!(dates[50], "2020-03-10");
+        assert_eq!(dates.last(), Some(&"2020-01-01"));
+        // Every row once, the running balance continuing across the pages.
+        assert!(dates.windows(2).all(|pair| pair[0] > pair[1]));
+        assert_eq!(
+            second.rows[0].balance,
+            first.rows[49].balance - first.rows[49].amount
+        );
+        assert_eq!(third.rows.last().unwrap().balance, -100);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_list_jumps_to_the_end_of_a_chosen_month_or_year() {
+        let (app, session, ledger, _data) = app(&daily_purchases(400)).await;
+        let path = format!(
+            "/api/accounts/{}/transactions",
+            account_id(&app, &session, "DNB brukskonto").await
+        );
+
+        let march: TransactionPage =
+            get_json(&app, &format!("{path}?until=2020-03-31"), &session).await;
+        let year: TransactionPage =
+            get_json(&app, &format!("{path}?until=2020-12-31"), &session).await;
+
+        assert_eq!(march.rows[0].date, "2020-03-31");
+        assert_eq!(march.rows[0].balance, -(1..=91).sum::<i64>() * 100);
+        assert!(march.more);
+        assert_eq!(year.rows[0].date, "2020-12-31");
+        assert_eq!(year.years, vec![2021, 2020]);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_search_finds_transactions_by_payee_statement_text_or_amount() {
+        let history = History {
+            accounts: accounts(),
+            categories: categories(),
+            transactions: vec![
+                paid(
+                    "2023-01-25",
+                    "Arbeitgeber GmbH",
+                    "LOHN JANUAR",
+                    3_000_00,
+                    vec![],
+                ),
+                paid(
+                    "2023-02-03",
+                    "Rema 1000",
+                    "REMA 1000 OSLO",
+                    -1_234_50,
+                    vec![],
+                ),
+                paid(
+                    "2023-02-04",
+                    "Ärztehaus",
+                    "PRAXIS DR. MÜLLER",
+                    -45_00,
+                    vec![],
+                ),
+                paid("2023-02-05", "Kiwi", "KIWI", -12_00, vec![]),
+            ],
+            ..History::default()
+        };
+        let (app, session, ledger, _data) = app(&history).await;
+        let path = format!(
+            "/api/accounts/{}/transactions",
+            account_id(&app, &session, "DNB brukskonto").await
+        );
+        let found = async |search: &str| -> Vec<(Option<String>, i64)> {
+            let page: TransactionPage =
+                get_json(&app, &format!("{path}?search={search}"), &session).await;
+            page.rows
+                .into_iter()
+                .map(|r| (r.payee, r.balance))
+                .collect()
+        };
+        let rema = vec![(Some("Rema 1000".to_string()), 1_765_50)];
+
+        // By payee, in any case of any letter.
+        assert_eq!(found("rema").await, rema);
+        assert_eq!(
+            found("%C3%A4rzte").await,
+            vec![(Some("Ärztehaus".to_string()), 1_720_50)]
+        );
+        // By statement text.
+        assert_eq!(found("m%C3%BCller").await.len(), 1);
+        assert_eq!(found("oslo").await, rema);
+        // By amount, as either language writes it, without its sign.
+        assert_eq!(found("1.234,50").await, rema);
+        assert_eq!(found("1%C2%A0234,5").await, rema);
+        assert_eq!(found("-1234,50").await, rema);
+        assert_eq!(found("1234.50").await, rema);
+        assert_eq!(found("3000").await.len(), 1);
+        assert_eq!(found("nothing+like+it").await, vec![]);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_transfer_shows_the_other_account_and_leads_to_the_same_transfer_there() {
+        let history = History {
+            accounts: accounts(),
+            categories: categories(),
+            transactions: vec![
+                transaction("2023-01-02", vec![leg(N26, 1_000_00)]),
+                // 500 EUR at the bank's rate, 5,750 NOK on the other side.
+                Transaction {
+                    payee: None,
+                    legs: vec![
+                        Leg {
+                            statement_text: Some("Overføring til DNB".into()),
+                            ..leg(N26, -500_00)
+                        },
+                        Leg {
+                            statement_text: Some("Overføring fra N26".into()),
+                            ..leg(DNB_CURRENT, 5_750_00)
+                        },
+                    ],
+                    ..transaction("2023-01-10", vec![])
+                },
+                transaction("2023-01-20", vec![leg(DNB_CURRENT, -100_00)]),
+            ],
+            ..History::default()
+        };
+        let (app, session, ledger, _data) = app(&history).await;
+        let n26 = account_id(&app, &session, "N26 Konto").await;
+        let dnb = account_id(&app, &session, "DNB brukskonto").await;
+
+        let page: TransactionPage =
+            get_json(&app, &format!("/api/accounts/{n26}/transactions"), &session).await;
+
+        let row = &page.rows[0];
+        assert_eq!(row.category, Categorized::None);
+        let other = row.transfer.clone().unwrap();
+        assert_eq!(
+            (
+                other.account_id,
+                other.account_name.as_str(),
+                other.amount,
+                other.currency.as_str()
+            ),
+            (dnb, "DNB brukskonto", 5_750_00, "NOK")
+        );
+        let there: TransactionPage = get_json(
+            &app,
+            &format!("/api/accounts/{dnb}/transactions?at={}", other.row_id),
+            &session,
+        )
+        .await;
+        assert_eq!(there.rows[0].id, other.row_id);
+        assert_eq!(there.rows[0].amount, 5_750_00);
+        assert_eq!(there.rows[0].transfer.as_ref().unwrap().row_id, row.id);
+        assert_eq!(
+            there.rows[0].statement_text.as_deref(),
+            Some("Overføring fra N26")
+        );
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_depot_or_an_unknown_account_has_no_transactions_here() {
+        let (app, session, ledger, _data) = app(&daily_purchases(1)).await;
+        let depot: i64 = sqlx::query_scalar("SELECT id FROM account WHERE depot")
+            .fetch_one(ledger.pool())
+            .await
+            .unwrap();
+
+        for id in [depot, 9999] {
+            let path = format!("/api/accounts/{id}/transactions");
+            let response = send(&app, "GET", &path, "", Some(&session)).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+        let response = send(&app, "GET", "/api/overview", "", None).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        ledger.close().await.unwrap();
+    }
+}

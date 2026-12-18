@@ -16,6 +16,19 @@ pub const DEFAULT_BIND_ADDR: ([u8; 4], u16) = ([127, 0, 0, 1], 3000);
 /// The one password that opens the app (US-2). On Fly.io a secret.
 pub const PASSWORD_ENV_VAR: &str = "MY_MONEY_PASSWORD";
 
+/// The single-page app's built bundle (ADR-0006): its `index.html` and its
+/// `assets/`. In the image, `/app/spa`.
+pub const SPA_DIR_ENV_VAR: &str = "MY_MONEY_SPA_DIR";
+/// Where `dx build --release` puts the bundle, from the repository's root.
+pub const DEFAULT_SPA_DIR: &str = "./target/dx/my-money-ui/release/web/public";
+
+/// `MY_MONEY_SPA_DIR`, or where `dx build --release` puts the bundle.
+pub fn spa_dir() -> PathBuf {
+    std::env::var(SPA_DIR_ENV_VAR)
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(DEFAULT_SPA_DIR))
+}
+
 /// `MY_MONEY_DATA_DIR`, or `./data`.
 pub fn data_dir() -> PathBuf {
     std::env::var(DATA_DIR_ENV_VAR)

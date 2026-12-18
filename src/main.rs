@@ -13,6 +13,14 @@ async fn main() -> anyhow::Result<()> {
     let addr = config::bind_addr()?;
     let password = config::password()?;
     let ledger = Ledger::open(&config::data_dir()).await?;
+    let spa_dir = config::spa_dir();
+    if !spa_dir.join("index.html").is_file() {
+        tracing::warn!(
+            "No app in {}: build it with `dx build --release` in crates/ui, or set {}",
+            spa_dir.display(),
+            config::SPA_DIR_ENV_VAR
+        );
+    }
 
     // Bound only once the ledger is open and migrated: on Fly.io the TCP
     // check then means a finished boot, and a release that cannot boot fails
@@ -21,7 +29,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("my-money listening on http://{}", listener.local_addr()?);
     axum::serve(
         listener,
-        http::router(ledger.clone(), Auth::new(ledger.clone(), password)),
+        http::router(ledger.clone(), Auth::new(ledger.clone(), password), spa_dir),
     )
     .with_graceful_shutdown(stop_signal())
     .await?;

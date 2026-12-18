@@ -6,16 +6,33 @@ in one data directory, which on Fly.io is a persistent volume
 
 ## Running it on the notebook
 
+The screens are a single-page app ([ADR-0006](adr/0006-dioxus-spa.md)) in `crates/ui`, built by
+`dx`, Dioxus's CLI, in the version the `Dockerfile` pins (`DX_VERSION`, the same as the `dioxus`
+crate), for the `wasm32-unknown-unknown` target. Build it, then start the server, which serves it:
+
 ```sh
+rustup target add wasm32-unknown-unknown            # once
+(cd crates/ui && dx build --release --platform web)
 MY_MONEY_PASSWORD=<any password> cargo run
 ```
+
+Without a built app the server still starts and says so; the login and the settings, its own
+pages, work without it.
 
 | Variable             | Default          | Purpose                                                                                                         |
 |----------------------|------------------|-----------------------------------------------------------------------------------------------------------------|
 | `MY_MONEY_DATA_DIR`  | `./data`         | The ledger (`ledger.db`) and the statement archive (`archive/`). Created on the first start.                    |
 | `MY_MONEY_BIND_ADDR` | `127.0.0.1:3000` | Where to listen, as `IP:port`. Loopback unless set; the container sets `0.0.0.0:3000`. Anything else refuses the boot. |
+| `MY_MONEY_SPA_DIR`   | `./target/dx/my-money-ui/release/web/public` | The app's built bundle: `index.html` and `assets/`. The image sets `/app/spa`. |
 | `MY_MONEY_PASSWORD`  | none             | The one password that opens the app (US-2). Required: without it, or with a blank one, the app refuses to start. |
 | `RUST_LOG`           | `my_money=info`  | The usual `tracing-subscriber` filter.                                                                          |
+
+### Tests
+
+`cargo test` tests the server, its JSON API included. `scripts/e2e.sh` builds the app and the
+server and drives the app in a headless Chromium against the real server, on a ledger of its own
+filled with made-up accounts (Playwright, in `e2e/`; needs Node). The first run installs
+Playwright and its browser.
 
 Note that `./data` also holds the KMyMoney file; the app only adds `ledger.db` and `archive/`
 beside it. Set `MY_MONEY_DATA_DIR` to keep a trial run apart.

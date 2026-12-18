@@ -1,0 +1,12 @@
+{
+  "name": "my-money-e2e",
+  "private": true,
+  "description": "The SPA driven in a headless browser against the real server (US-70, US-16).",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12"
+  }
+}
