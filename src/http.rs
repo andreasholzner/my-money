@@ -49,7 +49,7 @@ async fn start_page(State(ledger): State<Ledger>, language: Language) -> Html<St
         language,
         Some("/"),
         &format!(
-            r#"<h1>my-money</h1>
+            r#"<h1>MyMoney</h1>
 <p>{} {created}.</p>
 <form method="post" action="{log_out_everywhere}">
 <button type="submit">{}</button>
@@ -106,8 +106,8 @@ async fn manifest() -> impl IntoResponse {
 }
 
 const MANIFEST: &str = r##"{
-  "name": "my-money",
-  "short_name": "my-money",
+  "name": "MyMoney",
+  "short_name": "MyMoney",
   "lang": "de",
   "id": "/",
   "start_url": "/",
@@ -160,7 +160,7 @@ fn page(language: Language, screen: Option<&str>, body: &str) -> String {
 const PAGE_HEAD: &str = r##"<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>my-money</title>
+<title>MyMoney</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -258,7 +258,7 @@ fn login_page(language: Language, asks_for_code: bool, failed: bool) -> String {
         language,
         Some(auth::LOGIN_PATH),
         &format!(
-            r#"<h1>my-money</h1>
+            r#"<h1>MyMoney</h1>
 {failure}<form method="post" action="{action}">
 <label>{}
 <input type="password" name="password" autocomplete="current-password" required autofocus>
@@ -975,6 +975,8 @@ mod tests {
         let body = body_text(response).await;
         assert!(body.contains(r#""display": "standalone""#), "{body}");
         assert!(body.contains(r#""start_url": "/""#), "{body}");
+        // Under the app's name on the home screen.
+        assert!(body.contains(r#""name": "MyMoney""#), "{body}");
         ledger.close().await.unwrap();
     }
 
@@ -1164,7 +1166,7 @@ mod tests {
                 _ => {}
             }
         }
-        shown.replace("my-money", "")
+        shown.replace("MyMoney", "")
     }
 
     /// Words only German has, among the app's texts.

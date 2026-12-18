@@ -39,7 +39,7 @@ impl Secret {
     /// (Google's Key Uri Format), with the defaults of RFC 6238 left implied.
     pub fn otpauth_url(&self) -> String {
         format!(
-            "otpauth://totp/my-money?secret={}&issuer=my-money",
+            "otpauth://totp/MyMoney?secret={}&issuer=MyMoney",
             self.to_base32()
         )
     }
