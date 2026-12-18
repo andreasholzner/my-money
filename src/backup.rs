@@ -16,9 +16,8 @@ use tokio_util::io::ReaderStream;
 
 use crate::ledger::{DB_FILENAME, Ledger};
 
-/// Where the backup's routes are: the only ones the API key opens. Every
-/// route added under it opens to the key too, so only the backup's belong
-/// here.
+/// Where the backup's routes are. Every route added under it opens to the
+/// API key too, so only the backup's belong here.
 pub const PATH_PREFIX: &str = "/api/backup/";
 
 /// A snapshot of the whole ledger.
