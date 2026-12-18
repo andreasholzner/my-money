@@ -348,7 +348,12 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want the transaction list to use the width of the desktop screen, so I see more of each transaction without opening it.
 
-**Notes:** Asked for after US-16 (owner, 2026-12-18). To work out: what the extra width shows, such as the statement text or the split categories, and whether that makes opening a transaction unnecessary on the desktop (see US-73).
+**Acceptance criteria:**
+- On a screen wider than a phone, each transaction's line also shows its statement text, unless it is the same as the payee, and for a split the categories of its parts instead of their number.
+- On the desktop, a transaction then opens only for what its line still leaves out (US-73), such as the other amount of a transfer between currencies.
+- At phone width the line stays as it is.
+
+**Notes:** Asked for after US-16 (owner, 2026-12-18).
 
 ## Statements
 
