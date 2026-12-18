@@ -116,7 +116,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-72](#us-72--menu-in-the-header)                          | ✅    | Menu in the header                          | [Platform](#platform)             |
 | [US-73](#us-73--expand-only-transactions-with-details)       | ✅    | Expand only transactions with details       | [History](#history)               |
 | [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | ✅    | Wider transaction rows on the desktop       | [History](#history)               |
-| [US-75](#us-75--overview-ordered-by-recent-activity)         | 📋    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
+| [US-75](#us-75--overview-ordered-by-recent-activity)         | ✅    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
 | [US-76](#us-76--net-worth-only-in-currencies-in-use)         | 📋    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
 
 ### Maintaining this file
@@ -579,15 +579,15 @@ This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.
 
 ### US-75 — Overview ordered by recent activity
 
-**Planned 📋** — As the owner, I want the overview to list first what I use most, so the accounts I look at often are at the top.
+**Done ✅** — As the owner, I want the overview to list first what I use most, so the accounts I look at often are at the top.
 
 **Acceptance criteria:**
 - The banks are ordered by the number of transactions in their accounts within the last three months, the most first.
 - Within a bank, the accounts are ordered the same way; with equal counts the higher balance comes first, and with equal balances the name decides, alphabetically.
 - Banks with equal counts are ordered by name.
-- The loans stay last.
+- The loans come after the banks, and the accounts at no bank come last; within both, the accounts are ordered as within a bank.
 
-**Notes:** Asked for after US-70 (owner, 2026-12-18). Banks are not compared by balance, since their accounts can be in different currencies.
+**Notes:** Asked for after US-70 (owner, 2026-12-18). Banks are not compared by balance, since their accounts can be in different currencies. The accounts at no bank go last, after the loans (owner, 2026-12-18).
 
 ### US-76 — Net worth only in currencies in use
 

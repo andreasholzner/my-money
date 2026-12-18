@@ -121,8 +121,9 @@ pub struct Device {
 /// balances, grouped, and the net worth in each currency.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Overview {
-    /// The banks in alphabetical order, then the accounts without a bank,
-    /// then the loans. A group has at least one account.
+    /// The banks, those with the most transactions in the last three months
+    /// first and by name among equals, then the loans, then the accounts
+    /// without a bank (US-75). A group has at least one account.
     pub groups: Vec<Group>,
     /// The net worth in each currency, in alphabetical order: every
     /// account's balance added up, a loan's being negative. Depots are left
@@ -133,12 +134,13 @@ pub struct Overview {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Group {
     pub kind: GroupKind,
-    /// In alphabetical order, closed ones included.
+    /// Those with the most transactions in the last three months first,
+    /// among equals the higher balance, then by name; closed ones included.
     pub accounts: Vec<AccountSummary>,
 }
 
-/// In the order the overview shows the groups.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// What a group of the overview holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "name", rename_all = "snake_case")]
 pub enum GroupKind {
     /// The accounts at one bank.
