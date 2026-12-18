@@ -126,8 +126,8 @@ _German_: Sicherungsprogramm
 _Norwegian_: sikkerhetskopiprogram
 _Avoid_: Backup script, backup client, sync
 
-**Service key**:
+**API key**:
 A secret the owner gives to one of their own programs, such as the backup binary, so it can do its job in the app without logging in. It opens only what such programs need, never the app itself. There is one at a time: the owner makes it in the app, sees it only once, and making a new one ends the old.
-_German_: Dienstschlüssel
-_Norwegian_: tjenestenøkkel
-_Avoid_: API key, token, password
+_German_: API-Schlüssel
+_Norwegian_: API-nøkkel
+_Avoid_: Service key, token, password

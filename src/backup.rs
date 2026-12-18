@@ -1,6 +1,6 @@
 //! The backup (US-8, ADR-0005): what the backup binary on the notebook pulls
 //! to restore from after any loss. No page of its own: a few routes under
-//! [`PATH_PREFIX`], which the service key opens besides a login.
+//! [`PATH_PREFIX`], which the API key opens besides a login.
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,7 @@ use tokio_util::io::ReaderStream;
 
 use crate::ledger::{DB_FILENAME, Ledger};
 
-/// Where the backup's routes are: the only ones the service key opens. Every
+/// Where the backup's routes are: the only ones the API key opens. Every
 /// route added under it opens to the key too, so only the backup's belong
 /// here.
 pub const PATH_PREFIX: &str = "/api/backup/";

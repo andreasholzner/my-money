@@ -2,7 +2,7 @@
 //! (US-2), the second factor's setup (US-3, US-4), logging out everywhere
 //! (US-5), what the phone needs to add the app to its home screen (US-6),
 //! switching between German and Norwegian (US-7) and the settings with the
-//! service key (US-8), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
+//! API key (US-8), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
 //! JSON API (ADR-0006), which replaces these pages once it has something to
 //! show.
 
@@ -36,7 +36,7 @@ pub fn router(ledger: Ledger, auth: Auth) -> Router {
         .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
         .route(auth::LOG_OUT_EVERYWHERE_PATH, post(log_out_everywhere))
         .route(auth::SETTINGS_PATH, get(settings_screen))
-        .route(auth::SERVICE_KEY_PATH, post(make_service_key))
+        .route(auth::API_KEY_PATH, post(make_api_key))
         .with_state(auth.clone())
         .route(auth::LANGUAGE_PATH, post(switch_language))
         .route(auth::MANIFEST_PATH, get(manifest))
@@ -395,10 +395,10 @@ fn setup_page(language: Language, secret: &Secret, failed: bool) -> String {
     )
 }
 
-/// The settings (US-8): for now the service key, said when it was made but
+/// The settings (US-8): for now the API key, said when it was made but
 /// never shown again, and the action that makes a new one.
 async fn settings_screen(State(auth): State<Auth>, language: Language) -> Response {
-    let made_at = match auth.service_key_made_at().await {
+    let made_at = match auth.api_key_made_at().await {
         Ok(made_at) => made_at,
         Err(error) => {
             tracing::error!("Showing the settings failed: {error:#}");
@@ -409,10 +409,10 @@ async fn settings_screen(State(auth): State<Auth>, language: Language) -> Respon
     let state = match made_at {
         Some(made_at) => format!(
             "{} {}.",
-            texts.service_key_made,
+            texts.api_key_made,
             language.format_date_time_utc(made_at)
         ),
-        None => texts.no_service_key.to_string(),
+        None => texts.no_api_key.to_string(),
     };
     Html(page(
         language,
@@ -428,22 +428,22 @@ async fn settings_screen(State(auth): State<Auth>, language: Language) -> Respon
 <p><a href="/">MyMoney</a></p>
 "#,
             texts.settings,
-            texts.service_key,
-            texts.service_key_explained,
-            auth::SERVICE_KEY_PATH,
-            texts.make_service_key
+            texts.api_key,
+            texts.api_key_explained,
+            auth::API_KEY_PATH,
+            texts.make_api_key
         ),
     ))
     .into_response()
 }
 
-/// Makes a new service key, ending the old one, and shows it this once: to
+/// Makes a new API key, ending the old one, and shows it this once: to
 /// copy into the backup binary's configuration (US-8).
-async fn make_service_key(State(auth): State<Auth>, language: Language) -> Response {
-    let key = match auth.make_service_key().await {
+async fn make_api_key(State(auth): State<Auth>, language: Language) -> Response {
+    let key = match auth.make_api_key().await {
         Ok(key) => key,
         Err(error) => {
-            tracing::error!("Making a service key failed: {error:#}");
+            tracing::error!("Making an API key failed: {error:#}");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
@@ -452,11 +452,11 @@ async fn make_service_key(State(auth): State<Auth>, language: Language) -> Respo
     let body = format!(
         r#"<h1>{}</h1>
 <p>{}</p>
-<p><code id="service-key">{}</code></p>
+<p><code id="api-key">{}</code></p>
 <p><a href="{}">{}</a></p>
 "#,
-        texts.service_key,
-        texts.copy_the_service_key,
+        texts.api_key,
+        texts.copy_the_api_key,
         key.as_str(),
         auth::SETTINGS_PATH,
         texts.go_on
@@ -1190,7 +1190,7 @@ mod tests {
 
     /// Every screen the app has, as a device in `cookie`'s language sees it:
     /// login, failed login, setup, failed setup, recovery codes, start page,
-    /// settings with and without a service key, and the new key.
+    /// settings with and without an API key, and the new key.
     async fn every_screen(cookie: &str) -> Vec<String> {
         let (app, ledger, _data) = app().await;
         let with_session = |session: &str| format!("{cookie}; {session}");
@@ -1226,16 +1226,9 @@ mod tests {
         let start = body_text(get(&app, "/", Some(&with_session(&session))).await).await;
         let settings_without_key =
             body_text(get(&app, "/settings", Some(&with_session(&session))).await).await;
-        let service_key = body_text(
-            post(
-                &app,
-                "/settings/service-key",
-                "",
-                Some(&with_session(&session)),
-            )
-            .await,
-        )
-        .await;
+        let api_key =
+            body_text(post(&app, "/settings/api-key", "", Some(&with_session(&session))).await)
+                .await;
         let settings_with_key =
             body_text(get(&app, "/settings", Some(&with_session(&session))).await).await;
         ledger.close().await.unwrap();
@@ -1247,7 +1240,7 @@ mod tests {
             recovery_codes,
             start,
             settings_without_key,
-            service_key,
+            api_key,
             settings_with_key,
         ]
     }
@@ -1271,7 +1264,7 @@ mod tests {
     /// Words only German has, among the app's texts.
     const GERMAN_WORDS: [&str; 12] = [
         "Einstellung",
-        "Dienstschlüssel",
+        "API-Schlüssel",
         "Sicherung",
         "Passwort",
         "Anmeld",
@@ -1286,7 +1279,7 @@ mod tests {
     /// Words only Norwegian has, among the app's texts.
     const NORWEGIAN_WORDS: [&str; 12] = [
         "Innstilling",
-        "Tjenestenøkkel",
+        "API-nøkkel",
         "sikkerhetskopi",
         "Passord",
         "Logg",
@@ -1301,7 +1294,7 @@ mod tests {
     /// English the app is not to show (US-7).
     const ENGLISH_WORDS: [&str; 10] = [
         "Settings",
-        "Service key",
+        "API key",
         "backup",
         "Password",
         "Log in",
@@ -1647,14 +1640,14 @@ mod tests {
         app.clone().oneshot(request).await.unwrap()
     }
 
-    /// Makes a service key on the settings screen, as the owner does, and
+    /// Makes an API key on the settings screen, as the owner does, and
     /// reads it off the page shown then.
-    async fn make_service_key(app: &Router, session: &str) -> String {
-        let response = post(app, "/settings/service-key", "", Some(session)).await;
+    async fn make_api_key(app: &Router, session: &str) -> String {
+        let response = post(app, "/settings/api-key", "", Some(session)).await;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let page = body_text(response).await;
-        let (_, rest) = page.split_once(r#"<code id="service-key">"#).expect(&page);
+        let (_, rest) = page.split_once(r#"<code id="api-key">"#).expect(&page);
         rest.split_once("</code>").unwrap().0.to_string()
     }
 
@@ -1665,17 +1658,17 @@ mod tests {
     ];
 
     #[tokio::test]
-    async fn the_service_key_opens_the_backup() {
+    async fn the_api_key_opens_the_backup() {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
         file_documents(&ledger);
         let settings = body_text(get(&app, "/settings", Some(&session)).await).await;
         assert!(
-            settings.contains(r#"<form method="post" action="/settings/service-key">"#),
+            settings.contains(r#"<form method="post" action="/settings/api-key">"#),
             "{settings}"
         );
 
-        let key = make_service_key(&app, &session).await;
+        let key = make_api_key(&app, &session).await;
 
         for path in BACKUP_PATHS {
             let response = get_with_key(&app, path, &key).await;
@@ -1689,7 +1682,7 @@ mod tests {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
         file_documents(&ledger);
-        let key = make_service_key(&app, &session).await;
+        let key = make_api_key(&app, &session).await;
         // One digit off.
         let (head, last) = key.split_at(key.len() - 1);
         let wrong = format!("{head}{}", if last == "0" { "1" } else { "0" });
@@ -1713,13 +1706,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_service_key_ends_the_old_one() {
+    async fn a_new_api_key_ends_the_old_one() {
         // The notebook is lost: a new key shuts it out of the backup.
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
-        let old = make_service_key(&app, &session).await;
+        let old = make_api_key(&app, &session).await;
 
-        let new = make_service_key(&app, &session).await;
+        let new = make_api_key(&app, &session).await;
 
         assert_ne!(old, new);
         let response = get_with_key(&app, "/api/backup/ledger", &old).await;
@@ -1730,10 +1723,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_service_key_opens_nothing_but_the_backup() {
+    async fn the_api_key_opens_nothing_but_the_backup() {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
-        let key = make_service_key(&app, &session).await;
+        let key = make_api_key(&app, &session).await;
 
         for path in [
             "/",
@@ -1753,7 +1746,7 @@ mod tests {
             );
         }
         // Nor can it make a key of its own.
-        let request = Request::post("/settings/service-key")
+        let request = Request::post("/settings/api-key")
             .header(header::AUTHORIZATION, format!("Bearer {key}"))
             .body(Body::empty())
             .unwrap();
@@ -1764,18 +1757,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_settings_screen_says_when_the_service_key_was_made_but_not_the_key() {
+    async fn the_settings_screen_says_when_the_api_key_was_made_but_not_the_key() {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
         let before = body_text(get(&app, "/settings", Some(&session)).await).await;
-        assert!(before.contains("Kein Dienstschlüssel"), "{before}");
+        assert!(before.contains("Kein API-Schlüssel"), "{before}");
 
-        let key = make_service_key(&app, &session).await;
+        let key = make_api_key(&app, &session).await;
 
         let after = body_text(get(&app, "/settings", Some(&session)).await).await;
         let today = Language::German.format_date(time::OffsetDateTime::now_utc().date());
         assert!(
-            after.contains(&format!("Dienstschlüssel erstellt am {today}")),
+            after.contains(&format!("API-Schlüssel erstellt am {today}")),
             "{after}"
         );
         assert!(!after.contains(&key), "{after}");

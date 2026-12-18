@@ -18,11 +18,11 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use crate::api_key::{self, ApiKey};
 use crate::backup;
 use crate::config::Password;
 use crate::ledger::Ledger;
 use crate::recovery::{self, RecoveryCode};
-use crate::service_key::{self, ServiceKey};
 use crate::totp::{self, Secret};
 
 /// Where the login screen is: the way in, open without a session.
@@ -59,10 +59,10 @@ pub const SETUP_PATH: &str = "/second-factor";
 /// Where every session on every device is ended at once (US-5).
 pub const LOG_OUT_EVERYWHERE_PATH: &str = "/log-out-everywhere";
 
-/// The settings screen (US-8), where the service key is made.
+/// The settings screen (US-8), where the API key is made.
 pub const SETTINGS_PATH: &str = "/settings";
-/// Where a new service key is made, which ends the old one.
-pub const SERVICE_KEY_PATH: &str = "/settings/service-key";
+/// Where a new API key is made, which ends the old one.
+pub const API_KEY_PATH: &str = "/settings/api-key";
 
 /// The cookie that carries the session token.
 pub const COOKIE_NAME: &str = "my_money_session";
@@ -300,24 +300,22 @@ impl Auth {
         Ok(())
     }
 
-    /// Makes a new service key (US-8), which ends the one before it. Only its
+    /// Makes a new API key (US-8), which ends the one before it. Only its
     /// hash is kept: the key is not to be had again.
-    pub async fn make_service_key(&self) -> anyhow::Result<ServiceKey> {
-        let key = ServiceKey::generate()?;
+    pub async fn make_api_key(&self) -> anyhow::Result<ApiKey> {
+        let key = ApiKey::generate()?;
         let now = OffsetDateTime::now_utc().replace_nanosecond(0)?;
-        sqlx::query(
-            "INSERT OR REPLACE INTO service_key (id, key_hash, created_at) VALUES (1, ?, ?)",
-        )
-        .bind(service_key::hash(key.as_str()).as_slice())
-        .bind(now.format(&Rfc3339)?)
-        .execute(self.ledger.pool())
-        .await?;
+        sqlx::query("INSERT OR REPLACE INTO api_key (id, key_hash, created_at) VALUES (1, ?, ?)")
+            .bind(api_key::hash(key.as_str()).as_slice())
+            .bind(now.format(&Rfc3339)?)
+            .execute(self.ledger.pool())
+            .await?;
         Ok(key)
     }
 
-    /// When the service key was made; `None` if none has been.
-    pub async fn service_key_made_at(&self) -> anyhow::Result<Option<OffsetDateTime>> {
-        let made_at: Option<String> = sqlx::query_scalar("SELECT created_at FROM service_key")
+    /// When the API key was made; `None` if none has been.
+    pub async fn api_key_made_at(&self) -> anyhow::Result<Option<OffsetDateTime>> {
+        let made_at: Option<String> = sqlx::query_scalar("SELECT created_at FROM api_key")
             .fetch_optional(self.ledger.pool())
             .await?;
         Ok(made_at
@@ -325,12 +323,12 @@ impl Auth {
             .transpose()?)
     }
 
-    /// Whether `key` is the service key.
-    async fn is_service_key(&self, key: &str) -> anyhow::Result<bool> {
-        let kept: Option<Vec<u8>> = sqlx::query_scalar("SELECT key_hash FROM service_key")
+    /// Whether `key` is the API key.
+    async fn is_api_key(&self, key: &str) -> anyhow::Result<bool> {
+        let kept: Option<Vec<u8>> = sqlx::query_scalar("SELECT key_hash FROM api_key")
             .fetch_optional(self.ledger.pool())
             .await?;
-        Ok(kept.is_some_and(|kept| bool::from(kept.ct_eq(&service_key::hash(key)[..]))))
+        Ok(kept.is_some_and(|kept| bool::from(kept.ct_eq(&api_key::hash(key)[..]))))
     }
 
     /// Whether the second factor is set up, so a login needs a code.
@@ -422,7 +420,7 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 /// language switch and the home-screen files are open, so a route added later is locked without
 /// anyone remembering to.
 /// Without a valid session a page leads to the login screen and an API call
-/// is refused; the backup also opens to the service key (US-8). Until the
+/// is refused; the backup also opens to the API key (US-8). Until the
 /// second factor is set up, a session opens only its setup: the password
 /// alone is not to open the app for longer than that.
 pub async fn gate(State(auth): State<Auth>, request: Request, next: Next) -> Response {
@@ -431,16 +429,16 @@ pub async fn gate(State(auth): State<Auth>, request: Request, next: Next) -> Res
         return next.run(request).await;
     }
     let is_api = path == "/api" || path.starts_with("/api/");
-    // The service key opens the backup and nothing else (US-8). Sent with
+    // The API key opens the backup and nothing else (US-8). Sent with
     // any other route it counts for nothing: that route wants a session.
     if path.starts_with(backup::PATH_PREFIX)
         && let Some(key) = bearer_token(request.headers())
     {
-        return match auth.is_service_key(key).await {
+        return match auth.is_api_key(key).await {
             Ok(true) => next.run(request).await,
             Ok(false) => StatusCode::UNAUTHORIZED.into_response(),
             Err(error) => {
-                tracing::error!("Checking the service key failed: {error:#}");
+                tracing::error!("Checking the API key failed: {error:#}");
                 StatusCode::INTERNAL_SERVER_ERROR.into_response()
             }
         };

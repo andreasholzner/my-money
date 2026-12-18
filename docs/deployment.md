@@ -132,7 +132,7 @@ The same reset gives recovery codes to a second factor set up before US-4:
 fly ssh console --app "$FLY_APP" -C 'sqlite3 /data/ledger.db "DELETE FROM totp"'
 ```
 
-### The backup and the service key (US-8)
+### The backup and the API key (US-8)
 
 The backup is pulled over HTTPS by the backup binary on the notebook
 ([ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)), from three routes:
@@ -148,7 +148,7 @@ backup is pulled may be missing from it; the next backup has them. The ledger's 
 in the machine's temp directory, not on the volume, so that needs room for one copy of the
 ledger; without it the snapshot fails with a 500.
 
-A logged-in browser can open them, but the binary uses the service key, sent as
+A logged-in browser can open them, but the binary uses the API key, sent as
 `Authorization: Bearer <key>`: it needs no code from the phone and opens only these routes.
 Make it on the settings screen (start page → *Einstellungen*). It is shown once, so copy it into
 the binary's configuration then; the ledger keeps only its hash. Making a new key ends the old

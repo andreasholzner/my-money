@@ -191,12 +191,12 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 **Done ✅** — As the owner, I want an endpoint that delivers a complete, consistent backup, so the data can be restored after any loss.
 
 **Acceptance criteria:**
-- The endpoint is reachable only with a valid login or the service key.
+- The endpoint is reachable only with a valid login or the API key.
 - It delivers a consistent snapshot of the ledger and all statements and bank documents. Changes made while a backup is pulled may be missing from it, as long as the ledger is consistent: the next backup has them.
-- The service key is made on a settings screen, shown only once, and making a new one ends the old one; the screen says when the current key was made.
-- The service key opens only the backup, nothing else.
+- The API key is made on a settings screen, shown only once, and making a new one ends the old one; the screen says when the current key was made.
+- The API key opens only the backup, nothing else.
 
-**Notes:** The endpoint has no page of its own: its only user is the backup binary (US-10). The login needs a code from the phone, which a program run from cron cannot type, hence the service key, usable later for other automation too (owner, 2026-12-18).
+**Notes:** The endpoint has no page of its own: its only user is the backup binary (US-10). The login needs a code from the phone, which a program run from cron cannot type, hence the API key, usable later for other automation too (owner, 2026-12-18).
 
 **Decisions:** US-8 → [ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)
 
