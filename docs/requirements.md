@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-3–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
+| 1    | US-4–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
 | 2    | US-17–US-49 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-54–US-62 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -44,7 +44,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 |--------------------------------------------------------------|-------|---------------------------------------------|-----------------------------------|
 | [US-1](#us-1--deploy-the-app-to-flyio)                       | ✅    | Deploy the app to Fly.io                    | [Platform](#platform)             |
 | [US-2](#us-2--log-in-with-a-password)                        | ✅    | Log in with a password                      | [Platform](#platform)             |
-| [US-3](#us-3--second-factor-with-totp)                       | 📋    | Second factor with TOTP                     | [Platform](#platform)             |
+| [US-3](#us-3--second-factor-with-totp)                       | ✅    | Second factor with TOTP                     | [Platform](#platform)             |
 | [US-4](#us-4--recovery-codes)                                | 📋    | Recovery codes                              | [Platform](#platform)             |
 | [US-5](#us-5--stay-logged-in-per-device)                     | 📋    | Stay logged in per device                   | [Platform](#platform)             |
 | [US-6](#us-6--use-the-app-on-the-phone)                      | 📋    | Use the app on the phone                    | [Platform](#platform)             |
@@ -143,7 +143,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-3 — Second factor with TOTP
 
-**Planned 📋** — As the owner, I want to confirm a login with a code from my authenticator app, so a stolen password alone is not enough.
+**Done ✅** — As the owner, I want to confirm a login with a code from my authenticator app, so a stolen password alone is not enough.
 
 **Acceptance criteria:**
 - TOTP is set up once by scanning a QR code shown by the app and confirming one code.
