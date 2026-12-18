@@ -337,7 +337,12 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want only transactions that have more to show to open on a tap, with a sign that they can, so I don't tap a transaction for nothing.
 
-**Notes:** Asked for after US-16 (owner, 2026-12-18). To work out: which details count as "more to show". Splits and a transfer between currencies clearly do; the statement text only if it says more than the payee shown in the line. US-74 may show part of the details in the line itself, which changes the answer on the desktop.
+**Acceptance criteria:**
+- A transaction opens on a tap only if its details show something its line does not already show: a statement text that differs from the payee, the parts of a split, or the other amount of a transfer between currencies.
+- A transaction that opens carries a sign that it can; the others carry none and do nothing on a tap.
+- Where the line itself shows more (US-74), fewer transactions open.
+
+**Notes:** Asked for after US-16: for many transactions the details repeat what the line shows (owner, 2026-12-18).
 
 ### US-74 — Wider transaction rows on the desktop
 
@@ -573,10 +578,11 @@ This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.
 
 **Acceptance criteria:**
 - The banks are ordered by the number of transactions in their accounts within the last three months, the most first.
-- Within a bank, the accounts are ordered the same way.
+- Within a bank, the accounts are ordered the same way; with equal counts the higher balance comes first, and with equal balances the name decides, alphabetically.
+- Banks with equal counts are ordered by name.
 - The loans stay last.
 
-**Notes:** Asked for after US-70 (owner, 2026-12-18). To work out: the order among banks or accounts with equal counts, for example none in three months.
+**Notes:** Asked for after US-70 (owner, 2026-12-18). Banks are not compared by balance, since their accounts can be in different currencies.
 
 ### US-76 — Net worth only in currencies in use
 
