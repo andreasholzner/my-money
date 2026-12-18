@@ -238,7 +238,12 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 **Planned 📋** — As the owner, I want the start screen to show what most likely needs doing, so the app never has to notify me.
 
-**Notes:** Collects the items other stories add: missing statements, the to-review list, unreconciled statements, an overdue backup. The first version shows only the overdue backup.
+**Acceptance criteria:**
+- The start screen shows the things to do as one line per kind of task, each with a count (or, for the backup, an age) and a link to the screen where it gets done, in a fixed order. A kind with nothing to do has no line.
+- With nothing to do at all, the start screen says so in one sentence.
+- Every line can be dismissed. It then stays away on every device until the app has been idle and stopped; on the next use it is back if still due. A dismissed line stays away for the rest of that use even if its count changes.
+
+**Notes:** The kinds come from other stories: an overdue backup (US-12), missing statements (US-30), unreconciled statements (US-34), transactions to review (US-40), open transfers (US-48). The first version has only the backup's line. Dismissing is held only while the app runs, so nothing about it is stored (owner, 2026-12-18).
 
 **Decisions:** US-11 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
 
@@ -247,10 +252,11 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 **Planned 📋** — As the owner, I want a reminder among the things to do when the last pulled backup is too old, so I don't forget it.
 
 **Acceptance criteria:**
-- The app shows when the backup binary last confirmed a complete backup.
-- After 14 days without a backup, a reminder appears among the things to do.
+- The backup binary can confirm a complete backup to the app with the API key, as it pulls the backup; the app records the moment.
+- The settings screen shows, next to the API key, when the last backup was confirmed, or that there has been none yet.
+- When the last confirmed backup is more than 90 days old, or there has been none, the things to do have a line saying how long ago it was, leading to the settings screen.
 
-**Notes:** Stays in step 1 while the backup binary comes at the end of step 2: until the first backup is pulled, the reminder is always due (owner, 2026-12-18).
+**Notes:** The app's side of the confirmation is built here, so the reminder works before the binary exists; the binary calls it in US-10. Stays in step 1 while the backup binary comes at the end of step 2: until the first backup is pulled, the reminder is always due. Threshold 90 days (owner, 2026-12-18).
 
 ### US-66 — Log in with a passkey
 
