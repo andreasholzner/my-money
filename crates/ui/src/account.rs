@@ -1,6 +1,7 @@
 //! An account's transactions (US-16): one list, newest first, that loads
 //! more as it is scrolled; a month or a year to jump to; a search within the
-//! account; each transaction's details on a tap.
+//! account; each transaction's details on a tap, if they show more than its
+//! line (US-73).
 
 use dioxus::prelude::*;
 use my_money_types::{AccountSummary, Categorized, Language, TransactionQuery, TransactionRow};
@@ -104,10 +105,10 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
         });
     };
 
-    let years = account
+    let (currency, years) = account
         .read()
         .as_ref()
-        .map(|(_, years)| years.clone())
+        .map(|(summary, years)| (summary.currency.clone(), years.clone()))
         .unwrap_or_default();
     rsx! {
         if let Some((summary, _)) = &*account.read() {
@@ -163,6 +164,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
             for row in rows.read().iter().cloned() {
                 Row {
                     key: "{row.id}",
+                    currency: currency.clone(),
                     open: open() == Some(row.id),
                     chosen: at == Some(row.id),
                     ontoggle: move |id: i64| open.set(if open() == Some(id) { None } else { Some(id) }),
@@ -207,9 +209,20 @@ fn last_day(year: i32, month: Option<u32>) -> String {
 }
 
 #[component]
-fn Row(row: TransactionRow, open: bool, chosen: bool, ontoggle: EventHandler<i64>) -> Element {
+fn Row(
+    row: TransactionRow,
+    /// The account's: a transfer in another one shows the other amount.
+    currency: String,
+    open: bool,
+    chosen: bool,
+    ontoggle: EventHandler<i64>,
+) -> Element {
     let (language, texts) = use_language();
     let id = row.id;
+    // Only a transaction with more to show opens, and carries a sign (in
+    // the style sheet) that it does.
+    let opens = !row.details(&currency).is_empty();
+    let open = open && opens;
     let mut class = String::from("row");
     if open {
         class.push_str(" open");
@@ -220,13 +233,17 @@ fn Row(row: TransactionRow, open: bool, chosen: bool, ontoggle: EventHandler<i64
     rsx! {
         li { class,
             div {
-                class: "line",
-                role: "button",
-                tabindex: "0",
-                "aria-expanded": if open { "true" } else { "false" },
-                onclick: move |_| ontoggle.call(id),
+                class: if opens { "line opens" } else { "line" },
+                role: if opens { "button" },
+                tabindex: if opens { "0" },
+                "aria-expanded": if opens { if open { "true" } else { "false" } },
+                onclick: move |_| {
+                    if opens {
+                        ontoggle.call(id);
+                    }
+                },
                 onkeydown: move |event| {
-                    if event.key() == Key::Enter {
+                    if opens && event.key() == Key::Enter {
                         ontoggle.call(id);
                     }
                 },
@@ -237,7 +254,7 @@ fn Row(row: TransactionRow, open: bool, chosen: bool, ontoggle: EventHandler<i64
                 span { class: "balance", {language.format_decimal(row.balance, 2)} }
             }
             if open {
-                Details { row: row.clone(), language }
+                Details { row: row.clone(), currency, language }
             }
         }
     }
@@ -261,19 +278,20 @@ fn category(row: &TransactionRow, texts: &Texts) -> Element {
 }
 
 #[component]
-fn Details(row: TransactionRow, language: Language) -> Element {
+fn Details(row: TransactionRow, currency: String, language: Language) -> Element {
     let texts = crate::texts::texts(language);
+    let details = row.details(&currency);
     rsx! {
         dl { class: "details",
-            if let Some(text) = &row.statement_text {
+            if let Some(text) = details.statement_text {
                 dt { {texts.statement_text} }
-                dd { class: "statement-text", {text.clone()} }
+                dd { class: "statement-text", {text} }
             }
-            if !row.splits.is_empty() {
+            if !details.splits.is_empty() {
                 dt { {texts.splits} }
                 dd {
                     ul { class: "splits",
-                        for split in row.splits.iter() {
+                        for split in details.splits.iter() {
                             li {
                                 span { {split.category.clone()} }
                                 " "
@@ -283,7 +301,7 @@ fn Details(row: TransactionRow, language: Language) -> Element {
                     }
                 }
             }
-            if let Some(other) = &row.transfer {
+            if let Some(other) = details.other_side {
                 dt { "{texts.transfer_with} {other.account_name}" }
                 dd { class: "other-side",
                     "{texts.other_side}: "

@@ -115,6 +115,35 @@ test("a transfer leads to the same transfer on the other account, with both amou
   await expect(there.locator(".details .statement-text")).toHaveText("Overføring fra N26");
 });
 
+// US-73: only transactions with more to show open, and carry a sign.
+const opens = async (line: import("@playwright/test").Locator) =>
+  line.evaluate((element) => getComputedStyle(element, "::after").content !== "none");
+
+test("a transaction whose details add nothing carries no sign and does not open", async ({ page }) => {
+  await page.goto(current);
+  await page.getByPlaceholder("Empfänger, Buchungstext oder Betrag").fill("Arbeitgeber");
+  await expect(page.locator(rows)).toHaveCount(1);
+  const salary = page.locator(rows).first();
+  await expect(salary.locator(".category")).toHaveText("Gehalt");
+
+  expect(await opens(salary.locator(".line"))).toBe(false);
+  await expect(salary.locator(".line")).not.toHaveAttribute("role", "button");
+  await salary.locator(".line").click();
+  await expect(salary.locator(".details")).toHaveCount(0);
+});
+
+test("a transaction whose details add something carries a sign and opens", async ({ page }) => {
+  await page.goto(current);
+  const purchase = page.locator(rows).nth(1);
+  await expect(purchase.locator(".payee")).toHaveText("Rema 1000");
+
+  expect(await opens(purchase.locator(".line"))).toBe(true);
+  await purchase.locator(".line").click();
+  await expect(purchase.locator(".details .statement-text")).toHaveText("REMA 1000 OSLO");
+  // The one category is on the line already.
+  await expect(purchase.locator(".details .splits")).toHaveCount(0);
+});
+
 test("a reload shows the same account", async ({ page }) => {
   await page.goto(current);
   await expect(page.locator("h1")).toHaveText("DNB brukskonto");

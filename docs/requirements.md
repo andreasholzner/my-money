@@ -114,7 +114,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-70](#us-70--overview-of-my-finances)                     | ✅    | Overview of my finances                     | [Looking back](#looking-back)     |
 | [US-71](#us-71--search-all-transactions)                     | ⏳    | Search all transactions                     | [Looking back](#looking-back)     |
 | [US-72](#us-72--menu-in-the-header)                          | ✅    | Menu in the header                          | [Platform](#platform)             |
-| [US-73](#us-73--expand-only-transactions-with-details)       | 📋    | Expand only transactions with details       | [History](#history)               |
+| [US-73](#us-73--expand-only-transactions-with-details)       | ✅    | Expand only transactions with details       | [History](#history)               |
 | [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | 📋    | Wider transaction rows on the desktop       | [History](#history)               |
 | [US-75](#us-75--overview-ordered-by-recent-activity)         | 📋    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
 | [US-76](#us-76--net-worth-only-in-currencies-in-use)         | 📋    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
@@ -335,7 +335,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-73 — Expand only transactions with details
 
-**Planned 📋** — As the owner, I want only transactions that have more to show to open on a tap, with a sign that they can, so I don't tap a transaction for nothing.
+**Done ✅** — As the owner, I want only transactions that have more to show to open on a tap, with a sign that they can, so I don't tap a transaction for nothing.
 
 **Acceptance criteria:**
 - A transaction opens on a tap only if its details show something its line does not already show: a statement text that differs from the payee, the parts of a split, or the other amount of a transfer between currencies.

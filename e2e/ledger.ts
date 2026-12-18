@@ -44,7 +44,7 @@ export function fill(dbPath: string) {
   };
   const { dnbCurrent, dnbSavings, n26, cash, oldSavings, houseLoan } = ACCOUNTS;
   db.exec("BEGIN");
-  add("2020-01-01", 3, [[dnbCurrent, 50_000_00, "LØNN"]], [[3, 50_000_00, "NOK"]]);
+  add("2020-01-01", 3, [[dnbCurrent, 50_000_00, "ARBEITGEBER AS"]], [[3, 50_000_00, "NOK"]]);
   for (let day = 0; day < DAILY_PURCHASES; day++) {
     const date = new Date(Date.UTC(2020, 0, 2 + day)).toISOString().slice(0, 10);
     add(date, 1, [[dnbCurrent, -100_00, "REMA 1000 OSLO"]], [[2, -100_00, "NOK"]]);

@@ -247,3 +247,166 @@ pub struct SplitLine {
     pub amount: i64,
     pub currency: String,
 }
+
+/// What a transaction's details show that its line does not (US-73): a tap
+/// opens them only if there is something.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Details<'a> {
+    /// Unless it is the payee's name over again.
+    pub statement_text: Option<&'a str>,
+    /// The parts of a split; one category alone is on the line already.
+    pub splits: &'a [SplitLine],
+    /// The other side of a transfer, unless the line shows it already:
+    /// the other account, and in the same currency the line's amount
+    /// turned around.
+    pub other_side: Option<&'a OtherSide>,
+}
+
+impl Details<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.statement_text.is_none() && self.splits.is_empty() && self.other_side.is_none()
+    }
+}
+
+impl TransactionRow {
+    /// What the details add to the line, on an account in `currency`.
+    pub fn details(&self, currency: &str) -> Details<'_> {
+        Details {
+            statement_text: self.statement_text.as_deref().filter(|text| {
+                self.payee
+                    .as_deref()
+                    .is_none_or(|payee| !same_words(text, payee))
+            }),
+            splits: match self.category {
+                Categorized::Split { .. } => &self.splits,
+                _ => &[],
+            },
+            // The line shows the other account in place of a category; its
+            // amount is then the line's turned around, unless in another
+            // currency.
+            other_side: self.transfer.as_ref().filter(|other| {
+                !(self.category == Categorized::None
+                    && other.currency == currency
+                    && other.amount == -self.amount)
+            }),
+        }
+    }
+}
+
+/// The same words, whatever their case and the spaces between them.
+fn same_words(a: &str, b: &str) -> bool {
+    a.split_whitespace()
+        .map(str::to_lowercase)
+        .eq(b.split_whitespace().map(str::to_lowercase))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(payee: Option<&str>, statement_text: Option<&str>) -> TransactionRow {
+        TransactionRow {
+            id: 1,
+            date: "2020-04-30".into(),
+            payee: payee.map(Into::into),
+            amount: -100_00,
+            balance: 0,
+            category: Categorized::None,
+            transfer: None,
+            statement_text: statement_text.map(Into::into),
+            splits: vec![],
+        }
+    }
+
+    #[test]
+    fn a_statement_text_that_only_repeats_the_payee_adds_nothing() {
+        let same = row(Some("Arbeitgeber AS"), Some("ARBEITGEBER  AS "));
+        assert!(same.details("NOK").is_empty());
+
+        let other = row(Some("Rema 1000"), Some("REMA 1000 OSLO"));
+        assert_eq!(other.details("NOK").statement_text, Some("REMA 1000 OSLO"));
+        let no_payee = row(None, Some("Overføring"));
+        assert_eq!(no_payee.details("NOK").statement_text, Some("Overføring"));
+    }
+
+    fn part(category: &str, amount: i64) -> SplitLine {
+        SplitLine {
+            category: category.into(),
+            amount,
+            currency: "NOK".into(),
+        }
+    }
+
+    #[test]
+    fn only_a_split_adds_its_parts() {
+        let one = TransactionRow {
+            category: Categorized::One {
+                name: "Haushalt › Lebensmittel".into(),
+            },
+            splits: vec![part("Haushalt › Lebensmittel", -100_00)],
+            ..row(Some("Rema 1000"), None)
+        };
+        assert!(one.details("NOK").is_empty());
+
+        let parts = vec![
+            part("Haushalt › Lebensmittel", -200_00),
+            part("Haushalt", -100_00),
+        ];
+        let split = TransactionRow {
+            category: Categorized::Split { parts: 2 },
+            splits: parts.clone(),
+            ..row(Some("Kiwi"), None)
+        };
+        assert_eq!(split.details("NOK").splits, parts.as_slice());
+    }
+
+    #[test]
+    fn only_a_transfer_between_currencies_adds_the_other_side() {
+        let other = |amount, currency: &str| OtherSide {
+            account_id: 2,
+            account_name: "N26 Konto".into(),
+            row_id: 9,
+            amount,
+            currency: currency.into(),
+        };
+        let same_currency = TransactionRow {
+            transfer: Some(other(100_00, "NOK")),
+            ..row(None, None)
+        };
+        assert!(same_currency.details("NOK").is_empty());
+
+        let between = TransactionRow {
+            transfer: Some(other(-500_00, "EUR")),
+            ..row(None, None)
+        };
+        assert_eq!(
+            between.details("NOK").other_side,
+            Some(&other(-500_00, "EUR"))
+        );
+    }
+
+    #[test]
+    fn a_transfer_the_line_does_not_show_whole_adds_the_other_side() {
+        // 1,000 NOK across and a 10 NOK fee: the line shows the fee's
+        // category, not the other account.
+        let with_fee = TransactionRow {
+            amount: -1_010_00,
+            category: Categorized::One {
+                name: "Gebühren".into(),
+            },
+            splits: vec![part("Gebühren", -10_00)],
+            transfer: Some(OtherSide {
+                account_id: 2,
+                account_name: "DNB sparekonto".into(),
+                row_id: 9,
+                amount: 1_000_00,
+                currency: "NOK".into(),
+            }),
+            ..row(None, None)
+        };
+        assert_eq!(
+            with_fee.details("NOK").other_side.map(|other| other.amount),
+            Some(1_000_00)
+        );
+    }
+}
