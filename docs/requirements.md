@@ -112,6 +112,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-68](#us-68--budgets)                                     | ⏳    | Budgets                                     | [Looking back](#looking-back)     |
 | [US-69](#us-69--holdings-in-the-beancount-export)            | 📋    | Holdings in the beancount export            | [Securities](#securities)         |
 | [US-70](#us-70--overview-of-my-finances)                     | 📋    | Overview of my finances                     | [Looking back](#looking-back)     |
+| [US-71](#us-71--search-all-transactions)                     | ⏳    | Search all transactions                     | [Looking back](#looking-back)     |
 
 ### Maintaining this file
 
@@ -305,13 +306,16 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-16 — Browse accounts and transactions
 
-**Planned 📋** — As the owner, I want to see my accounts with their balances and each account's transactions, so I can look at my history.
+**Planned 📋** — As the owner, I want to see each account's transactions and look things up in them, so I can look at my history.
 
 **Acceptance criteria:**
-- Each account in the overview (US-70) leads to its transactions.
-- An account's transactions are listed newest first, with date, payee, amount, category and running balance.
+- Each account in the overview (US-70) leads to its transactions: one list, newest first, that loads more as it is scrolled.
+- A month or a year can be chosen, and the list jumps there.
+- A search within the account finds transactions by payee, statement text or amount and lists only those, each still with the account's running balance at that transaction.
+- Each transaction shows date, payee, amount, category and running balance; at phone width in two lines. A split shows the number of its parts instead of a category; a transfer shows the other account and leads to the same transfer there.
+- Tapping a transaction opens its details: the statement text, the splits with their categories and amounts, and for a transfer between currencies both amounts.
 
-**Notes:** The list of accounts with their balances moved to the overview, US-70 (owner, 2026-12-18).
+**Notes:** The list of accounts with their balances moved to the overview, US-70. Searching all accounts at once is US-71. Changing a category from the details comes with US-41 (owner, 2026-12-18).
 
 ## Statements
 
@@ -520,13 +524,20 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 **Planned 📋** — As the owner, I want the start screen to be an overview of my finances, so I see where I stand whenever I open the app.
 
 **Acceptance criteria:**
-- The start screen shows every open account with its current balance in its currency, grouped by bank, and a total per currency.
+- The start screen shows every open account with its current balance in its currency, grouped by bank; the house loan is in a group of its own.
+- A total per currency shows the net worth in it: accounts count positive, loans negative. Depots are left out until US-61 adds them.
 - Closed accounts are left out; one tap shows them too.
 - Each account leads to its transactions (US-16).
 
-**Notes:** Starts as the list of accounts and grows with later stories, each saying what it adds: one total in a chosen currency (US-53), this month's spending (US-50), the value of the securities (US-61). Replaces the things to do as the start screen; those became notifications, US-11 (owner, 2026-12-18).
+**Notes:** Starts as the list of accounts and grows with later stories, each saying what it adds: one total in a chosen currency (US-53), this month's spending (US-50), the depots with the value of their securities (US-61). Replaces the things to do as the start screen; those became notifications, US-11 (owner, 2026-12-18).
 
-This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.md)): its frame and header come with this story, and the start screen moves into it. The login, the TOTP setup and the recovery codes stay pages of the server; the settings move into the app with US-12. Whether US-15's mapping table needs a screen, and so must come after this story, is decided when US-15 is refined (owner, 2026-12-18).
+This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.md)): its frame and header come with this story, and the start screen moves into it. The login, the TOTP setup and the recovery codes stay pages of the server; the settings move into the app with US-12.
+
+### US-71 — Search all transactions
+
+**Backlog ⏳** — As the owner, I want to search the transactions of all accounts at once, by payee, statement text or amount, so I find a payment without knowing which account it went through.
+
+**Notes:** Split off from US-16, which searches within one account (owner, 2026-12-18).
 
 ## Securities
 
@@ -568,7 +579,7 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 
 **Planned 📋** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
 
-**Notes:** Adds to the overview (US-70) the current value of the securities.
+**Notes:** Adds the depots to the overview (US-70), with the current value of their securities, counted in the totals.
 
 ### US-62 — Securities as a graph
 
