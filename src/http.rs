@@ -1,7 +1,8 @@
 //! The HTTP routes. For now only a start page (US-1), the login screen
-//! (US-2) and the second factor's setup (US-3, US-4), rendered here as a
-//! stopgap: the UI proper is the Dioxus SPA over a JSON API (ADR-0006), which
-//! replaces these pages once it has something to show.
+//! (US-2), the second factor's setup (US-3, US-4) and logging out everywhere
+//! (US-5), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
+//! JSON API (ADR-0006), which replaces these pages once it has something to
+//! show.
 
 use axum::{
     Form, Router,
@@ -9,7 +10,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Redirect, Response},
-    routing::get,
+    routing::{get, post},
 };
 use serde::Deserialize;
 
@@ -25,13 +26,15 @@ pub fn router(ledger: Ledger, auth: Auth) -> Router {
         .with_state(ledger)
         .route(auth::LOGIN_PATH, get(login_screen).post(log_in))
         .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
+        .route(auth::LOG_OUT_EVERYWHERE_PATH, post(log_out_everywhere))
         .with_state(auth.clone())
         .layer(middleware::from_fn_with_state(auth, auth::gate))
 }
 
 /// A placeholder until the app has screens: it names the app and says when
 /// the ledger was created, which a redeploy that kept the volume leaves alone.
-/// German and Norwegian side by side, until the app can switch (US-7).
+/// German and Norwegian side by side, until the app can switch (US-7). It
+/// also holds the one action that ends the sessions on all devices (US-5).
 async fn start_page(State(ledger): State<Ledger>) -> Html<String> {
     let created = ledger
         .created_at()
@@ -39,6 +42,7 @@ async fn start_page(State(ledger): State<Ledger>) -> Html<String> {
             "[year]-[month]-[day] [hour]:[minute] UTC"
         ))
         .expect("a UTC timestamp always formats");
+    let log_out_everywhere = auth::LOG_OUT_EVERYWHERE_PATH;
     Html(format!(
         r#"<!DOCTYPE html>
 <html lang="de">
@@ -51,6 +55,9 @@ async fn start_page(State(ledger): State<Ledger>) -> Html<String> {
 <h1>my-money</h1>
 <p>Haushaltsbuch angelegt am {created}.</p>
 <p lang="nb">Husholdningsregnskapet opprettet {created}.</p>
+<form method="post" action="{log_out_everywhere}">
+<button type="submit">Auf allen Geräten abmelden / <span lang="nb">Logg ut på alle enheter</span></button>
+</form>
 </body>
 </html>
 "#
@@ -147,6 +154,22 @@ fn login_page(asks_for_code: bool, failed: bool) -> String {
 </html>
 "#
     )
+}
+
+/// Ends the sessions on all devices, this one included, and leads to the
+/// login screen (US-5).
+async fn log_out_everywhere(State(auth): State<Auth>) -> Response {
+    match auth.end_all_sessions().await {
+        Ok(()) => (
+            [(header::SET_COOKIE, auth::expired_session_cookie())],
+            Redirect::to(auth::LOGIN_PATH),
+        )
+            .into_response(),
+        Err(error) => {
+            tracing::error!("Ending the sessions failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 /// The setup of the second factor (US-3), shown until it is set up and then
@@ -705,6 +728,56 @@ mod tests {
         // Refused for being stale, not for a lockout: the login before it
         // worked.
         assert_eq!(old.status(), StatusCode::UNAUTHORIZED);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_session_lasts_30_days_on_the_device() {
+        // So the code is not typed on every visit (US-5).
+        let (app, ledger, _data) = app().await;
+
+        let response = log_in(&app, PASSWORD).await;
+
+        let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(set_cookie.contains("Max-Age=2592000;"), "{set_cookie}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn logging_out_everywhere_ends_the_sessions_on_all_devices() {
+        // A phone is lost while its session still lasts for weeks (US-5).
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let secret = set_up_totp(&app, &session).await;
+        let phone = session_cookie(&log_in_with_code(&app, PASSWORD, &next_code(&secret)).await);
+
+        let response = post(&app, "/log-out-everywhere", "", Some(&session)).await;
+
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/login");
+        // The browser drops its cookie too.
+        let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(set_cookie.contains("Max-Age=0;"), "{set_cookie}");
+        for cookie in [&session, &phone] {
+            let response = get(&app, "/", Some(cookie)).await;
+            assert_eq!(response.headers()[header::LOCATION], "/login");
+        }
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_start_page_offers_to_log_out_everywhere() {
+        // The one action that ends every session (US-5), at hand on any device.
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        set_up_totp(&app, &session).await;
+
+        let body = body_text(get(&app, "/", Some(&session)).await).await;
+
+        assert!(
+            body.contains(r#"<form method="post" action="/log-out-everywhere">"#),
+            "{body}"
+        );
         ledger.close().await.unwrap();
     }
 

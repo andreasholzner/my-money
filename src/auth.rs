@@ -30,11 +30,16 @@ pub const LOGIN_PATH: &str = "/login";
 /// until it is.
 pub const SETUP_PATH: &str = "/second-factor";
 
+/// Where every session on every device is ended at once (US-5).
+pub const LOG_OUT_EVERYWHERE_PATH: &str = "/log-out-everywhere";
+
 /// The cookie that carries the session token.
 pub const COOKIE_NAME: &str = "my_money_session";
 
-/// How long a session lasts. Short until sessions per device (US-5).
-const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+/// How long a session lasts on a device (US-5), counted from the login: so
+/// the code is not typed on every visit. A lost device is shut out by
+/// logging out everywhere.
+const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// How long a failed login is held before it is refused. Attempts are taken
 /// one at a time, so this bounds how fast passwords can be guessed.
@@ -252,6 +257,18 @@ impl Auth {
         Ok(Some(recovery_codes))
     }
 
+    /// Ends every session on every device (US-5), this one too: for a lost
+    /// or stolen device, whose session would otherwise last for weeks.
+    pub async fn end_all_sessions(&self) -> anyhow::Result<()> {
+        // Not while a login is under way, which could add its session after
+        // the others were ended.
+        let _no_login_meanwhile = self.attempts.lock().await;
+        sqlx::query("DELETE FROM session")
+            .execute(self.ledger.pool())
+            .await?;
+        Ok(())
+    }
+
     /// Whether the second factor is set up, so a login needs a code.
     pub async fn totp_is_set_up(&self) -> anyhow::Result<bool> {
         let set_up: Option<bool> = sqlx::query_scalar("SELECT confirmed_at IS NOT NULL FROM totp")
@@ -293,10 +310,20 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
 /// because the app is HTTPS only (browsers count `localhost` as secure), and
 /// `SameSite=Lax` so a cross-site form cannot post with it.
 pub fn session_cookie(session: &Session) -> String {
+    cookie(&session.token, session.ttl)
+}
+
+/// `Set-Cookie` that makes the browser drop the session cookie (US-5).
+pub fn expired_session_cookie() -> String {
+    cookie("", Duration::ZERO)
+}
+
+/// The session cookie's one format: the browser drops a cookie only when
+/// these attributes match the ones it was set with.
+fn cookie(token: &str, max_age: Duration) -> String {
     format!(
-        "{COOKIE_NAME}={}; Max-Age={}; Path=/; HttpOnly; Secure; SameSite=Lax",
-        session.token,
-        session.ttl.as_secs()
+        "{COOKIE_NAME}={token}; Max-Age={}; Path=/; HttpOnly; Secure; SameSite=Lax",
+        max_age.as_secs()
     )
 }
 

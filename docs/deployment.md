@@ -92,7 +92,15 @@ fly secrets set MY_MONEY_PASSWORD='<the new password>' --app "$FLY_APP"
 ```
 
 Without `--stage` this restarts the machine with the new secret straight away. Sessions started
-with the old password stay valid until they expire (12 hours).
+with the old password stay valid until they expire (30 days), so log out everywhere afterwards
+(see below).
+
+### Staying logged in, and logging out everywhere (US-5)
+
+A login lasts 30 days on the device it was made on, counted from the login; then the next visit
+asks for the password and a code again. The start page's button *Auf allen Geräten abmelden*
+ends every session on every device at once, this one too, and leads back to the login screen.
+Use it when a device with a session is lost or stolen, and after changing the password.
 
 ### The second factor (US-3)
 
@@ -115,9 +123,10 @@ the phone. If the phone is lost, a recovery code goes into the login's code fiel
 app's code; each one works for one login, then never again. A wrong one locks the login like a
 wrong code. The ledger keeps only their hashes.
 
-Then reset the second factor, which also deletes the recovery codes left. The next login needs
-only the password and leads to the setup again, with a new secret and new recovery codes. The same
-reset gives recovery codes to a second factor set up before US-4:
+Then, logged in with a recovery code, log out everywhere, since the lost phone may still hold a
+session. Then reset the second factor, which also deletes the recovery codes left. The next login
+needs only the password and leads to the setup again, with a new secret and new recovery codes.
+The same reset gives recovery codes to a second factor set up before US-4:
 
 ```sh
 fly ssh console --app "$FLY_APP" -C 'sqlite3 /data/ledger.db "DELETE FROM totp"'
