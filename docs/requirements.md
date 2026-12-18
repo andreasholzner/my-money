@@ -113,6 +113,11 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-69](#us-69--holdings-in-the-beancount-export)            | 📋    | Holdings in the beancount export            | [Securities](#securities)         |
 | [US-70](#us-70--overview-of-my-finances)                     | ✅    | Overview of my finances                     | [Looking back](#looking-back)     |
 | [US-71](#us-71--search-all-transactions)                     | ⏳    | Search all transactions                     | [Looking back](#looking-back)     |
+| [US-72](#us-72--menu-in-the-header)                          | 📋    | Menu in the header                          | [Platform](#platform)             |
+| [US-73](#us-73--expand-only-transactions-with-details)       | 📋    | Expand only transactions with details       | [History](#history)               |
+| [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | 📋    | Wider transaction rows on the desktop       | [History](#history)               |
+| [US-75](#us-75--overview-ordered-by-recent-activity)         | 📋    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
+| [US-76](#us-76--net-worth-only-in-currencies-in-use)         | 📋    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
 
 ### Maintaining this file
 
@@ -266,6 +271,17 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Backlog ⏳** — As the owner, I want to log in with a passkey, so logging in is easier and still safe.
 
+### US-72 — Menu in the header
+
+**Planned 📋** — As the owner, I want a menu button in the header, so the header stays uncluttered, above all on the phone.
+
+**Acceptance criteria:**
+- The header shows a menu button (☰) to the left of MyMoney.
+- The menu holds the link to the settings and the language switch; neither shows in the header itself any more.
+- The menu opens and closes with a tap or click, and closes when one of its entries is chosen.
+
+**Notes:** Asked for after US-70 (owner, 2026-12-18).
+
 ## History
 
 ### US-13 — Convert KMyMoney accounts and transactions
@@ -316,6 +332,18 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - Tapping a transaction opens its details: the statement text, the splits with their categories and amounts, and for a transfer between currencies both amounts.
 
 **Notes:** The list of accounts with their balances moved to the overview, US-70. Searching all accounts at once is US-71. Changing a category from the details comes with US-41 (owner, 2026-12-18).
+
+### US-73 — Expand only transactions with details
+
+**Planned 📋** — As the owner, I want only transactions that have more to show to open on a tap, with a sign that they can, so I don't tap a transaction for nothing.
+
+**Notes:** Asked for after US-16 (owner, 2026-12-18). To work out: which details count as "more to show". Splits and a transfer between currencies clearly do; the statement text only if it says more than the payee shown in the line. US-74 may show part of the details in the line itself, which changes the answer on the desktop.
+
+### US-74 — Wider transaction rows on the desktop
+
+**Planned 📋** — As the owner, I want the transaction list to use the width of the desktop screen, so I see more of each transaction without opening it.
+
+**Notes:** Asked for after US-16 (owner, 2026-12-18). To work out: what the extra width shows, such as the statement text or the split categories, and whether that makes opening a transaction unnecessary on the desktop (see US-73).
 
 ## Statements
 
@@ -538,6 +566,27 @@ This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.
 **Backlog ⏳** — As the owner, I want to search the transactions of all accounts at once, by payee, statement text or amount, so I find a payment without knowing which account it went through.
 
 **Notes:** Split off from US-16, which searches within one account (owner, 2026-12-18).
+
+### US-75 — Overview ordered by recent activity
+
+**Planned 📋** — As the owner, I want the overview to list first what I use most, so the accounts I look at often are at the top.
+
+**Acceptance criteria:**
+- The banks are ordered by the number of transactions in their accounts within the last three months, the most first.
+- Within a bank, the accounts are ordered the same way.
+- The loans stay last.
+
+**Notes:** Asked for after US-70 (owner, 2026-12-18). To work out: the order among banks or accounts with equal counts, for example none in three months.
+
+### US-76 — Net worth only in currencies in use
+
+**Planned 📋** — As the owner, I want the net worth only in currencies that I still have an open account in, so old currencies don't clutter the overview.
+
+**Acceptance criteria:**
+- The net worth shows a currency only if an open account is in it.
+- When the closed accounts are shown, the net worth shows their currencies too.
+
+**Notes:** Asked for after US-70 (owner, 2026-12-18).
 
 ## Securities
 
