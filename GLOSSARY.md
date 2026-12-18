@@ -119,3 +119,15 @@ The currency in which totals across accounts and categories are shown; switchabl
 _German_: Berichtswährung
 _Norwegian_: rapporteringsvaluta
 _Avoid_: Base currency, main currency
+
+**Backup binary**:
+The owner's own command-line program on the notebook that pulls the backup from the app into a folder that borg backs up, by hand or from cron. The only way a backup is made: the app never sends one by itself.
+_German_: Sicherungsprogramm
+_Norwegian_: sikkerhetskopiprogram
+_Avoid_: Backup script, backup client, sync
+
+**Service key**:
+A secret the owner gives to one of their own programs, such as the backup binary, so it can do its job in the app without logging in. It opens only what such programs need, never the app itself. There is one at a time: the owner makes it in the app, sees it only once, and making a new one ends the old.
+_German_: Dienstschlüssel
+_Norwegian_: tjenestenøkkel
+_Avoid_: API key, token, password
