@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-8–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
+| 1    | US-9–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
 | 2    | US-17–US-49 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-54–US-62 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -49,7 +49,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-5](#us-5--stay-logged-in-per-device)                     | ✅    | Stay logged in per device                   | [Platform](#platform)             |
 | [US-6](#us-6--use-the-app-on-the-phone)                      | ✅    | Use the app on the phone                    | [Platform](#platform)             |
 | [US-7](#us-7--switch-between-german-and-norwegian)           | ✅    | Switch between German and Norwegian         | [Platform](#platform)             |
-| [US-8](#us-8--backup-endpoint)                               | 📋    | Backup endpoint                             | [Platform](#platform)             |
+| [US-8](#us-8--backup-endpoint)                               | ✅    | Backup endpoint                             | [Platform](#platform)             |
 | [US-9](#us-9--open-format-export-in-the-backup)              | 📋    | Open-format export in the backup            | [Platform](#platform)             |
 | [US-10](#us-10--backup-binary-on-the-notebook)               | 📋    | Backup binary on the notebook               | [Platform](#platform)             |
 | [US-11](#us-11--things-to-do)                                | 📋    | Things to do                                | [Platform](#platform)             |
@@ -188,11 +188,15 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-8 — Backup endpoint
 
-**Planned 📋** — As the owner, I want an endpoint that delivers a complete, consistent backup, so the data can be restored after any loss.
+**Done ✅** — As the owner, I want an endpoint that delivers a complete, consistent backup, so the data can be restored after any loss.
 
 **Acceptance criteria:**
-- The endpoint is reachable only with a valid login.
-- It delivers a consistent snapshot of the ledger, even while the app is in use, and all statements and bank documents.
+- The endpoint is reachable only with a valid login or the service key.
+- It delivers a consistent snapshot of the ledger and all statements and bank documents. Changes made while a backup is pulled may be missing from it, as long as the ledger is consistent: the next backup has them.
+- The service key is made on a settings screen, shown only once, and making a new one ends the old one; the screen says when the current key was made.
+- The service key opens only the backup, nothing else.
+
+**Notes:** The endpoint has no page of its own: its only user is the backup binary (US-10). The login needs a code from the phone, which a program run from cron cannot type, hence the service key, usable later for other automation too (owner, 2026-12-18).
 
 **Decisions:** US-8 → [ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)
 
@@ -295,7 +299,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 **Planned 📋** — As the owner, I want every uploaded statement kept and filed by bank, account and period, and openable as PDF, so I no longer keep my own archive.
 
-**Notes:** Replaces the folder hierarchy in ownCloud.
+**Notes:** Replaces the folder hierarchy in ownCloud. A document appears in the archive only whole, never half written: the backup fetches each document once and would keep a cut-short one for good (US-8, 2026-12-18).
 
 ### US-21 — File bank documents
 

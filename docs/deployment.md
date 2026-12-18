@@ -132,6 +132,32 @@ The same reset gives recovery codes to a second factor set up before US-4:
 fly ssh console --app "$FLY_APP" -C 'sqlite3 /data/ledger.db "DELETE FROM totp"'
 ```
 
+### The backup and the service key (US-8)
+
+The backup is pulled over HTTPS by the backup binary on the notebook
+([ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)), from three routes:
+
+| Route                              | Delivers                                                                       |
+|------------------------------------|--------------------------------------------------------------------------------|
+| `GET /api/backup/ledger`           | A snapshot of the ledger: one consistent state, to put in place of `ledger.db`. |
+| `GET /api/backup/documents`        | Every file in the statement archive, as JSON `[{"path": …, "size": …}]`.        |
+| `GET /api/backup/documents/<path>` | One of those files, its path as listed (percent-encoded in the URL).           |
+
+Each response has a `Content-Length`, so an incomplete download shows. Changes made while a
+backup is pulled may be missing from it; the next backup has them. The ledger's snapshot is made
+in the machine's temp directory, not on the volume, so that needs room for one copy of the
+ledger; without it the snapshot fails with a 500.
+
+A logged-in browser can open them, but the binary uses the service key, sent as
+`Authorization: Bearer <key>`: it needs no code from the phone and opens only these routes.
+Make it on the settings screen (start page → *Einstellungen*). It is shown once, so copy it into
+the binary's configuration then; the ledger keeps only its hash. Making a new key ends the old
+one: do that if the notebook is lost. To check a key by hand:
+
+```sh
+curl -fsS -H "Authorization: Bearer $KEY" "https://$FLY_APP.fly.dev/api/backup/documents"
+```
+
 ### On the phone (US-6)
 
 Open the app in the phone's browser and add it to the home screen: in Safari on the iPhone with

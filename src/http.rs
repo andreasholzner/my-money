@@ -1,7 +1,8 @@
 //! The HTTP routes. For now only a start page (US-1), the login screen
 //! (US-2), the second factor's setup (US-3, US-4), logging out everywhere
-//! (US-5), what the phone needs to add the app to its home screen (US-6) and
-//! switching between German and Norwegian (US-7), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
+//! (US-5), what the phone needs to add the app to its home screen (US-6),
+//! switching between German and Norwegian (US-7) and the settings with the
+//! service key (US-8), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
 //! JSON API (ADR-0006), which replaces these pages once it has something to
 //! show.
 
@@ -16,19 +17,26 @@ use axum::{
 use serde::Deserialize;
 
 use crate::auth::{self, Auth};
+use crate::backup;
 use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
 use crate::totp::Secret;
 
-/// Every route, behind the login's gate (US-2).
+/// Every route, behind the login's gate (US-2). The backup's routes (US-8)
+/// have no page: they are for the backup binary.
 pub fn router(ledger: Ledger, auth: Auth) -> Router {
     Router::new()
         .route("/", get(start_page))
+        .route(backup::LEDGER_PATH, get(backup::ledger_snapshot))
+        .route(backup::DOCUMENTS_PATH, get(backup::documents))
+        .route(backup::DOCUMENT_ROUTE, get(backup::document))
         .with_state(ledger)
         .route(auth::LOGIN_PATH, get(login_screen).post(log_in))
         .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
         .route(auth::LOG_OUT_EVERYWHERE_PATH, post(log_out_everywhere))
+        .route(auth::SETTINGS_PATH, get(settings_screen))
+        .route(auth::SERVICE_KEY_PATH, post(make_service_key))
         .with_state(auth.clone())
         .route(auth::LANGUAGE_PATH, post(switch_language))
         .route(auth::MANIFEST_PATH, get(manifest))
@@ -40,22 +48,25 @@ pub fn router(ledger: Ledger, auth: Auth) -> Router {
 
 /// A placeholder until the app has screens: it names the app and says when
 /// the ledger was created, which a redeploy that kept the volume leaves alone.
-/// It also holds the one action that ends the sessions on all devices (US-5).
+/// It also holds the one action that ends the sessions on all devices (US-5),
+/// and leads to the settings (US-8).
 async fn start_page(State(ledger): State<Ledger>, language: Language) -> Html<String> {
     let texts = language.texts();
     let created = language.format_date_time_utc(ledger.created_at());
     let log_out_everywhere = auth::LOG_OUT_EVERYWHERE_PATH;
+    let settings = auth::SETTINGS_PATH;
     Html(page(
         language,
         Some("/"),
         &format!(
             r#"<h1>MyMoney</h1>
 <p>{} {created}.</p>
+<p><a href="{settings}">{}</a></p>
 <form method="post" action="{log_out_everywhere}">
 <button type="submit">{}</button>
 </form>
 "#,
-            texts.ledger_created, texts.log_out_everywhere
+            texts.ledger_created, texts.settings, texts.log_out_everywhere
         ),
     ))
 }
@@ -94,7 +105,8 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// The screens that offer to switch the language, and are shown again after
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them.
-const SWITCHABLE_SCREENS: [&str; 3] = ["/", auth::LOGIN_PATH, auth::SETUP_PATH];
+const SWITCHABLE_SCREENS: [&str; 4] =
+    ["/", auth::LOGIN_PATH, auth::SETUP_PATH, auth::SETTINGS_PATH];
 
 /// The web app manifest (US-6): added to the home screen, the app opens in
 /// a window of its own, without the browser's bars.
@@ -381,6 +393,75 @@ fn setup_page(language: Language, secret: &Secret, failed: bool) -> String {
             texts.confirm
         ),
     )
+}
+
+/// The settings (US-8): for now the service key, said when it was made but
+/// never shown again, and the action that makes a new one.
+async fn settings_screen(State(auth): State<Auth>, language: Language) -> Response {
+    let made_at = match auth.service_key_made_at().await {
+        Ok(made_at) => made_at,
+        Err(error) => {
+            tracing::error!("Showing the settings failed: {error:#}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let texts = language.texts();
+    let state = match made_at {
+        Some(made_at) => format!(
+            "{} {}.",
+            texts.service_key_made,
+            language.format_date_time_utc(made_at)
+        ),
+        None => texts.no_service_key.to_string(),
+    };
+    Html(page(
+        language,
+        Some(auth::SETTINGS_PATH),
+        &format!(
+            r#"<h1>{}</h1>
+<h2>{}</h2>
+<p>{}</p>
+<p>{state}</p>
+<form method="post" action="{}">
+<button type="submit">{}</button>
+</form>
+<p><a href="/">MyMoney</a></p>
+"#,
+            texts.settings,
+            texts.service_key,
+            texts.service_key_explained,
+            auth::SERVICE_KEY_PATH,
+            texts.make_service_key
+        ),
+    ))
+    .into_response()
+}
+
+/// Makes a new service key, ending the old one, and shows it this once: to
+/// copy into the backup binary's configuration (US-8).
+async fn make_service_key(State(auth): State<Auth>, language: Language) -> Response {
+    let key = match auth.make_service_key().await {
+        Ok(key) => key,
+        Err(error) => {
+            tracing::error!("Making a service key failed: {error:#}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let texts = language.texts();
+    // No switch here: it would show the settings again, without the key.
+    let body = format!(
+        r#"<h1>{}</h1>
+<p>{}</p>
+<p><code id="service-key">{}</code></p>
+<p><a href="{}">{}</a></p>
+"#,
+        texts.service_key,
+        texts.copy_the_service_key,
+        key.as_str(),
+        auth::SETTINGS_PATH,
+        texts.go_on
+    );
+    (NO_STORE, Html(page(language, None, &body))).into_response()
 }
 
 /// The recovery codes, shown once right after the second factor is set up:
@@ -1108,7 +1189,8 @@ mod tests {
     }
 
     /// Every screen the app has, as a device in `cookie`'s language sees it:
-    /// login, failed login, setup, failed setup, recovery codes, start page.
+    /// login, failed login, setup, failed setup, recovery codes, start page,
+    /// settings with and without a service key, and the new key.
     async fn every_screen(cookie: &str) -> Vec<String> {
         let (app, ledger, _data) = app().await;
         let with_session = |session: &str| format!("{cookie}; {session}");
@@ -1142,6 +1224,20 @@ mod tests {
         )
         .await;
         let start = body_text(get(&app, "/", Some(&with_session(&session))).await).await;
+        let settings_without_key =
+            body_text(get(&app, "/settings", Some(&with_session(&session))).await).await;
+        let service_key = body_text(
+            post(
+                &app,
+                "/settings/service-key",
+                "",
+                Some(&with_session(&session)),
+            )
+            .await,
+        )
+        .await;
+        let settings_with_key =
+            body_text(get(&app, "/settings", Some(&with_session(&session))).await).await;
         ledger.close().await.unwrap();
         vec![
             login,
@@ -1150,6 +1246,9 @@ mod tests {
             wrong_setup,
             recovery_codes,
             start,
+            settings_without_key,
+            service_key,
+            settings_with_key,
         ]
     }
 
@@ -1170,7 +1269,10 @@ mod tests {
     }
 
     /// Words only German has, among the app's texts.
-    const GERMAN_WORDS: [&str; 9] = [
+    const GERMAN_WORDS: [&str; 12] = [
+        "Einstellung",
+        "Dienstschlüssel",
+        "Sicherung",
         "Passwort",
         "Anmeld",
         "Faktor",
@@ -1182,7 +1284,10 @@ mod tests {
         "Geräten",
     ];
     /// Words only Norwegian has, among the app's texts.
-    const NORWEGIAN_WORDS: [&str; 9] = [
+    const NORWEGIAN_WORDS: [&str; 12] = [
+        "Innstilling",
+        "Tjenestenøkkel",
+        "sikkerhetskopi",
         "Passord",
         "Logg",
         "faktor",
@@ -1194,7 +1299,10 @@ mod tests {
         "enheter",
     ];
     /// English the app is not to show (US-7).
-    const ENGLISH_WORDS: [&str; 7] = [
+    const ENGLISH_WORDS: [&str; 10] = [
+        "Settings",
+        "Service key",
+        "backup",
         "Password",
         "Log in",
         "Log out",
@@ -1252,7 +1360,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_start_page_and_the_setup_switch_back_to_themselves() {
+    async fn the_start_page_the_setup_and_the_settings_switch_back_to_themselves() {
         let (app, ledger, _data) = app().await;
         let session = session_cookie(&log_in(&app, PASSWORD).await);
         let setup = body_text(get(&app, "/second-factor", Some(&session)).await).await;
@@ -1263,8 +1371,13 @@ mod tests {
         set_up_totp(&app, &session).await;
         let start = body_text(get(&app, "/", Some(&session)).await).await;
         assert!(start.contains(r#"name="back" value="/""#), "{start}");
+        let settings = body_text(get(&app, "/settings", Some(&session)).await).await;
+        assert!(
+            settings.contains(r#"name="back" value="/settings""#),
+            "{settings}"
+        );
 
-        for back in ["/", "/second-factor"] {
+        for back in ["/", "/second-factor", "/settings"] {
             let response = switch_language(&app, "nb", back).await;
             assert_eq!(response.headers()[header::LOCATION], back);
         }
@@ -1312,6 +1425,371 @@ mod tests {
 
         recovery_codes_shown(&body);
         assert!(!body.contains(r#"action="/language""#), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    /// A session that opens the whole app: logged in, second factor set up.
+    async fn full_session(app: &Router) -> String {
+        let session = session_cookie(&log_in(app, PASSWORD).await);
+        set_up_totp(app, &session).await;
+        session
+    }
+
+    async fn body_bytes(response: axum::response::Response) -> Vec<u8> {
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec()
+    }
+
+    /// Opens a ledger snapshot as the owner restoring it would: as a file.
+    async fn open_snapshot(bytes: &[u8]) -> (sqlx::SqlitePool, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.db");
+        std::fs::write(&path, bytes).unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&path)
+            .read_only(true);
+        (sqlx::SqlitePool::connect_with(options).await.unwrap(), dir)
+    }
+
+    #[tokio::test]
+    async fn the_backup_holds_a_snapshot_of_the_ledger_with_its_latest_writes() {
+        let (app, ledger, data) = app().await;
+        // Setting up the second factor writes to the ledger just before the
+        // backup: that write is still in the WAL, not yet in the database file.
+        let session = full_session(&app).await;
+        let db_file = std::fs::read(data.path().join("ledger.db")).unwrap();
+        let (in_file_alone, _file_dir) = open_snapshot(&db_file).await;
+        let set_up_in_file_alone: Option<bool> =
+            sqlx::query_scalar("SELECT confirmed_at IS NOT NULL FROM totp")
+                .fetch_optional(&in_file_alone)
+                .await
+                .unwrap_or(None);
+        assert_ne!(
+            set_up_in_file_alone,
+            Some(true),
+            "the test needs the write in the WAL"
+        );
+        in_file_alone.close().await;
+
+        let response = get(&app, "/api/backup/ledger", Some(&session)).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let length: usize = response.headers()[header::CONTENT_LENGTH]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let snapshot = body_bytes(response).await;
+        assert_eq!(snapshot.len(), length);
+        let (pool, _dir) = open_snapshot(&snapshot).await;
+        let created_at: String = sqlx::query_scalar("SELECT created_at FROM ledger")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            created_at,
+            ledger
+                .created_at()
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap()
+        );
+        let totp_set_up: bool = sqlx::query_scalar("SELECT confirmed_at IS NOT NULL FROM totp")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(totp_set_up);
+        pool.close().await;
+        ledger.close().await.unwrap();
+    }
+
+    /// Files the way the statement archive will hold them: by bank, account
+    /// and period, and a bank document by bank alone.
+    fn file_documents(ledger: &Ledger) -> Vec<(&'static str, &'static [u8])> {
+        let documents: Vec<(&str, &[u8])> = vec![
+            ("dnb/1234.56.78901/2025-01.pdf", b"%PDF-1.7 January"),
+            (
+                "dnb/1234.56.78901/2025-02.pdf",
+                b"%PDF-1.7 February, longer",
+            ),
+            ("dnb/tax-summary-2025.pdf", b"%PDF-1.7 tax"),
+            ("n26/DE89 3704/Kontoauszug März.pdf", b"%PDF-1.7 Maerz"),
+        ];
+        for (path, bytes) in &documents {
+            let path = ledger.archive_dir().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        documents
+    }
+
+    /// The documents the backup lists, as `(path, size)`.
+    async fn documents_listed(app: &Router, session: &str) -> Vec<(String, u64)> {
+        let response = get(app, "/api/backup/documents", Some(session)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        let listed: serde_json::Value =
+            serde_json::from_slice(&body_bytes(response).await).unwrap();
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|document| {
+                (
+                    document["path"].as_str().unwrap().to_string(),
+                    document["size"].as_u64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_backup_lists_every_document_in_the_archive_with_its_size() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        let documents = file_documents(&ledger);
+
+        let listed = documents_listed(&app, &session).await;
+
+        let mut expected: Vec<(String, u64)> = documents
+            .iter()
+            .map(|(path, bytes)| (path.to_string(), bytes.len() as u64))
+            .collect();
+        expected.sort();
+        assert_eq!(listed, expected);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_empty_archive_lists_no_documents() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+
+        assert_eq!(documents_listed(&app, &session).await, vec![]);
+        ledger.close().await.unwrap();
+    }
+
+    /// A document's address, its path written as a URL writes it.
+    fn document_url(path: &str) -> String {
+        let mut url = String::from("/api/backup/documents/");
+        for byte in path.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+                url.push(byte as char);
+            } else {
+                url.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        url
+    }
+
+    #[tokio::test]
+    async fn the_backup_delivers_every_document_it_lists() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        let documents = file_documents(&ledger);
+
+        for (path, size) in documents_listed(&app, &session).await {
+            let response = get(&app, &document_url(&path), Some(&session)).await;
+
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            assert_eq!(response.headers()[header::CONTENT_LENGTH], size.to_string());
+            let (_, expected) = documents.iter().find(|(filed, _)| *filed == path).unwrap();
+            assert_eq!(body_bytes(response).await, *expected, "{path}");
+        }
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_backup_delivers_nothing_from_outside_the_archive() {
+        let (app, ledger, data) = app().await;
+        let session = full_session(&app).await;
+        file_documents(&ledger);
+        std::fs::write(data.path().join("secret.txt"), b"not a document").unwrap();
+        std::os::unix::fs::symlink(
+            data.path().join("secret.txt"),
+            ledger.archive_dir().join("dnb/link.pdf"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(data.path(), ledger.archive_dir().join("outside")).unwrap();
+
+        for url in [
+            "/api/backup/documents/../secret.txt",
+            "/api/backup/documents/%2E%2E/secret.txt",
+            "/api/backup/documents/dnb/%2E%2E/%2E%2E/secret.txt",
+            "/api/backup/documents/%2Fetc%2Fpasswd",
+            "/api/backup/documents//etc/passwd",
+            "/api/backup/documents/dnb/link.pdf",
+            "/api/backup/documents/outside/secret.txt",
+            "/api/backup/documents/dnb",
+            "/api/backup/documents/dnb/missing.pdf",
+            "/api/backup/documents/",
+        ] {
+            let response = get(&app, url, Some(&session)).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{url}");
+        }
+        // Links are not documents either.
+        let listed = documents_listed(&app, &session).await;
+        assert!(
+            listed
+                .iter()
+                .all(|(path, _)| !path.contains("link") && !path.starts_with("outside")),
+            "{listed:?}"
+        );
+        ledger.close().await.unwrap();
+    }
+
+    async fn get_with_key(app: &Router, path: &str, key: &str) -> axum::response::Response {
+        let request = Request::get(path)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .body(Body::empty())
+            .unwrap();
+        app.clone().oneshot(request).await.unwrap()
+    }
+
+    /// Makes a service key on the settings screen, as the owner does, and
+    /// reads it off the page shown then.
+    async fn make_service_key(app: &Router, session: &str) -> String {
+        let response = post(app, "/settings/service-key", "", Some(session)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let page = body_text(response).await;
+        let (_, rest) = page.split_once(r#"<code id="service-key">"#).expect(&page);
+        rest.split_once("</code>").unwrap().0.to_string()
+    }
+
+    const BACKUP_PATHS: [&str; 3] = [
+        "/api/backup/ledger",
+        "/api/backup/documents",
+        "/api/backup/documents/dnb/tax-summary-2025.pdf",
+    ];
+
+    #[tokio::test]
+    async fn the_service_key_opens_the_backup() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        file_documents(&ledger);
+        let settings = body_text(get(&app, "/settings", Some(&session)).await).await;
+        assert!(
+            settings.contains(r#"<form method="post" action="/settings/service-key">"#),
+            "{settings}"
+        );
+
+        let key = make_service_key(&app, &session).await;
+
+        for path in BACKUP_PATHS {
+            let response = get_with_key(&app, path, &key).await;
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+        }
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_backup_is_refused_without_a_login_or_with_a_wrong_key() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        file_documents(&ledger);
+        let key = make_service_key(&app, &session).await;
+        // One digit off.
+        let (head, last) = key.split_at(key.len() - 1);
+        let wrong = format!("{head}{}", if last == "0" { "1" } else { "0" });
+
+        for path in BACKUP_PATHS {
+            assert_eq!(
+                get(&app, path, None).await.status(),
+                StatusCode::UNAUTHORIZED,
+                "{path}"
+            );
+            for wrong in [wrong.as_str(), "", "anything"] {
+                let response = get_with_key(&app, path, wrong).await;
+                assert_eq!(
+                    response.status(),
+                    StatusCode::UNAUTHORIZED,
+                    "{path} {wrong}"
+                );
+            }
+        }
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_service_key_ends_the_old_one() {
+        // The notebook is lost: a new key shuts it out of the backup.
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        let old = make_service_key(&app, &session).await;
+
+        let new = make_service_key(&app, &session).await;
+
+        assert_ne!(old, new);
+        let response = get_with_key(&app, "/api/backup/ledger", &old).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let response = get_with_key(&app, "/api/backup/ledger", &new).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_service_key_opens_nothing_but_the_backup() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        let key = make_service_key(&app, &session).await;
+
+        for path in [
+            "/",
+            "/settings",
+            "/second-factor",
+            "/api/anything",
+            "/api/backupx",
+        ] {
+            let response = get_with_key(&app, path, &key).await;
+            assert!(
+                matches!(
+                    response.status(),
+                    StatusCode::SEE_OTHER | StatusCode::UNAUTHORIZED
+                ),
+                "{path}: {}",
+                response.status()
+            );
+        }
+        // Nor can it make a key of its own.
+        let request = Request::post("/settings/service-key")
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/login");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_settings_screen_says_when_the_service_key_was_made_but_not_the_key() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        let before = body_text(get(&app, "/settings", Some(&session)).await).await;
+        assert!(before.contains("Kein Dienstschlüssel"), "{before}");
+
+        let key = make_service_key(&app, &session).await;
+
+        let after = body_text(get(&app, "/settings", Some(&session)).await).await;
+        let today = Language::German.format_date(time::OffsetDateTime::now_utc().date());
+        assert!(
+            after.contains(&format!("Dienstschlüssel erstellt am {today}")),
+            "{after}"
+        );
+        assert!(!after.contains(&key), "{after}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_start_page_leads_to_the_settings() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+
+        let start = body_text(get(&app, "/", Some(&session)).await).await;
+
+        assert!(start.contains(r#"<a href="/settings">"#), "{start}");
         ledger.close().await.unwrap();
     }
 

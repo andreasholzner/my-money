@@ -164,6 +164,14 @@ pub struct Texts {
     pub recovery_codes: &'static str,
     pub write_down_the_recovery_codes: &'static str,
     pub go_on: &'static str,
+    pub settings: &'static str,
+    pub service_key: &'static str,
+    pub service_key_explained: &'static str,
+    pub no_service_key: &'static str,
+    /// Followed by the moment it was made.
+    pub service_key_made: &'static str,
+    pub make_service_key: &'static str,
+    pub copy_the_service_key: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -182,6 +190,13 @@ const GERMAN: Texts = Texts {
     recovery_codes: "Wiederherstellungscodes",
     write_down_the_recovery_codes: "Der zweite Faktor ist eingerichtet. Diese Codes jetzt aufschreiben und getrennt vom Handy aufbewahren: Sie werden nur dieses eine Mal gezeigt. Ist das Handy verloren, ersetzt jeder Code den Code der Authenticator-App für genau eine Anmeldung.",
     go_on: "Weiter",
+    settings: "Einstellungen",
+    service_key: "Dienstschlüssel",
+    service_key_explained: "Mit dem Dienstschlüssel holt das Sicherungsprogramm auf dem Notebook die Sicherung ab, ohne Anmeldung. Er öffnet nichts anderes. Ein neuer Dienstschlüssel beendet den alten.",
+    no_service_key: "Kein Dienstschlüssel vorhanden.",
+    service_key_made: "Dienstschlüssel erstellt am",
+    make_service_key: "Neuen Dienstschlüssel erstellen",
+    copy_the_service_key: "Diesen Dienstschlüssel jetzt in die Einstellungen des Sicherungsprogramms kopieren: Er wird nur dieses eine Mal gezeigt.",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -200,6 +215,13 @@ const NORWEGIAN: Texts = Texts {
     recovery_codes: "Gjenopprettingskoder",
     write_down_the_recovery_codes: "Den andre faktoren er satt opp. Skriv ned disse kodene nå og oppbevar dem atskilt fra telefonen: De vises bare denne ene gangen. Hvis telefonen er borte, erstatter hver kode koden fra autentiseringsappen for nøyaktig én innlogging.",
     go_on: "Videre",
+    settings: "Innstillinger",
+    service_key: "Tjenestenøkkel",
+    service_key_explained: "Med tjenestenøkkelen henter sikkerhetskopiprogrammet på den bærbare datamaskinen sikkerhetskopien, uten innlogging. Den åpner ingenting annet. En ny tjenestenøkkel avslutter den gamle.",
+    no_service_key: "Ingen tjenestenøkkel ennå.",
+    service_key_made: "Tjenestenøkkel opprettet",
+    make_service_key: "Lag ny tjenestenøkkel",
+    copy_the_service_key: "Kopier denne tjenestenøkkelen inn i innstillingene til sikkerhetskopiprogrammet nå: Den vises bare denne ene gangen.",
 };
 
 #[cfg(test)]

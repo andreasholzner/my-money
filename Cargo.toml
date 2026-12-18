@@ -19,7 +19,8 @@ getrandom = { version = "0.2", features = ["std"] }
 hex       = "0.4"
 sha2      = "0.10"
 subtle    = "2"
-serde     = { version = "1", features = ["derive"] } # the login form
+serde      = { version = "1", features = ["derive"] } # the login form
+serde_json = "1"                                    # the backup's document list
 
 # The second factor (US-3): TOTP codes as authenticator apps make them
 # (RFC 6238: HMAC-SHA1, 6 digits, 30 s), the secret in base32, and the QR code
@@ -29,13 +30,17 @@ sha1          = "0.10"
 data-encoding = "2"
 qrcode        = { version = "0.15", default-features = false, features = ["svg"] }
 
+# The backup (US-8): a ledger snapshot made into a temporary file and
+# streamed from there.
+tempfile   = "3"
+tokio-util = { version = "0.7", features = ["io"] }
+
 anyhow             = "1"
 thiserror          = "2"
 tracing            = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
-tempfile = "3"
 tower    = { version = "0.5", features = ["util"] } # ServiceExt::oneshot
 
 # Statically linked dependencies with full debug info fill target/ fast and
