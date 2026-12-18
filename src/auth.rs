@@ -34,9 +34,16 @@ pub const ICON_192_PATH: &str = "/icon-192.png";
 pub const ICON_512_PATH: &str = "/icon-512.png";
 pub const APPLE_TOUCH_ICON_PATH: &str = "/apple-touch-icon.png";
 
-/// Every path open without a session: the way in, and the home-screen files.
-const OPEN_PATHS: [&str; 5] = [
+/// Where the device's language is switched (US-7). Open without a session,
+/// so the login screen can switch too: it sets no more than the language
+/// cookie.
+pub const LANGUAGE_PATH: &str = "/language";
+
+/// Every path open without a session: the way in, switching its language,
+/// and the home-screen files.
+const OPEN_PATHS: [&str; 6] = [
     LOGIN_PATH,
+    LANGUAGE_PATH,
     MANIFEST_PATH,
     ICON_192_PATH,
     ICON_512_PATH,
@@ -346,19 +353,24 @@ fn cookie(token: &str, max_age: Duration) -> String {
 
 /// The session token from the `Cookie` header, if it holds one.
 pub fn cookie_token(headers: &HeaderMap) -> Option<&str> {
+    cookie_value(headers, COOKIE_NAME)
+}
+
+/// The value of the cookie `name` from the `Cookie` header, if it holds one.
+pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .find_map(|pair| {
-            let (name, value) = pair.split_once('=')?;
-            (name.trim() == COOKIE_NAME).then(|| value.trim())
+            let (cookie, value) = pair.split_once('=')?;
+            (cookie.trim() == name).then(|| value.trim())
         })
 }
 
-/// The gate over the whole router. Deny by default: only the login screen and
-/// the home-screen files are open, so a route added later is locked without
+/// The gate over the whole router. Deny by default: only the login screen, its
+/// language switch and the home-screen files are open, so a route added later is locked without
 /// anyone remembering to.
 /// Without a valid session a page leads to the login screen and an API call
 /// is refused. Until the second factor is set up, a session opens only its

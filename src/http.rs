@@ -1,7 +1,7 @@
 //! The HTTP routes. For now only a start page (US-1), the login screen
 //! (US-2), the second factor's setup (US-3, US-4), logging out everywhere
-//! (US-5) and what the phone needs to add the app to its home screen (US-6),
-//! rendered here as a stopgap: the UI proper is the Dioxus SPA over a
+//! (US-5), what the phone needs to add the app to its home screen (US-6) and
+//! switching between German and Norwegian (US-7), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
 //! JSON API (ADR-0006), which replaces these pages once it has something to
 //! show.
 
@@ -16,6 +16,7 @@ use axum::{
 use serde::Deserialize;
 
 use crate::auth::{self, Auth};
+use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
 use crate::totp::Secret;
@@ -29,6 +30,7 @@ pub fn router(ledger: Ledger, auth: Auth) -> Router {
         .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
         .route(auth::LOG_OUT_EVERYWHERE_PATH, post(log_out_everywhere))
         .with_state(auth.clone())
+        .route(auth::LANGUAGE_PATH, post(switch_language))
         .route(auth::MANIFEST_PATH, get(manifest))
         .route(auth::ICON_192_PATH, get(|| png(ICON_192)))
         .route(auth::ICON_512_PATH, get(|| png(ICON_512)))
@@ -38,26 +40,61 @@ pub fn router(ledger: Ledger, auth: Auth) -> Router {
 
 /// A placeholder until the app has screens: it names the app and says when
 /// the ledger was created, which a redeploy that kept the volume leaves alone.
-/// German and Norwegian side by side, until the app can switch (US-7). It
-/// also holds the one action that ends the sessions on all devices (US-5).
-async fn start_page(State(ledger): State<Ledger>) -> Html<String> {
-    let created = ledger
-        .created_at()
-        .format(time::macros::format_description!(
-            "[year]-[month]-[day] [hour]:[minute] UTC"
-        ))
-        .expect("a UTC timestamp always formats");
+/// It also holds the one action that ends the sessions on all devices (US-5).
+async fn start_page(State(ledger): State<Ledger>, language: Language) -> Html<String> {
+    let texts = language.texts();
+    let created = language.format_date_time_utc(ledger.created_at());
     let log_out_everywhere = auth::LOG_OUT_EVERYWHERE_PATH;
-    Html(page(&format!(
-        r#"<h1>my-money</h1>
-<p>Haushaltsbuch angelegt am {created}.</p>
-<p lang="nb">Husholdningsregnskapet opprettet {created}.</p>
+    Html(page(
+        language,
+        Some("/"),
+        &format!(
+            r#"<h1>my-money</h1>
+<p>{} {created}.</p>
 <form method="post" action="{log_out_everywhere}">
-<button type="submit">Auf allen Geräten abmelden / <span lang="nb">Logg ut på alle enheter</span></button>
+<button type="submit">{}</button>
 </form>
-"#
-    )))
+"#,
+            texts.ledger_created, texts.log_out_everywhere
+        ),
+    ))
 }
+
+#[derive(Deserialize)]
+struct LanguageForm {
+    language: String,
+    /// The screen the switch was made on, to show again in the new language.
+    #[serde(default)]
+    back: String,
+}
+
+/// Switches the device to the language chosen and shows the screen it was
+/// chosen on again (US-7). The language is kept in a cookie of the device's
+/// own, so it holds on the login screen too, and outlasts any session.
+async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Response {
+    let Ok(Form(form)) = form else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(language) = Language::from_code(&form.language) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    // Back only to a screen of the app's own, never to wherever a form
+    // says: the route is open without a session.
+    let back = SWITCHABLE_SCREENS
+        .into_iter()
+        .find(|&screen| screen == form.back)
+        .unwrap_or("/");
+    (
+        [(header::SET_COOKIE, language.set_cookie())],
+        Redirect::to(back),
+    )
+        .into_response()
+}
+
+/// The screens that offer to switch the language, and are shown again after
+/// it: those a plain `GET` shows. Not the recovery codes, shown only once:
+/// switching would lose them.
+const SWITCHABLE_SCREENS: [&str; 3] = ["/", auth::LOGIN_PATH, auth::SETUP_PATH];
 
 /// The web app manifest (US-6): added to the home screen, the app opens in
 /// a window of its own, without the browser's bars.
@@ -98,14 +135,29 @@ async fn png(bytes: &'static [u8]) -> impl IntoResponse {
 
 /// A screen of the app: the body given, in the frame every screen shares.
 /// It fits the phone's width (US-6) and lets the phone add the app to its
-/// home screen from whichever screen is open.
-fn page(body: &str) -> String {
-    format!("{PAGE_HEAD}{body}</body>\n</html>\n")
+/// home screen from whichever screen is open. It is in `language`, and if it
+/// is `screen`, one of [`SWITCHABLE_SCREENS`], it offers the other language.
+fn page(language: Language, screen: Option<&str>, body: &str) -> String {
+    let code = language.code();
+    let switch = screen.map_or(String::new(), |screen| {
+        let other = language.other();
+        format!(
+            r#"<form method="post" action="{}" class="language">
+<input type="hidden" name="language" value="{}">
+<input type="hidden" name="back" value="{screen}">
+<button type="submit" lang="{}">{}</button>
+</form>
+"#,
+            auth::LANGUAGE_PATH,
+            other.code(),
+            other.code(),
+            other.name()
+        )
+    });
+    format!("<!DOCTYPE html>\n<html lang=\"{code}\">\n{PAGE_HEAD}{switch}{body}</body>\n</html>\n")
 }
 
-const PAGE_HEAD: &str = r##"<!DOCTYPE html>
-<html lang="de">
-<head>
+const PAGE_HEAD: &str = r##"<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>my-money</title>
@@ -122,14 +174,15 @@ label { display: block; margin-bottom: 1rem; }
 input { display: block; box-sizing: border-box; width: 100%; font-size: 1rem; padding: 0.6rem; margin-top: 0.25rem; }
 button { font-size: 1rem; padding: 0.6rem 1rem; min-height: 2.75rem; }
 svg { max-width: 100%; height: auto; }
+.language { text-align: right; }
 </style>
 </head>
 <body>
 "##;
 
-async fn login_screen(State(auth): State<Auth>) -> Response {
+async fn login_screen(State(auth): State<Auth>, language: Language) -> Response {
     match auth.totp_is_set_up().await {
-        Ok(asks_for_code) => Html(login_page(asks_for_code, false)).into_response(),
+        Ok(asks_for_code) => Html(login_page(language, asks_for_code, false)).into_response(),
         Err(error) => {
             tracing::error!("Showing the login screen failed: {error:#}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -151,6 +204,7 @@ struct LoginForm {
 /// password is a wrong one, delay included.
 async fn log_in(
     State(auth): State<Auth>,
+    language: Language,
     form: Result<Form<LoginForm>, FormRejection>,
 ) -> Response {
     let (password, code) = form
@@ -166,7 +220,7 @@ async fn log_in(
             let asks_for_code = auth.totp_is_set_up().await.unwrap_or(true);
             (
                 StatusCode::UNAUTHORIZED,
-                Html(login_page(asks_for_code, true)),
+                Html(login_page(language, asks_for_code, true)),
             )
                 .into_response()
         }
@@ -180,33 +234,41 @@ async fn log_in(
 /// The login screen, with the field for the second factor's code (or a
 /// recovery code) once it is set up, and after a failed login with a note
 /// that says no more than that.
-fn login_page(asks_for_code: bool, failed: bool) -> String {
+fn login_page(language: Language, asks_for_code: bool, failed: bool) -> String {
+    let texts = language.texts();
     let failure = if failed {
-        r#"<p role="alert">Anmeldung fehlgeschlagen. / <span lang="nb">Innloggingen mislyktes.</span></p>
-"#
+        format!("<p role=\"alert\">{}</p>\n", texts.login_failed)
     } else {
-        ""
+        String::new()
     };
     // A recovery code (US-4) goes into the same field: digits too.
     let code = if asks_for_code {
-        r#"<label>Code oder Wiederherstellungscode / <span lang="nb">Kode eller gjenopprettingskode</span>
+        format!(
+            r#"<label>{}
 <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required>
 </label>
-"#
+"#,
+            texts.code_or_recovery_code
+        )
     } else {
-        ""
+        String::new()
     };
     let action = auth::LOGIN_PATH;
-    page(&format!(
-        r#"<h1>my-money</h1>
+    page(
+        language,
+        Some(auth::LOGIN_PATH),
+        &format!(
+            r#"<h1>my-money</h1>
 {failure}<form method="post" action="{action}">
-<label>Passwort / <span lang="nb">Passord</span>
+<label>{}
 <input type="password" name="password" autocomplete="current-password" required autofocus>
 </label>
-{code}<button type="submit">Anmelden / <span lang="nb">Logg inn</span></button>
+{code}<button type="submit">{}</button>
 </form>
-"#
-    ))
+"#,
+            texts.password, texts.log_in
+        ),
+    )
 }
 
 /// Ends the sessions on all devices, this one included, and leads to the
@@ -227,9 +289,9 @@ async fn log_out_everywhere(State(auth): State<Auth>) -> Response {
 
 /// The setup of the second factor (US-3), shown until it is set up and then
 /// no more: the secret must not be shown to whoever has a session later.
-async fn setup_screen(State(auth): State<Auth>) -> Response {
+async fn setup_screen(State(auth): State<Auth>, language: Language) -> Response {
     match auth.secret_to_set_up().await {
-        Ok(Some(secret)) => (NO_STORE, Html(setup_page(&secret, false))).into_response(),
+        Ok(Some(secret)) => (NO_STORE, Html(setup_page(language, &secret, false))).into_response(),
         Ok(None) => Redirect::to("/").into_response(),
         Err(error) => {
             tracing::error!("Showing the second factor's setup failed: {error:#}");
@@ -247,6 +309,7 @@ struct CodeForm {
 /// this once (US-4); a wrong one shows the setup again, with the same secret.
 async fn set_up(
     State(auth): State<Auth>,
+    language: Language,
     headers: HeaderMap,
     form: Result<Form<CodeForm>, FormRejection>,
 ) -> Response {
@@ -255,7 +318,11 @@ async fn set_up(
     let session_token = auth::cookie_token(&headers).unwrap_or_default();
     let secret_again = match auth.confirm_totp(&code, session_token).await {
         Ok(Some(recovery_codes)) => {
-            return (NO_STORE, Html(recovery_codes_page(&recovery_codes))).into_response();
+            return (
+                NO_STORE,
+                Html(recovery_codes_page(language, &recovery_codes)),
+            )
+                .into_response();
         }
         Ok(None) => auth.secret_to_set_up().await,
         Err(error) => Err(error),
@@ -264,7 +331,7 @@ async fn set_up(
         Ok(Some(secret)) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             NO_STORE,
-            Html(setup_page(&secret, true)),
+            Html(setup_page(language, &secret, true)),
         )
             .into_response(),
         // Set up in the meantime, from another tab.
@@ -282,48 +349,62 @@ const NO_STORE: [(header::HeaderName, &str); 1] = [(header::CACHE_CONTROL, "no-s
 
 /// The setup screen: the QR code to scan, the secret to type in where a
 /// camera is not at hand, and the field for the code it then shows.
-fn setup_page(secret: &Secret, failed: bool) -> String {
+fn setup_page(language: Language, secret: &Secret, failed: bool) -> String {
+    let texts = language.texts();
     let failure = if failed {
-        r#"<p role="alert">Der Code stimmt nicht. / <span lang="nb">Koden stemmer ikke.</span></p>
-"#
+        format!("<p role=\"alert\">{}</p>\n", texts.code_wrong)
     } else {
-        ""
+        String::new()
     };
     let qr = secret.qr_svg();
     let shown = secret.to_base32();
     let action = auth::SETUP_PATH;
-    page(&format!(
-        r#"<h1>Zweiter Faktor / <span lang="nb">Andre faktor</span></h1>
-<p>Den QR-Code mit der Authenticator-App scannen und den Code bestätigen, den sie zeigt.</p>
-<p lang="nb">Skann QR-koden med autentiseringsappen og bekreft koden den viser.</p>
+    page(
+        language,
+        Some(auth::SETUP_PATH),
+        &format!(
+            r#"<h1>{}</h1>
+<p>{}</p>
 {qr}
-<p>Schlüssel zum Eintippen / <span lang="nb">Nøkkel for å skrive inn</span>: <code id="secret">{shown}</code></p>
+<p>{}: <code id="secret">{shown}</code></p>
 {failure}<form method="post" action="{action}">
-<label>Code / <span lang="nb">Kode</span>
+<label>{}
 <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
 </label>
-<button type="submit">Bestätigen / <span lang="nb">Bekreft</span></button>
+<button type="submit">{}</button>
 </form>
-"#
-    ))
+"#,
+            texts.second_factor,
+            texts.scan_the_qr_code,
+            texts.key_to_type_in,
+            texts.code_label,
+            texts.confirm
+        ),
+    )
 }
 
 /// The recovery codes, shown once right after the second factor is set up:
 /// to write down and keep away from the phone.
-fn recovery_codes_page(recovery_codes: &[RecoveryCode]) -> String {
+fn recovery_codes_page(language: Language, recovery_codes: &[RecoveryCode]) -> String {
+    let texts = language.texts();
     let items: String = recovery_codes
         .iter()
         .map(|code| format!("<li><code>{}</code></li>\n", code.to_shown()))
         .collect();
-    page(&format!(
-        r#"<h1>Wiederherstellungscodes / <span lang="nb">Gjenopprettingskoder</span></h1>
-<p>Der zweite Faktor ist eingerichtet. Diese Codes jetzt aufschreiben und getrennt vom Handy aufbewahren: Sie werden nur dieses eine Mal gezeigt. Ist das Handy verloren, ersetzt jeder Code den Code der Authenticator-App für genau eine Anmeldung.</p>
-<p lang="nb">Den andre faktoren er satt opp. Skriv ned disse kodene nå og oppbevar dem atskilt fra telefonen: De vises bare denne ene gangen. Hvis telefonen er borte, erstatter hver kode koden fra autentiseringsappen for nøyaktig én innlogging.</p>
+    // No switch here: it would show the page again, without the codes.
+    page(
+        language,
+        None,
+        &format!(
+            r#"<h1>{}</h1>
+<p>{}</p>
 <ol id="recovery-codes">
 {items}</ol>
-<p><a href="/">Weiter / <span lang="nb">Videre</span></a></p>
-"#
-    ))
+<p><a href="/">{}</a></p>
+"#,
+            texts.recovery_codes, texts.write_down_the_recovery_codes, texts.go_on
+        ),
+    )
 }
 
 #[cfg(test)]
@@ -820,7 +901,14 @@ mod tests {
         let (app, ledger, _data) = app().await;
         let session = session_cookie(&log_in(&app, PASSWORD).await);
         set_up_totp(&app, &session).await;
-        let created_on = ledger.created_at().date().to_string(); // e.g. 2026-12-17
+        // As German writes it, until the device switches (US-7): 17.12.2026.
+        let date = ledger.created_at().date();
+        let created_on = format!(
+            "{:02}.{:02}.{}",
+            date.day(),
+            date.month() as u8,
+            date.year()
+        );
 
         let response = get(&app, "/", Some(&session)).await;
 
@@ -965,6 +1053,263 @@ mod tests {
             assert_eq!(response.status(), StatusCode::SEE_OTHER, "{path}");
             assert_eq!(response.headers()[header::LOCATION], "/login", "{path}");
         }
+        ledger.close().await.unwrap();
+    }
+
+    /// The `name=value` of the language cookie a response sets.
+    fn language_cookie(response: &axum::response::Response) -> String {
+        let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(set_cookie.starts_with("my_money_language="), "{set_cookie}");
+        set_cookie.split(';').next().unwrap().to_string()
+    }
+
+    async fn switch_language(app: &Router, language: &str, back: &str) -> axum::response::Response {
+        let form = format!("language={language}&back={back}");
+        post(app, "/language", &form, None).await
+    }
+
+    #[tokio::test]
+    async fn the_app_speaks_german_until_switched() {
+        let (app, ledger, _data) = app().await;
+
+        let body = body_text(get(&app, "/login", None).await).await;
+
+        assert!(body.contains(r#"<html lang="de">"#), "{body}");
+        assert!(body.contains("Passwort"), "{body}");
+        assert!(!body.contains("Passord"), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_login_screen_switches_to_norwegian_and_the_device_remembers_it() {
+        // Before a login, so the cookie is the device's own (US-7).
+        let (app, ledger, _data) = app().await;
+        let login = body_text(get(&app, "/login", None).await).await;
+        assert!(
+            login.contains(r#"<form method="post" action="/language""#),
+            "{login}"
+        );
+
+        let response = switch_language(&app, "nb", "/login").await;
+
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/login");
+        let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        // Kept for years, not for a session.
+        assert!(set_cookie.contains("Max-Age=315360000;"), "{set_cookie}");
+        let cookie = language_cookie(&response);
+        let body = body_text(get(&app, "/login", Some(&cookie)).await).await;
+        assert!(body.contains(r#"<html lang="nb">"#), "{body}");
+        assert!(body.contains("Passord"), "{body}");
+        assert!(!body.contains("Passwort"), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    /// Every screen the app has, as a device in `cookie`'s language sees it:
+    /// login, failed login, setup, failed setup, recovery codes, start page.
+    async fn every_screen(cookie: &str) -> Vec<String> {
+        let (app, ledger, _data) = app().await;
+        let with_session = |session: &str| format!("{cookie}; {session}");
+        let login = body_text(get(&app, "/login", Some(cookie)).await).await;
+        let wrong_login =
+            body_text(post(&app, "/login", "password=wrong", Some(cookie)).await).await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let setup =
+            body_text(get(&app, "/second-factor", Some(&with_session(&session))).await).await;
+        let secret = secret_shown(&setup);
+        let wrong = format!("code={}", code_at(&secret, unix_now() - 300));
+        let wrong_setup = body_text(
+            post(
+                &app,
+                "/second-factor",
+                &wrong,
+                Some(&with_session(&session)),
+            )
+            .await,
+        )
+        .await;
+        let right = format!("code={}", code_at(&secret, unix_now()));
+        let recovery_codes = body_text(
+            post(
+                &app,
+                "/second-factor",
+                &right,
+                Some(&with_session(&session)),
+            )
+            .await,
+        )
+        .await;
+        let start = body_text(get(&app, "/", Some(&with_session(&session))).await).await;
+        ledger.close().await.unwrap();
+        vec![
+            login,
+            wrong_login,
+            setup,
+            wrong_setup,
+            recovery_codes,
+            start,
+        ]
+    }
+
+    /// The text a page shows: without its tags, its style and the app's name.
+    fn shown_text(page: &str) -> String {
+        let (_, body) = page.split_once("</head>").expect(page);
+        let mut shown = String::new();
+        let mut in_tag = false;
+        for c in body.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                c if !in_tag => shown.push(c),
+                _ => {}
+            }
+        }
+        shown.replace("my-money", "")
+    }
+
+    /// Words only German has, among the app's texts.
+    const GERMAN_WORDS: [&str; 9] = [
+        "Passwort",
+        "Anmeld",
+        "Faktor",
+        "Bestätigen",
+        "Schlüssel",
+        "Wiederherstellung",
+        "Weiter",
+        "Haushaltsbuch",
+        "Geräten",
+    ];
+    /// Words only Norwegian has, among the app's texts.
+    const NORWEGIAN_WORDS: [&str; 9] = [
+        "Passord",
+        "Logg",
+        "faktor",
+        "Bekreft",
+        "Nøkkel",
+        "Gjenoppretting",
+        "Videre",
+        "Husholdningsregnskap",
+        "enheter",
+    ];
+    /// English the app is not to show (US-7).
+    const ENGLISH_WORDS: [&str; 7] = [
+        "Password",
+        "Log in",
+        "Log out",
+        "second factor",
+        "Confirm",
+        "recovery",
+        "created",
+    ];
+
+    #[tokio::test]
+    async fn every_screen_speaks_only_norwegian_once_switched() {
+        for page in every_screen("my_money_language=nb").await {
+            assert!(page.contains(r#"<html lang="nb">"#), "{page}");
+            let shown = shown_text(&page);
+            // The switch names the other language in itself.
+            let shown = shown.replace("Deutsch", "");
+            for word in GERMAN_WORDS.iter().chain(&ENGLISH_WORDS) {
+                assert!(!shown.contains(word), "{word} in {shown}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn every_screen_speaks_only_german_until_switched() {
+        for page in every_screen("other=cookie").await {
+            assert!(page.contains(r#"<html lang="de">"#), "{page}");
+            let shown = shown_text(&page);
+            let shown = shown.replace("Norsk", "");
+            for word in NORWEGIAN_WORDS.iter().chain(&ENGLISH_WORDS) {
+                assert!(!shown.contains(word), "{word} in {shown}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_start_page_writes_the_date_the_norwegian_way() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        set_up_totp(&app, &session).await;
+        let created_at = ledger.created_at();
+        let expected = format!(
+            "{:02}.{:02}.{} kl. {:02}:{:02}",
+            created_at.day(),
+            created_at.month() as u8,
+            created_at.year(),
+            created_at.hour(),
+            created_at.minute()
+        );
+
+        let cookie = format!("my_money_language=nb; {session}");
+        let body = body_text(get(&app, "/", Some(&cookie)).await).await;
+
+        assert!(body.contains(&expected), "{expected} missing in {body}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_start_page_and_the_setup_switch_back_to_themselves() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let setup = body_text(get(&app, "/second-factor", Some(&session)).await).await;
+        assert!(
+            setup.contains(r#"name="back" value="/second-factor""#),
+            "{setup}"
+        );
+        set_up_totp(&app, &session).await;
+        let start = body_text(get(&app, "/", Some(&session)).await).await;
+        assert!(start.contains(r#"name="back" value="/""#), "{start}");
+
+        for back in ["/", "/second-factor"] {
+            let response = switch_language(&app, "nb", back).await;
+            assert_eq!(response.headers()[header::LOCATION], back);
+        }
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn switching_leads_only_to_the_apps_own_screens() {
+        // The route is open without a session: it must not send anyone
+        // elsewhere.
+        let (app, ledger, _data) = app().await;
+
+        for back in [
+            "https://example.com/",
+            "//example.com/",
+            "/log-out-everywhere",
+            "",
+        ] {
+            let response = switch_language(&app, "de", back).await;
+            assert_eq!(response.status(), StatusCode::SEE_OTHER, "{back}");
+            assert_eq!(response.headers()[header::LOCATION], "/", "{back}");
+        }
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn switching_to_a_language_the_app_does_not_have_changes_nothing() {
+        let (app, ledger, _data) = app().await;
+
+        let response = switch_language(&app, "en", "/login").await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_recovery_codes_offer_no_switch_that_would_lose_them() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let page = body_text(get(&app, "/second-factor", Some(&session)).await).await;
+        let form = format!("code={}", code_at(&secret_shown(&page), unix_now()));
+
+        let body = body_text(post(&app, "/second-factor", &form, Some(&session)).await).await;
+
+        recovery_codes_shown(&body);
+        assert!(!body.contains(r#"action="/language""#), "{body}");
         ledger.close().await.unwrap();
     }
 
