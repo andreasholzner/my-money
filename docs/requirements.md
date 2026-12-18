@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-11–US-16 | Foundation: hosting, login and the converted history, so the data can be browsed before anything new is built. |
+| 1    | US-13–US-15, US-70, US-16, US-11, US-12 | Foundation: the converted history and the app's frame, so the data can be browsed before anything new is built. In this order: the overview, the first screen of the single-page app, needs the converted history to show; the notifications go into its header. |
 | 2    | US-17–US-49, then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-54–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -111,6 +111,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-67](#us-67--richer-visualizations)                       | ⏳    | Richer visualizations                       | [Looking back](#looking-back)     |
 | [US-68](#us-68--budgets)                                     | ⏳    | Budgets                                     | [Looking back](#looking-back)     |
 | [US-69](#us-69--holdings-in-the-beancount-export)            | 📋    | Holdings in the beancount export            | [Securities](#securities)         |
+| [US-70](#us-70--overview-of-my-finances)                     | 📋    | Overview of my finances                     | [Looking back](#looking-back)     |
 
 ### Maintaining this file
 
@@ -236,14 +237,16 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-11 — Things to do
 
-**Planned 📋** — As the owner, I want the start screen to show what most likely needs doing, so the app never has to notify me.
+**Planned 📋** — As the owner, I want what most likely needs doing shown as notifications inside the app, so the app never has to notify me outside it.
 
 **Acceptance criteria:**
-- The start screen shows the things to do as one line per kind of task, each with a count (or, for the backup, an age) and a link to the screen where it gets done, in a fixed order. A kind with nothing to do has no line.
-- With nothing to do at all, the start screen says so in one sentence.
-- Every line can be dismissed. It then stays away on every device until the app has been idle and stopped; on the next use it is back if still due. A dismissed line stays away for the rest of that use even if its count changes.
+- Every screen's header has a notifications icon with the number of lines due; with none due it shows no number.
+- Tapping it opens a panel with one line per kind of task, each with a count (or, for the backup, an age) and a link to the screen where it gets done, in a fixed order. A kind with nothing to do has no line; with nothing to do at all, the panel says so in one sentence.
+- Every line can be dismissed and is then no longer counted. It then stays away on every device until the app has been idle and stopped; on the next use it is back if still due. A dismissed line stays away for the rest of that use even if its count changes.
 
-**Notes:** The kinds come from other stories: an overdue backup (US-12), missing statements (US-30), unreconciled statements (US-34), transactions to review (US-40), open transfers (US-48). The first version has only the backup's line. Dismissing is held only while the app runs, so nothing about it is stored (owner, 2026-12-18).
+**Notes:** The kinds come from other stories: an overdue backup (US-12), missing statements (US-30), unreconciled statements (US-34), transactions to review (US-40), open transfers (US-48). The first version has only the backup's line. Dismissing is held only while the app runs, so nothing about it is stored. Notifications rather than a list on the start screen, which is the overview of US-70 (owner, 2026-12-18).
+
+The notifications icon goes into the header that the overview (US-70) brings with the single-page app.
 
 **Decisions:** US-11 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
 
@@ -256,7 +259,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 - The settings screen shows, next to the API key, when the last backup was confirmed, or that there has been none yet.
 - When the last confirmed backup is more than 90 days old, or there has been none, the things to do have a line saying how long ago it was, leading to the settings screen.
 
-**Notes:** The app's side of the confirmation is built here, so the reminder works before the binary exists; the binary calls it in US-10. Stays in step 1 while the backup binary comes at the end of step 2: until the first backup is pulled, the reminder is always due. Threshold 90 days (owner, 2026-12-18).
+**Notes:** The settings screen moves into the single-page app with this story. The app's side of the confirmation is built here, so the reminder works before the binary exists; the binary calls it in US-10. Stays in step 1 while the backup binary comes at the end of step 2: until the first backup is pulled, the reminder is always due. Threshold 90 days (owner, 2026-12-18).
 
 ### US-66 — Log in with a passkey
 
@@ -299,8 +302,10 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 **Planned 📋** — As the owner, I want to see my accounts with their balances and each account's transactions, so I can look at my history.
 
 **Acceptance criteria:**
-- The account list shows each account's current balance in its currency.
+- Each account in the overview (US-70) leads to its transactions.
 - An account's transactions are listed newest first, with date, payee, amount, category and running balance.
+
+**Notes:** The list of accounts with their balances moved to the overview, US-70 (owner, 2026-12-18).
 
 ## Statements
 
@@ -478,6 +483,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 **Planned 📋** — As the owner, I want income and spending per category for a month, a year or a custom period, so I can see where my money went.
 
+**Notes:** Adds to the overview (US-70) this month's spending against the months before.
+
 ### US-51 — Drill down into a category
 
 **Planned 📋** — As the owner, I want to open a category's transactions from a report, so I can see what is behind a number.
@@ -492,7 +499,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 **Planned 📋** — As the owner, I want to switch reports between NOK and EUR, every amount converted at its own day's rate, so totals over currencies are right.
 
-**Notes:** Wealthfolio's one rate per report was 4.7% off over 2022–2025.
+**Notes:** Wealthfolio's one rate per report was 4.7% off over 2022–2025. Adds to the overview (US-70) one total over all accounts in the chosen currency.
 
 ### US-67 — Richer visualizations
 
@@ -501,6 +508,19 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 ### US-68 — Budgets
 
 **Backlog ⏳** — As the owner, I want monthly budgets per category, so I can compare spending with a plan.
+
+### US-70 — Overview of my finances
+
+**Planned 📋** — As the owner, I want the start screen to be an overview of my finances, so I see where I stand whenever I open the app.
+
+**Acceptance criteria:**
+- The start screen shows every open account with its current balance in its currency, grouped by bank, and a total per currency.
+- Closed accounts are left out; one tap shows them too.
+- Each account leads to its transactions (US-16).
+
+**Notes:** Starts as the list of accounts and grows with later stories, each saying what it adds: one total in a chosen currency (US-53), this month's spending (US-50), the value of the securities (US-61). Replaces the things to do as the start screen; those became notifications, US-11 (owner, 2026-12-18).
+
+This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.md)): its frame and header come with this story, and the start screen moves into it. The login, the TOTP setup and the recovery codes stay pages of the server; the settings move into the app with US-12. Whether US-15's mapping table needs a screen, and so must come after this story, is decided when US-15 is refined (owner, 2026-12-18).
 
 ## Securities
 
@@ -539,6 +559,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 ### US-61 — Table of all securities
 
 **Planned 📋** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
+
+**Notes:** Adds to the overview (US-70) the current value of the securities.
 
 ### US-62 — Securities as a graph
 
