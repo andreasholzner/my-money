@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-5–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
+| 1    | US-6–US-16 | Foundation: hosting, login, backup and the converted history, so the data is safe and can be browsed before anything new is built. |
 | 2    | US-17–US-49 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-54–US-62 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -46,7 +46,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-2](#us-2--log-in-with-a-password)                        | ✅    | Log in with a password                      | [Platform](#platform)             |
 | [US-3](#us-3--second-factor-with-totp)                       | ✅    | Second factor with TOTP                     | [Platform](#platform)             |
 | [US-4](#us-4--recovery-codes)                                | ✅    | Recovery codes                              | [Platform](#platform)             |
-| [US-5](#us-5--stay-logged-in-per-device)                     | 📋    | Stay logged in per device                   | [Platform](#platform)             |
+| [US-5](#us-5--stay-logged-in-per-device)                     | ✅    | Stay logged in per device                   | [Platform](#platform)             |
 | [US-6](#us-6--use-the-app-on-the-phone)                      | 📋    | Use the app on the phone                    | [Platform](#platform)             |
 | [US-7](#us-7--switch-between-german-and-norwegian)           | 📋    | Switch between German and Norwegian         | [Platform](#platform)             |
 | [US-8](#us-8--backup-endpoint)                               | 📋    | Backup endpoint                             | [Platform](#platform)             |
@@ -161,7 +161,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-5 — Stay logged in per device
 
-**Planned 📋** — As the owner, I want to stay logged in on a device for 30 days, so I don't type the code on every visit.
+**Done ✅** — As the owner, I want to stay logged in on a device for 30 days, so I don't type the code on every visit.
 
 **Acceptance criteria:**
 - A session on one device lasts 30 days without asking again.
