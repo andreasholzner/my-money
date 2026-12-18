@@ -20,6 +20,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::config::Password;
 use crate::ledger::Ledger;
+use crate::recovery::{self, RecoveryCode};
 use crate::totp::{self, Secret};
 
 /// Where the login screen is: the way in, open without a session.
@@ -96,7 +97,8 @@ impl Auth {
     }
 
     /// Starts a session if `password` is the right one and, once the second
-    /// factor is set up, `code` is a current code not used before (US-3);
+    /// factor is set up, `code` is a current code not used before (US-3) or
+    /// a recovery code not used before (US-4);
     /// `None` otherwise, or while wrong codes keep the login locked, after
     /// [`FAILURE_DELAY`].
     pub async fn log_in(&self, password: &str, code: &str) -> anyhow::Result<Option<Session>> {
@@ -104,7 +106,8 @@ impl Auth {
         // Compared as hashes, so the comparison takes as long whatever the
         // length of either. The code is checked only after the password and
         // outside a lockout, so neither a wrong password nor a locked login
-        // uses up a code.
+        // uses up a code, nor a recovery code; a wrong recovery code locks
+        // like a wrong code.
         let password_is_right = bool::from(sha256(password.as_bytes()).ct_eq(&self.password_hash));
         let locked = lockout.is_on();
         if !(password_is_right && !locked && self.use_code(code).await?) {
@@ -140,7 +143,7 @@ impl Auth {
 
     /// Whether `code` passes the second factor, using it up: true if it is
     /// not set up, else if `code` is current and of a later time step than
-    /// the last code used.
+    /// the last code used, or is a recovery code not used before (US-4).
     async fn use_code(&self, code: &str) -> anyhow::Result<bool> {
         let set_up: Option<(Vec<u8>, Option<i64>)> =
             sqlx::query_as("SELECT secret, last_step FROM totp WHERE confirmed_at IS NOT NULL")
@@ -149,6 +152,13 @@ impl Auth {
         let Some((secret, last_step)) = set_up else {
             return Ok(true);
         };
+        if let Some(recovery_code) = RecoveryCode::from_typed(code) {
+            let used = sqlx::query("DELETE FROM recovery_code WHERE code_hash = ?")
+                .bind(recovery_code.hash().as_slice())
+                .execute(self.ledger.pool())
+                .await?;
+            return Ok(used.rows_affected() == 1);
+        }
         let Some(step) = totp::matching_step(&Secret::from_bytes(secret), code, totp::unix_now())
         else {
             return Ok(false);
@@ -193,18 +203,24 @@ impl Auth {
     }
 
     /// Sets up the second factor if `code` is the authenticator app's current
-    /// code for the secret being set up; `false` if it is not, or if the
-    /// second factor is set up already. Every session but `session_token`'s
-    /// ends with it: they were started with the password alone.
-    pub async fn confirm_totp(&self, code: &str, session_token: &str) -> anyhow::Result<bool> {
+    /// code for the secret being set up, and returns the recovery codes made
+    /// for it (US-4), which are not to be had again; `None` if it is not, or
+    /// if the second factor is set up already. Every session but
+    /// `session_token`'s ends with it: they were started with the password
+    /// alone.
+    pub async fn confirm_totp(
+        &self,
+        code: &str,
+        session_token: &str,
+    ) -> anyhow::Result<Option<Vec<RecoveryCode>>> {
         // Not while a login is under way: one started with the password
         // alone could add its session after the others were ended.
         let _no_login_meanwhile = self.attempts.lock().await;
         let Some(secret) = self.secret_to_set_up().await? else {
-            return Ok(false);
+            return Ok(None);
         };
         let Some(step) = totp::matching_step(&secret, code, totp::unix_now()) else {
-            return Ok(false);
+            return Ok(None);
         };
         let now = OffsetDateTime::now_utc().replace_nanosecond(0)?;
         let mut db_tx = self.ledger.pool().begin().await?;
@@ -217,14 +233,23 @@ impl Auth {
         .execute(&mut *db_tx)
         .await?;
         if confirmed.rows_affected() != 1 {
-            return Ok(false);
+            return Ok(None);
+        }
+        let recovery_codes = (0..recovery::COUNT)
+            .map(|_| RecoveryCode::generate())
+            .collect::<Result<Vec<_>, _>>()?;
+        for recovery_code in &recovery_codes {
+            sqlx::query("INSERT INTO recovery_code (code_hash) VALUES (?)")
+                .bind(recovery_code.hash().as_slice())
+                .execute(&mut *db_tx)
+                .await?;
         }
         sqlx::query("DELETE FROM session WHERE token_hash != ?")
             .bind(sha256(session_token.as_bytes()).as_slice())
             .execute(&mut *db_tx)
             .await?;
         db_tx.commit().await?;
-        Ok(true)
+        Ok(Some(recovery_codes))
     }
 
     /// Whether the second factor is set up, so a login needs a code.

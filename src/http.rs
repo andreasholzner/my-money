@@ -1,7 +1,7 @@
-//! The HTTP routes. For now only a start page (US-1) and the login screen
-//! (US-2), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
-//! JSON API (ADR-0006), which replaces these pages once it has something to
-//! show.
+//! The HTTP routes. For now only a start page (US-1), the login screen
+//! (US-2) and the second factor's setup (US-3, US-4), rendered here as a
+//! stopgap: the UI proper is the Dioxus SPA over a JSON API (ADR-0006), which
+//! replaces these pages once it has something to show.
 
 use axum::{
     Form, Router,
@@ -15,6 +15,7 @@ use serde::Deserialize;
 
 use crate::auth::{self, Auth};
 use crate::ledger::Ledger;
+use crate::recovery::RecoveryCode;
 use crate::totp::Secret;
 
 /// Every route, behind the login's gate (US-2).
@@ -106,8 +107,9 @@ async fn log_in(
     }
 }
 
-/// The login screen, with the field for the second factor's code once it is
-/// set up, and after a failed login with a note that says no more than that.
+/// The login screen, with the field for the second factor's code (or a
+/// recovery code) once it is set up, and after a failed login with a note
+/// that says no more than that.
 fn login_page(asks_for_code: bool, failed: bool) -> String {
     let failure = if failed {
         r#"<p role="alert">Anmeldung fehlgeschlagen. / <span lang="nb">Innloggingen mislyktes.</span></p>
@@ -115,8 +117,9 @@ fn login_page(asks_for_code: bool, failed: bool) -> String {
     } else {
         ""
     };
+    // A recovery code (US-4) goes into the same field: digits too.
     let code = if asks_for_code {
-        r#"<label>Code / <span lang="nb">Kode</span>
+        r#"<label>Code oder Wiederherstellungscode / <span lang="nb">Kode eller gjenopprettingskode</span>
 <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required>
 </label>
 "#
@@ -164,8 +167,8 @@ struct CodeForm {
     code: String,
 }
 
-/// The right code sets up the second factor and goes on to the start page; a
-/// wrong one shows the setup again, with the same secret.
+/// The right code sets up the second factor and shows the recovery codes,
+/// this once (US-4); a wrong one shows the setup again, with the same secret.
 async fn set_up(
     State(auth): State<Auth>,
     headers: HeaderMap,
@@ -175,8 +178,10 @@ async fn set_up(
     // The gate let the request through, so it carries a session.
     let session_token = auth::cookie_token(&headers).unwrap_or_default();
     let secret_again = match auth.confirm_totp(&code, session_token).await {
-        Ok(true) => return Redirect::to("/").into_response(),
-        Ok(false) => auth.secret_to_set_up().await,
+        Ok(Some(recovery_codes)) => {
+            return (NO_STORE, Html(recovery_codes_page(&recovery_codes))).into_response();
+        }
+        Ok(None) => auth.secret_to_set_up().await,
         Err(error) => Err(error),
     };
     match secret_again {
@@ -195,8 +200,8 @@ async fn set_up(
     }
 }
 
-/// For a page that shows the second factor's secret: the browser is not to
-/// keep a copy of it.
+/// For a page that shows the second factor's secret or the recovery codes:
+/// the browser is not to keep a copy of them.
 const NO_STORE: [(header::HeaderName, &str); 1] = [(header::CACHE_CONTROL, "no-store")];
 
 /// The setup screen: the QR code to scan, the secret to type in where a
@@ -231,6 +236,34 @@ fn setup_page(secret: &Secret, failed: bool) -> String {
 </label>
 <button type="submit">Bestätigen / <span lang="nb">Bekreft</span></button>
 </form>
+</body>
+</html>
+"#
+    )
+}
+
+/// The recovery codes, shown once right after the second factor is set up:
+/// to write down and keep away from the phone.
+fn recovery_codes_page(recovery_codes: &[RecoveryCode]) -> String {
+    let items: String = recovery_codes
+        .iter()
+        .map(|code| format!("<li><code>{}</code></li>\n", code.to_shown()))
+        .collect();
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>my-money</title>
+</head>
+<body>
+<h1>Wiederherstellungscodes / <span lang="nb">Gjenopprettingskoder</span></h1>
+<p>Der zweite Faktor ist eingerichtet. Diese Codes jetzt aufschreiben und getrennt vom Handy aufbewahren: Sie werden nur dieses eine Mal gezeigt. Ist das Handy verloren, ersetzt jeder Code den Code der Authenticator-App für genau eine Anmeldung.</p>
+<p lang="nb">Den andre faktoren er satt opp. Skriv ned disse kodene nå og oppbevar dem atskilt fra telefonen: De vises bare denne ene gangen. Hvis telefonen er borte, erstatter hver kode koden fra autentiseringsappen for nøyaktig én innlogging.</p>
+<ol id="recovery-codes">
+{items}</ol>
+<p><a href="/">Weiter / <span lang="nb">Videre</span></a></p>
 </body>
 </html>
 "#
@@ -318,7 +351,11 @@ mod tests {
         password: &str,
         code: &str,
     ) -> axum::response::Response {
-        let form = format!("password={}&code={code}", password.replace(' ', "+"));
+        let form = format!(
+            "password={}&code={}",
+            password.replace(' ', "+"),
+            code.replace(' ', "+")
+        );
         post(app, "/login", &form, None).await
     }
 
@@ -337,13 +374,28 @@ mod tests {
     /// Sets up the second factor as the owner does: reads the secret off the
     /// setup screen into the authenticator app and confirms its code.
     async fn set_up_totp(app: &Router, session: &str) -> Secret {
+        set_up_totp_with_recovery_codes(app, session).await.0
+    }
+
+    /// [`set_up_totp`], and the recovery codes shown then, as the owner
+    /// writes them down.
+    async fn set_up_totp_with_recovery_codes(app: &Router, session: &str) -> (Secret, Vec<String>) {
         let page = body_text(get(app, "/second-factor", Some(session)).await).await;
         let secret = secret_shown(&page);
         let form = format!("code={}", code_at(&secret, unix_now()));
         let response = post(app, "/second-factor", &form, Some(session)).await;
-        assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        assert_eq!(response.headers()[header::LOCATION], "/");
-        secret
+        assert_eq!(response.status(), StatusCode::OK);
+        (secret, recovery_codes_shown(&body_text(response).await))
+    }
+
+    /// The recovery codes a page shows.
+    fn recovery_codes_shown(page: &str) -> Vec<String> {
+        let (_, rest) = page.split_once(r#"<ol id="recovery-codes">"#).expect(page);
+        let (list, _) = rest.split_once("</ol>").unwrap();
+        list.split("<li><code>")
+            .skip(1)
+            .map(|item| item.split_once("</code>").unwrap().0.to_string())
+            .collect()
     }
 
     /// The `name=value` of the session cookie a response sets.
@@ -442,6 +494,45 @@ mod tests {
         // The secret is not shown again, to whoever has a session later.
         let response = get(&app, "/second-factor", Some(&session)).await;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn setting_up_the_second_factor_shows_recovery_codes_once() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let page = body_text(get(&app, "/second-factor", Some(&session)).await).await;
+        let secret = secret_shown(&page);
+        let form = format!("code={}", code_at(&secret, unix_now()));
+
+        let response = post(&app, "/second-factor", &form, Some(&session)).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        // The browser keeps no copy of them.
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let body = body_text(response).await;
+        let codes = recovery_codes_shown(&body);
+        assert_eq!(codes.len(), 8, "{body}");
+        for code in &codes {
+            // Four groups of four digits, typed on the phone's number pad.
+            let groups: Vec<&str> = code.split(' ').collect();
+            assert_eq!(groups.len(), 4, "{code}");
+            assert!(
+                groups
+                    .iter()
+                    .all(|group| group.len() == 4 && group.bytes().all(|b| b.is_ascii_digit())),
+                "{code}"
+            );
+        }
+        let mut distinct = codes.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), codes.len(), "{body}");
+        // On to the app from there.
+        assert!(body.contains(r#"href="/""#), "{body}");
+        // Not shown again: the setup screen leads to the start page.
+        let response = get(&app, "/second-factor", Some(&session)).await;
         assert_eq!(response.headers()[header::LOCATION], "/");
         ledger.close().await.unwrap();
     }
@@ -570,6 +661,50 @@ mod tests {
         let again = log_in_with_code(&app, PASSWORD, &code).await;
 
         assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_recovery_code_stands_in_for_the_code_once() {
+        // The phone is lost: a written-down code opens the app one time.
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let (_, recovery_codes) = set_up_totp_with_recovery_codes(&app, &session).await;
+        let code = &recovery_codes[0];
+
+        let first = log_in_with_code(&app, PASSWORD, code).await;
+
+        assert_eq!(first.status(), StatusCode::SEE_OTHER);
+        assert_eq!(first.headers()[header::LOCATION], "/");
+        let response = get(&app, "/", Some(&session_cookie(&first))).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let again = log_in_with_code(&app, PASSWORD, code).await;
+        assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+        let body = body_text(again).await;
+        assert!(body.contains("Anmeldung fehlgeschlagen."), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn setting_up_again_after_a_reset_replaces_the_recovery_codes() {
+        let (app, ledger, _data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let (_, old_codes) = set_up_totp_with_recovery_codes(&app, &session).await;
+        // The reset docs/deployment.md gives for a lost phone.
+        sqlx::query("DELETE FROM totp")
+            .execute(ledger.pool())
+            .await
+            .unwrap();
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let (_, new_codes) = set_up_totp_with_recovery_codes(&app, &session).await;
+
+        let new = log_in_with_code(&app, PASSWORD, &new_codes[0]).await;
+        let old = log_in_with_code(&app, PASSWORD, &old_codes[0]).await;
+
+        assert_eq!(new.status(), StatusCode::SEE_OTHER);
+        // Refused for being stale, not for a lockout: the login before it
+        // worked.
+        assert_eq!(old.status(), StatusCode::UNAUTHORIZED);
         ledger.close().await.unwrap();
     }
 

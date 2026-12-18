@@ -110,8 +110,14 @@ A successful login starts the count again.
 The secret is kept in the ledger, because the app has to make the same codes as the phone. A copy
 of the ledger therefore holds the second factor, but not the password.
 
-If the phone is lost, reset the second factor (until there are recovery codes, US-4). The next
-login then needs only the password and leads to the setup again:
+Setting it up shows 8 recovery codes (US-4), once only: write them down and keep them away from
+the phone. If the phone is lost, a recovery code goes into the login's code field in place of the
+app's code; each one works for one login, then never again. A wrong one locks the login like a
+wrong code. The ledger keeps only their hashes.
+
+Then reset the second factor, which also deletes the recovery codes left. The next login needs
+only the password and leads to the setup again, with a new secret and new recovery codes. The same
+reset gives recovery codes to a second factor set up before US-4:
 
 ```sh
 fly ssh console --app "$FLY_APP" -C 'sqlite3 /data/ledger.db "DELETE FROM totp"'
