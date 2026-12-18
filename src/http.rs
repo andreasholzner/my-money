@@ -1,6 +1,7 @@
 //! The HTTP routes. For now only a start page (US-1), the login screen
-//! (US-2), the second factor's setup (US-3, US-4) and logging out everywhere
-//! (US-5), rendered here as a stopgap: the UI proper is the Dioxus SPA over a
+//! (US-2), the second factor's setup (US-3, US-4), logging out everywhere
+//! (US-5) and what the phone needs to add the app to its home screen (US-6),
+//! rendered here as a stopgap: the UI proper is the Dioxus SPA over a
 //! JSON API (ADR-0006), which replaces these pages once it has something to
 //! show.
 
@@ -28,6 +29,10 @@ pub fn router(ledger: Ledger, auth: Auth) -> Router {
         .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
         .route(auth::LOG_OUT_EVERYWHERE_PATH, post(log_out_everywhere))
         .with_state(auth.clone())
+        .route(auth::MANIFEST_PATH, get(manifest))
+        .route(auth::ICON_192_PATH, get(|| png(ICON_192)))
+        .route(auth::ICON_512_PATH, get(|| png(ICON_512)))
+        .route(auth::APPLE_TOUCH_ICON_PATH, get(|| png(APPLE_TOUCH_ICON)))
         .layer(middleware::from_fn_with_state(auth, auth::gate))
 }
 
@@ -43,26 +48,84 @@ async fn start_page(State(ledger): State<Ledger>) -> Html<String> {
         ))
         .expect("a UTC timestamp always formats");
     let log_out_everywhere = auth::LOG_OUT_EVERYWHERE_PATH;
-    Html(format!(
-        r#"<!DOCTYPE html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>my-money</title>
-</head>
-<body>
-<h1>my-money</h1>
+    Html(page(&format!(
+        r#"<h1>my-money</h1>
 <p>Haushaltsbuch angelegt am {created}.</p>
 <p lang="nb">Husholdningsregnskapet opprettet {created}.</p>
 <form method="post" action="{log_out_everywhere}">
 <button type="submit">Auf allen Geräten abmelden / <span lang="nb">Logg ut på alle enheter</span></button>
 </form>
-</body>
-</html>
 "#
-    ))
+    )))
 }
+
+/// The web app manifest (US-6): added to the home screen, the app opens in
+/// a window of its own, without the browser's bars.
+async fn manifest() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "application/manifest+json")],
+        MANIFEST,
+    )
+}
+
+const MANIFEST: &str = r##"{
+  "name": "my-money",
+  "short_name": "my-money",
+  "lang": "de",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1f5f4a",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
+"##;
+
+/// The home-screen icons, rendered from `assets/icon.svg`: for Android from
+/// the manifest, for the iPhone from the page's `apple-touch-icon`.
+const ICON_192: &[u8] = include_bytes!("../assets/icon-192.png");
+const ICON_512: &[u8] = include_bytes!("../assets/icon-512.png");
+const APPLE_TOUCH_ICON: &[u8] = include_bytes!("../assets/apple-touch-icon.png");
+
+async fn png(bytes: &'static [u8]) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "image/png")], bytes)
+}
+
+/// A screen of the app: the body given, in the frame every screen shares.
+/// It fits the phone's width (US-6) and lets the phone add the app to its
+/// home screen from whichever screen is open.
+fn page(body: &str) -> String {
+    format!("{PAGE_HEAD}{body}</body>\n</html>\n")
+}
+
+const PAGE_HEAD: &str = r##"<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>my-money</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1f5f4a">
+<style>
+body { font-family: system-ui, sans-serif; line-height: 1.4; max-width: 40rem; margin: 0 auto; padding: 1rem; overflow-wrap: anywhere; }
+h1 { font-size: 1.5rem; }
+label { display: block; margin-bottom: 1rem; }
+/* 16 px and up, or the iPhone zooms in on focus. */
+input { display: block; box-sizing: border-box; width: 100%; font-size: 1rem; padding: 0.6rem; margin-top: 0.25rem; }
+button { font-size: 1rem; padding: 0.6rem 1rem; min-height: 2.75rem; }
+svg { max-width: 100%; height: auto; }
+</style>
+</head>
+<body>
+"##;
 
 async fn login_screen(State(auth): State<Auth>) -> Response {
     match auth.totp_is_set_up().await {
@@ -134,26 +197,16 @@ fn login_page(asks_for_code: bool, failed: bool) -> String {
         ""
     };
     let action = auth::LOGIN_PATH;
-    format!(
-        r#"<!DOCTYPE html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>my-money</title>
-</head>
-<body>
-<h1>my-money</h1>
+    page(&format!(
+        r#"<h1>my-money</h1>
 {failure}<form method="post" action="{action}">
 <label>Passwort / <span lang="nb">Passord</span>
 <input type="password" name="password" autocomplete="current-password" required autofocus>
 </label>
 {code}<button type="submit">Anmelden / <span lang="nb">Logg inn</span></button>
 </form>
-</body>
-</html>
 "#
-    )
+    ))
 }
 
 /// Ends the sessions on all devices, this one included, and leads to the
@@ -239,16 +292,8 @@ fn setup_page(secret: &Secret, failed: bool) -> String {
     let qr = secret.qr_svg();
     let shown = secret.to_base32();
     let action = auth::SETUP_PATH;
-    format!(
-        r#"<!DOCTYPE html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>my-money</title>
-</head>
-<body>
-<h1>Zweiter Faktor / <span lang="nb">Andre faktor</span></h1>
+    page(&format!(
+        r#"<h1>Zweiter Faktor / <span lang="nb">Andre faktor</span></h1>
 <p>Den QR-Code mit der Authenticator-App scannen und den Code bestätigen, den sie zeigt.</p>
 <p lang="nb">Skann QR-koden med autentiseringsappen og bekreft koden den viser.</p>
 {qr}
@@ -259,10 +304,8 @@ fn setup_page(secret: &Secret, failed: bool) -> String {
 </label>
 <button type="submit">Bestätigen / <span lang="nb">Bekreft</span></button>
 </form>
-</body>
-</html>
 "#
-    )
+    ))
 }
 
 /// The recovery codes, shown once right after the second factor is set up:
@@ -272,25 +315,15 @@ fn recovery_codes_page(recovery_codes: &[RecoveryCode]) -> String {
         .iter()
         .map(|code| format!("<li><code>{}</code></li>\n", code.to_shown()))
         .collect();
-    format!(
-        r#"<!DOCTYPE html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>my-money</title>
-</head>
-<body>
-<h1>Wiederherstellungscodes / <span lang="nb">Gjenopprettingskoder</span></h1>
+    page(&format!(
+        r#"<h1>Wiederherstellungscodes / <span lang="nb">Gjenopprettingskoder</span></h1>
 <p>Der zweite Faktor ist eingerichtet. Diese Codes jetzt aufschreiben und getrennt vom Handy aufbewahren: Sie werden nur dieses eine Mal gezeigt. Ist das Handy verloren, ersetzt jeder Code den Code der Authenticator-App für genau eine Anmeldung.</p>
 <p lang="nb">Den andre faktoren er satt opp. Skriv ned disse kodene nå og oppbevar dem atskilt fra telefonen: De vises bare denne ene gangen. Hvis telefonen er borte, erstatter hver kode koden fra autentiseringsappen for nøyaktig én innlogging.</p>
 <ol id="recovery-codes">
 {items}</ol>
 <p><a href="/">Weiter / <span lang="nb">Videre</span></a></p>
-</body>
-</html>
 "#
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -836,6 +869,102 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(response.headers()[header::LOCATION], "/login");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_manifest_lets_the_app_open_from_the_home_screen_without_browser_bars() {
+        // Browsers fetch it without the session cookie (US-6).
+        let (app, ledger, _data) = app().await;
+
+        let response = get(&app, "/manifest.webmanifest", None).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/manifest+json"
+        );
+        let body = body_text(response).await;
+        assert!(body.contains(r#""display": "standalone""#), "{body}");
+        assert!(body.contains(r#""start_url": "/""#), "{body}");
+        ledger.close().await.unwrap();
+    }
+
+    /// The width and height of a PNG, from its header.
+    fn png_size(png: &[u8]) -> (u32, u32) {
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        (width, height)
+    }
+
+    #[tokio::test]
+    async fn the_home_screen_icons_are_served_in_the_sizes_the_phones_ask_for() {
+        // Android takes them from the manifest, the iPhone from the page.
+        let (app, ledger, _data) = app().await;
+        let manifest = body_text(get(&app, "/manifest.webmanifest", None).await).await;
+
+        for (path, size, in_manifest) in [
+            ("/icon-192.png", 192, true),
+            ("/icon-512.png", 512, true),
+            ("/apple-touch-icon.png", 180, false),
+        ] {
+            let listed = format!(r#""src": "{path}", "sizes": "{size}x{size}""#);
+            assert_eq!(manifest.contains(&listed), in_manifest, "{manifest}");
+            let response = get(&app, path, None).await;
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+            let png = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(png_size(&png), (size, size), "{path}");
+        }
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn every_screen_carries_what_the_phone_needs_for_its_width_and_home_screen() {
+        // Whichever screen is open when the owner adds it (US-6).
+        let (app, ledger, _data) = app().await;
+        let login = body_text(get(&app, "/login", None).await).await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let setup = body_text(get(&app, "/second-factor", Some(&session)).await).await;
+        let secret = secret_shown(&setup);
+        let form = format!("code={}", code_at(&secret, unix_now()));
+        let recovery_codes =
+            body_text(post(&app, "/second-factor", &form, Some(&session)).await).await;
+        let start = body_text(get(&app, "/", Some(&session)).await).await;
+        let wrong_login = body_text(log_in(&app, "wrong").await).await;
+
+        for page in [login, setup, recovery_codes, start, wrong_login] {
+            for expected in [
+                r#"<meta name="viewport" content="width=device-width, initial-scale=1">"#,
+                r#"<link rel="manifest" href="/manifest.webmanifest">"#,
+                r#"<link rel="apple-touch-icon" href="/apple-touch-icon.png">"#,
+                r#"<meta name="apple-mobile-web-app-capable" content="yes">"#,
+                "<style>",
+            ] {
+                assert!(page.contains(expected), "{expected} missing in {page}");
+            }
+        }
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_the_home_screen_files_themselves_are_open() {
+        // The gate opens exact paths: nothing next to them (US-6).
+        let (app, ledger, _data) = app().await;
+
+        for path in [
+            "/manifest.webmanifest/x",
+            "/manifest.webmanifest.bak",
+            "/icon-192.png/",
+            "/icons/icon-192.png",
+        ] {
+            let response = get(&app, path, None).await;
+            assert_eq!(response.status(), StatusCode::SEE_OTHER, "{path}");
+            assert_eq!(response.headers()[header::LOCATION], "/login", "{path}");
+        }
         ledger.close().await.unwrap();
     }
 

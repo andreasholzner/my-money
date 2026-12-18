@@ -132,6 +132,18 @@ The same reset gives recovery codes to a second factor set up before US-4:
 fly ssh console --app "$FLY_APP" -C 'sqlite3 /data/ledger.db "DELETE FROM totp"'
 ```
 
+### On the phone (US-6)
+
+Open the app in the phone's browser and add it to the home screen: in Safari on the iPhone with
+*Share → Add to Home Screen*, in Chrome on Android with *⋮ → Add to Home screen* (or *Install
+app*). The icon then opens the app in a window of its own, without the
+browser's bars. The manifest and the icons are open without a login, since browsers fetch them
+without the session's cookie; they show only the app's name and icon. On the iPhone the app on
+the home screen keeps its own cookies, apart from Safari's, so it needs one login of its own.
+
+The icon is drawn in `assets/icon.svg`; after changing it, run `assets/render-icons.sh` (needs
+`rsvg-convert`) and commit the PNGs.
+
 ### After a deployment
 
 These are platform settings that no test reaches, so check them by hand:

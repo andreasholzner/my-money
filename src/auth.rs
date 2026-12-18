@@ -26,6 +26,23 @@ use crate::totp::{self, Secret};
 /// Where the login screen is: the way in, open without a session.
 pub const LOGIN_PATH: &str = "/login";
 
+/// What the phone needs to put the app on its home screen (US-6). Open
+/// without a session: browsers fetch the manifest without cookies, and these
+/// show no more than the app's name and icon.
+pub const MANIFEST_PATH: &str = "/manifest.webmanifest";
+pub const ICON_192_PATH: &str = "/icon-192.png";
+pub const ICON_512_PATH: &str = "/icon-512.png";
+pub const APPLE_TOUCH_ICON_PATH: &str = "/apple-touch-icon.png";
+
+/// Every path open without a session: the way in, and the home-screen files.
+const OPEN_PATHS: [&str; 5] = [
+    LOGIN_PATH,
+    MANIFEST_PATH,
+    ICON_192_PATH,
+    ICON_512_PATH,
+    APPLE_TOUCH_ICON_PATH,
+];
+
 /// Where the second factor is set up (US-3): the only page a session opens
 /// until it is.
 pub const SETUP_PATH: &str = "/second-factor";
@@ -340,14 +357,15 @@ pub fn cookie_token(headers: &HeaderMap) -> Option<&str> {
         })
 }
 
-/// The gate over the whole router. Deny by default: only the login screen is
-/// open, so a route added later is locked without anyone remembering to.
+/// The gate over the whole router. Deny by default: only the login screen and
+/// the home-screen files are open, so a route added later is locked without
+/// anyone remembering to.
 /// Without a valid session a page leads to the login screen and an API call
 /// is refused. Until the second factor is set up, a session opens only its
 /// setup: the password alone is not to open the app for longer than that.
 pub async fn gate(State(auth): State<Auth>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if path == LOGIN_PATH {
+    if OPEN_PATHS.contains(&path) {
         return next.run(request).await;
     }
     let is_api = path == "/api" || path.starts_with("/api/");

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The home-screen icon (US-6): three coins stacked, on a square that fills
+     the whole icon, since phones round its corners themselves. The coins stay
+     inside the middle 80 %, the part a round mask keeps. The PNGs next to it
+     are rendered from it with assets/render-icons.sh. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#1f5f4a"/>
+  <g fill="#ffffff" stroke="#1f5f4a" stroke-width="10" stroke-linejoin="round">
+    <path d="M126 302 v36 a130 40 0 0 0 260 0 v-36 a130 40 0 0 0 -260 0 z"/>
+    <ellipse cx="256" cy="302" rx="130" ry="40"/>
+    <path d="M126 238 v36 a130 40 0 0 0 260 0 v-36 a130 40 0 0 0 -260 0 z"/>
+    <ellipse cx="256" cy="238" rx="130" ry="40"/>
+    <path d="M126 174 v36 a130 40 0 0 0 260 0 v-36 a130 40 0 0 0 -260 0 z"/>
+    <ellipse cx="256" cy="174" rx="130" ry="40"/>
+  </g>
+</svg>
