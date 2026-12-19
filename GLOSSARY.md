@@ -115,7 +115,7 @@ _Norwegian_: brukskonto
 _Avoid_: Main account, checking account
 
 **Net worth**:
-What the owner has in one currency: the balances of all their accounts in it added up, a loan's counting negative. Shown per currency on the overview; depots count once their securities are valued.
+What the owner has in one currency: the balances of all their accounts in it added up, a loan's counting negative. Shown per currency on the overview, for the currencies an open account is in, or all of them while the closed accounts are shown; depots count once their securities are valued.
 _German_: Vermögen
 _Norwegian_: formue
 _Avoid_: Total, wealth, sum of balances

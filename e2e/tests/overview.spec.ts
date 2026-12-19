@@ -46,10 +46,31 @@ test("closed accounts are left out until one tap shows them", async ({ page }) =
   await page.getByRole("button", { name: "Aufgelöste Konten zeigen" }).click();
 
   const closed = page.locator(".accounts li.closed");
-  await expect(closed.locator(".name")).toHaveText("Altes Sparbuch (aufgelöst)");
-  await expect(closed.locator(".amount")).toHaveText("0,00 EUR");
+  await expect(closed.locator(".name")).toHaveText([
+    "Altes Sparbuch (aufgelöst)",
+    "Dollarkonto (aufgelöst)",
+  ]);
+  await expect(closed.locator(".amount")).toHaveText(["0,00 EUR", "0,00 USD"]);
   await page.getByRole("button", { name: "Aufgelöste Konten ausblenden" }).click();
-  await expect(page.getByText("Altes Sparbuch")).toHaveCount(0);
+  await expect(page.locator(".accounts li.closed")).toHaveCount(0);
+});
+
+// US-76: a currency only closed accounts are in shows with them.
+test("a currency only closed accounts are in shows in the net worth only while they are shown", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".net-worth li")).toHaveText(["520,00 EUR", "-1.946.550,00 NOK"]);
+
+  await page.getByRole("button", { name: "Aufgelöste Konten zeigen" }).click();
+  await expect(page.locator(".net-worth li")).toHaveText([
+    "520,00 EUR",
+    "-1.946.550,00 NOK",
+    "0,00 USD",
+  ]);
+
+  await page.getByRole("button", { name: "Aufgelöste Konten ausblenden" }).click();
+  await expect(page.locator(".net-worth li")).toHaveText(["520,00 EUR", "-1.946.550,00 NOK"]);
 });
 
 test("each account leads to its transactions", async ({ page }) => {

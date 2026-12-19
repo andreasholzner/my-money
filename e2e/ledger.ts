@@ -15,7 +15,8 @@ export function fill(dbPath: string) {
       (4, 'Bargeld', 'EUR', NULL, 0, 0, 0),
       (5, 'Altes Sparbuch', 'EUR', NULL, 1, 0, 0),
       (6, 'Huslån', 'NOK', 'DNB', 0, 0, 1),
-      (7, 'Depot', 'EUR', 'N26', 0, 1, 0);
+      (7, 'Depot', 'EUR', 'N26', 0, 1, 0),
+      (8, 'Dollarkonto', 'USD', NULL, 1, 0, 0);
     INSERT INTO category (id, parent_id, name_de, name_no) VALUES
       (1, NULL, 'Haushalt', 'Husholdning'),
       (2, 1, 'Lebensmittel', 'Dagligvarer'),
@@ -42,7 +43,7 @@ export function fill(dbPath: string) {
       ).run(txn, category, amount, currency);
     }
   };
-  const { dnbCurrent, dnbSavings, n26, cash, oldSavings, houseLoan } = ACCOUNTS;
+  const { dnbCurrent, dnbSavings, n26, cash, oldSavings, houseLoan, oldDollars } = ACCOUNTS;
   db.exec("BEGIN");
   add("2020-01-01", 3, [[dnbCurrent, 50_000_00, "ARBEITGEBER AS"]], [[3, 50_000_00, "NOK"]]);
   for (let day = 0; day < DAILY_PURCHASES; day++) {
@@ -68,6 +69,9 @@ export function fill(dbPath: string) {
   add("2020-01-01", null, [[cash, 20_00, null]]);
   add("2004-12-30", null, [[oldSavings, 10_00, null]]);
   add("2005-01-10", null, [[oldSavings, -10_00, null]]);
+  // A currency only a closed account is in (US-76).
+  add("2008-03-01", null, [[oldDollars, 75_00, null]]);
+  add("2009-06-30", null, [[oldDollars, -75_00, null]]);
   add("2020-01-01", null, [[houseLoan, -2_000_000_00, null]]);
   db.exec("COMMIT");
   db.close();

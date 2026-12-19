@@ -131,6 +131,27 @@ pub struct Overview {
     pub net_worth: Vec<Money>,
 }
 
+impl Overview {
+    /// Every account of every group, closed ones included.
+    pub fn accounts(&self) -> impl Iterator<Item = &AccountSummary> {
+        self.groups.iter().flat_map(|group| &group.accounts)
+    }
+
+    /// The net worth in the currencies an open account is in, or, `with_closed`
+    /// accounts shown, in all of them (US-76).
+    pub fn net_worth_shown(&self, with_closed: bool) -> Vec<&Money> {
+        self.net_worth
+            .iter()
+            .filter(|total| {
+                with_closed
+                    || self
+                        .accounts()
+                        .any(|account| !account.closed && account.currency == total.currency)
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Group {
     pub kind: GroupKind,
@@ -322,6 +343,49 @@ fn same_words(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn account(currency: &str, closed: bool) -> AccountSummary {
+        AccountSummary {
+            id: 1,
+            name: "Konto".into(),
+            currency: currency.into(),
+            closed,
+            balance: 0,
+        }
+    }
+
+    fn money(currency: &str, amount: i64) -> Money {
+        Money {
+            currency: currency.into(),
+            amount,
+        }
+    }
+
+    #[test]
+    fn the_net_worth_leaves_out_a_currency_only_closed_accounts_are_in_until_they_are_shown() {
+        let overview = Overview {
+            groups: vec![
+                Group {
+                    kind: GroupKind::Bank("DNB".into()),
+                    accounts: vec![account("NOK", false), account("USD", true)],
+                },
+                Group {
+                    kind: GroupKind::NoBank,
+                    accounts: vec![account("EUR", true), account("EUR", false)],
+                },
+            ],
+            net_worth: vec![money("EUR", 20_00), money("NOK", 5_00), money("USD", 0)],
+        };
+
+        assert_eq!(
+            overview.net_worth_shown(false),
+            vec![&money("EUR", 20_00), &money("NOK", 5_00)]
+        );
+        assert_eq!(
+            overview.net_worth_shown(true),
+            vec![&money("EUR", 20_00), &money("NOK", 5_00), &money("USD", 0)]
+        );
+    }
 
     fn row(payee: Option<&str>, statement_text: Option<&str>) -> TransactionRow {
         TransactionRow {

@@ -8,6 +8,7 @@ export const ACCOUNTS = {
   oldSavings: 5,
   houseLoan: 6,
   depot: 7,
+  oldDollars: 8,
 };
 
 /** How many purchases the current account has, one a day from 2.1.2020 on. */

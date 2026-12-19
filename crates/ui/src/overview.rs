@@ -1,5 +1,6 @@
 //! The start screen (US-70): every open account with its balance, grouped by
-//! bank, a loan under its bank (US-75), and the net worth in each currency.
+//! bank, a loan under its bank (US-75), and the net worth in each currency
+//! an open account is in, or with the closed ones shown, any (US-76).
 
 use dioxus::prelude::*;
 use my_money_types::Overview;
@@ -24,16 +25,12 @@ pub fn OverviewScreen() -> Element {
 fn Accounts(overview: Overview) -> Element {
     let (language, texts) = use_language();
     let mut show_closed = use_signal(|| false);
-    let any_closed = overview
-        .groups
-        .iter()
-        .flat_map(|group| &group.accounts)
-        .any(|account| account.closed);
+    let any_closed = overview.accounts().any(|account| account.closed);
     rsx! {
         section { class: "net-worth",
             h2 { {texts.net_worth} }
             ul {
-                for total in overview.net_worth.iter() {
+                for total in overview.net_worth_shown(show_closed()) {
                     li { class: "amount", {language.format_money(total.amount, &total.currency)} }
                 }
             }

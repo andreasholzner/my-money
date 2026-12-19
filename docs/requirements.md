@@ -117,7 +117,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-73](#us-73--expand-only-transactions-with-details)       | ✅    | Expand only transactions with details       | [History](#history)               |
 | [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | ✅    | Wider transaction rows on the desktop       | [History](#history)               |
 | [US-75](#us-75--overview-ordered-by-recent-activity)         | ✅    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
-| [US-76](#us-76--net-worth-only-in-currencies-in-use)         | 📋    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
+| [US-76](#us-76--net-worth-only-in-currencies-in-use)         | ✅    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
 
 ### Maintaining this file
 
@@ -593,7 +593,7 @@ This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.
 
 ### US-76 — Net worth only in currencies in use
 
-**Planned 📋** — As the owner, I want the net worth only in currencies that I still have an open account in, so old currencies don't clutter the overview.
+**Done ✅** — As the owner, I want the net worth only in currencies that I still have an open account in, so old currencies don't clutter the overview.
 
 **Acceptance criteria:**
 - The net worth shows a currency only if an open account is in it.
