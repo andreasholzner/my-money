@@ -341,6 +341,8 @@ fn same_words(a: &str, b: &str) -> bool {
 }
 
 #[cfg(test)]
+// Amounts in cents, written as whole units and hundredths: 1_234_50.
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
 
