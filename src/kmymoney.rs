@@ -30,8 +30,9 @@ pub struct Account {
     pub closed: bool,
     /// KMyMoney's loan: money owed, such as the house loan.
     pub loan: bool,
-    /// The account's number, or else its IBAN.
+    /// The account's number, and its IBAN.
     pub number: Option<String>,
+    pub iban: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,7 +253,8 @@ fn account(node: roxmltree::Node, institutions: &HashMap<&str, &str>) -> anyhow:
             .and_then(|p| p.attribute("value"))
     };
     let closed = pair("mm-closed") == Some("yes");
-    let number = non_empty(node.attribute("number")).or_else(|| non_empty(pair("iban")));
+    let number = non_empty(node.attribute("number"));
+    let iban = non_empty(pair("iban"));
     let institution = match non_empty(node.attribute("institution")) {
         None => None,
         Some(institution) => Some(
@@ -272,6 +274,7 @@ fn account(node: roxmltree::Node, institutions: &HashMap<&str, &str>) -> anyhow:
         closed,
         loan: !id.starts_with("AStd::") && attribute(node, "type")? == "5",
         number,
+        iban,
     })
 }
 

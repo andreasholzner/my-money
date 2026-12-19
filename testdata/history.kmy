@@ -58,7 +58,11 @@
         <SUBACCOUNT id="A000005"/>
       </SUBACCOUNTS>
     </ACCOUNT>
-    <ACCOUNT id="A000002" parentaccount="A000001" institution="I000001" number="1234.56.78903" type="1" name="DNB brukskonto" currency="NOK"/>
+    <ACCOUNT id="A000002" parentaccount="A000001" institution="I000001" number="1234.56.78903" type="1" name="DNB brukskonto" currency="NOK">
+      <KEYVALUEPAIRS>
+        <PAIR key="iban" value="NO1212345678903"/>
+      </KEYVALUEPAIRS>
+    </ACCOUNT>
     <ACCOUNT id="A000003" parentaccount="A000001" institution="I000002" type="1" name="N26 Konto" currency="EUR">
       <KEYVALUEPAIRS>
         <PAIR key="iban" value="DE00000000000000000000"/>

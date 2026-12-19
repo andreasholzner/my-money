@@ -186,6 +186,7 @@ fn history(
                 depot: a.kind == AccountKind::Investment,
                 loan: a.loan,
                 number: a.number.clone(),
+                iban: a.iban.clone(),
             })
             .collect(),
         categories: mapping.categories().to_vec(),
@@ -625,22 +626,26 @@ mod tests {
     }
 
     #[test]
-    fn accounts_keep_their_number_or_else_their_iban() {
+    fn accounts_keep_their_number_and_their_iban() {
         let history = convert(&file(), &mapping()).unwrap().history;
 
         let numbers: Vec<_> = history
             .accounts
             .iter()
-            .map(|a| (a.name.as_str(), a.number.as_deref()))
+            .map(|a| (a.name.as_str(), a.number.as_deref(), a.iban.as_deref()))
             .collect();
         assert_eq!(
             numbers,
             vec![
-                ("DNB brukskonto", Some("1234.56.78903")),
-                ("N26 Konto", Some("DE00000000000000000000")),
-                ("Altes Sparbuch", None),
-                ("Depot", None),
-                ("Huslån", None),
+                (
+                    "DNB brukskonto",
+                    Some("1234.56.78903"),
+                    Some("NO1212345678903")
+                ),
+                ("N26 Konto", None, Some("DE00000000000000000000")),
+                ("Altes Sparbuch", None, None),
+                ("Depot", None, None),
+                ("Huslån", None, None),
             ]
         );
     }

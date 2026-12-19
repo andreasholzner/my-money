@@ -191,8 +191,8 @@ async fn write(tx: &mut SqliteConnection, history: &History) -> sqlx::Result<()>
     for account in &history.accounts {
         let id = insert(
             sqlx::query(
-                "INSERT INTO account (name, currency, bank, closed, depot, loan, number) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO account (name, currency, bank, closed, depot, loan, number, iban) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&account.name)
             .bind(&account.currency)
@@ -200,7 +200,8 @@ async fn write(tx: &mut SqliteConnection, history: &History) -> sqlx::Result<()>
             .bind(account.closed)
             .bind(account.depot)
             .bind(account.loan)
-            .bind(&account.number),
+            .bind(&account.number)
+            .bind(&account.iban),
             tx,
         )
         .await?;
@@ -437,6 +438,7 @@ mod tests {
             depot: false,
             loan: false,
             number: None,
+            iban: None,
         }
     }
 

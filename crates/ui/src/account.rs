@@ -119,13 +119,18 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                 "{texts.balance}: "
                 span { class: "amount", {language.format_money(summary.balance, &summary.currency)} }
             }
-            // Shown when missing too: its statements are refused until the
-            // number comes with a conversion (US-18).
-            p { class: "account-number",
-                match &summary.number {
-                    Some(number) => format!("{}: {number}", texts.account_number),
-                    None => texts.no_account_number.to_string(),
-                }
+            // Said when both are missing too: its statements are refused
+            // until they come with a conversion (US-18).
+            match (&summary.number, &summary.iban) {
+                (None, None) => rsx! { p { class: "account-number", {texts.no_account_number} } },
+                (number, iban) => rsx! {
+                    if let Some(number) = number {
+                        p { class: "account-number", "{texts.account_number}: {number}" }
+                    }
+                    if let Some(iban) = iban {
+                        p { class: "account-iban", "IBAN: {my_money_types::iban_in_groups(iban)}" }
+                    }
+                },
             }
         }
         div { class: "tools",

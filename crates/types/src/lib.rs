@@ -371,9 +371,11 @@ pub struct AccountSummary {
     pub currency: String,
     pub closed: bool,
     pub balance: i64,
-    /// Its number, or its IBAN if it has no other (US-18), as on its page.
+    /// Its number and its IBAN (US-18), as on its page.
     #[serde(default)]
     pub number: Option<String>,
+    #[serde(default)]
+    pub iban: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -599,6 +601,17 @@ pub struct Period {
     pub end: String,
 }
 
+/// An IBAN in groups of four, as banks print it: "NO12 1234 5678 903",
+/// however it was written.
+pub fn iban_in_groups(iban: &str) -> String {
+    let plain: Vec<char> = iban.chars().filter(|c| !c.is_whitespace()).collect();
+    plain
+        .chunks(4)
+        .map(|group| group.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 // Amounts in cents, written as whole units and hundredths: 1_234_50.
 #[allow(clippy::inconsistent_digit_grouping)]
@@ -626,6 +639,7 @@ mod tests {
             closed,
             balance: 0,
             number: None,
+            iban: None,
         }
     }
 
@@ -808,5 +822,14 @@ mod tests {
         let details = between.details("NOK", Line::Wide);
         assert_eq!(details.statement_text, None);
         assert_eq!(details.other_side.map(|other| other.amount), Some(-500_00));
+    }
+
+    #[test]
+    fn an_iban_is_shown_in_groups_of_four() {
+        assert_eq!(iban_in_groups("NO1212345678903"), "NO12 1234 5678 903");
+        assert_eq!(
+            iban_in_groups("DE11 1001 1001 2600 0000 01"),
+            "DE11 1001 1001 2600 0000 01"
+        );
     }
 }

@@ -46,7 +46,7 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 .upload-lines .file { font-weight: bold; }
 .upload-lines .refused .outcome { color: #b3261e; }
 .upload-lines .already-there .outcome { color: #777; }
-.account-number { color: #555; margin-top: 0; }
+.account-number, .account-iban { color: #555; margin: 0 0 0.25rem; }
 
 ul { list-style: none; padding: 0; margin: 0; }
 .net-worth li { font-size: 1.2rem; font-weight: bold; }

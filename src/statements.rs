@@ -213,25 +213,33 @@ impl Document {
     }
 }
 
-/// An account that has a number.
+/// An account that has a number or an IBAN.
 #[derive(sqlx::FromRow)]
 struct Account {
     name: String,
-    number: String,
+    number: Option<String>,
+    iban: Option<String>,
 }
 
-/// The ledger's accounts that have a number, in the order they were made.
+/// The ledger's accounts that have a number or an IBAN, in the order they
+/// were made.
 async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
-    sqlx::query_as("SELECT name, number FROM account WHERE number IS NOT NULL ORDER BY id")
-        .fetch_all(ledger.pool())
-        .await
+    sqlx::query_as(
+        "SELECT name, number, iban FROM account \
+         WHERE number IS NOT NULL OR iban IS NOT NULL ORDER BY id",
+    )
+    .fetch_all(ledger.pool())
+    .await
 }
 
 /// The account a statement printing `number` and `iban` belongs to.
 fn account_of<'a>(accounts: &'a [Account], number: &str, iban: &str) -> Option<&'a Account> {
-    accounts
-        .iter()
-        .find(|account| has_number(&account.number, number, iban))
+    accounts.iter().find(|account| {
+        [&account.number, &account.iban]
+            .into_iter()
+            .flatten()
+            .any(|own| has_number(own, number, iban))
+    })
 }
 
 /// Whether an account's number, as KMyMoney has it, is that of a statement
@@ -296,17 +304,25 @@ mod tests {
             depot: false,
             loan: false,
             number: number.map(Into::into),
+            iban: None,
         }
     }
 
     /// The owner's accounts as the samples know them: the DNB current
-    /// account by its number, N26 by its IBAN, DKB by its account number.
+    /// account by its number, N26 by its IBAN alone, DKB by its account
+    /// number, though its IBAN is a wrong one.
     fn accounts() -> Vec<Account> {
         vec![
             account("DNB brukskonto", "DNB", Some("1234.56.78903")),
             account("DNB Sparekonto Pluss", "DNB", Some("1234 60 11112")),
-            account("N26 Konto", "N26", Some("DE11 1001 1001 2600 0000 01")),
-            account("DKB-Cash", "DKB", Some("1012345678")),
+            Account {
+                iban: Some("DE11 1001 1001 2600 0000 01".into()),
+                ..account("N26 Konto", "N26", None)
+            },
+            Account {
+                iban: Some("DE00120300009999999999".into()),
+                ..account("DKB-Cash", "DKB", Some("1012345678"))
+            },
             account("Bargeld", "DNB", None),
         ]
     }

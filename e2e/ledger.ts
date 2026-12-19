@@ -8,10 +8,10 @@ export function fill(dbPath: string) {
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec(`
-    INSERT INTO account (id, name, currency, bank, closed, depot, loan, number) VALUES
-      (1, 'DNB brukskonto', 'NOK', 'DNB', 0, 0, 0, '1234.56.78903'),
-      (2, 'DNB sparekonto', 'NOK', 'DNB', 0, 0, 0, NULL),
-      (3, 'N26 Konto', 'EUR', 'N26', 0, 0, 0, 'DE11100110012600000001');
+    INSERT INTO account (id, name, currency, bank, closed, depot, loan, number, iban) VALUES
+      (1, 'DNB brukskonto', 'NOK', 'DNB', 0, 0, 0, '1234.56.78903', 'NO1212345678903'),
+      (2, 'DNB sparekonto', 'NOK', 'DNB', 0, 0, 0, NULL, NULL),
+      (3, 'N26 Konto', 'EUR', 'N26', 0, 0, 0, NULL, 'DE11100110012600000001');
     INSERT INTO account (id, name, currency, bank, closed, depot, loan) VALUES
       (4, 'Bargeld', 'EUR', NULL, 0, 0, 0),
       (5, 'Altes Sparbuch', 'EUR', NULL, 1, 0, 0),

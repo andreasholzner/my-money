@@ -37,11 +37,17 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
   ]);
 });
 
-test("an account's page shows its number, or that it has none", async ({ page }) => {
+test("an account's page shows its number and its IBAN, or that it has none", async ({ page }) => {
   await page.goto(`/accounts/${ACCOUNTS.dnbCurrent}`);
   await expect(page.locator(".account-number")).toHaveText("Kontonummer: 1234.56.78903");
+  await expect(page.locator(".account-iban")).toHaveText("IBAN: NO12 1234 5678 903");
+
+  await page.goto(`/accounts/${ACCOUNTS.n26}`);
+  await expect(page.locator(".account-iban")).toHaveText("IBAN: DE11 1001 1001 2600 0000 01");
+  await expect(page.locator(".account-number")).toHaveCount(0);
 
   // Statements of an account without a number are refused: the page says so.
   await page.goto(`/accounts/${ACCOUNTS.dnbSavings}`);
   await expect(page.locator(".account-number")).toHaveText("Keine Kontonummer");
+  await expect(page.locator(".account-iban")).toHaveCount(0);
 });
