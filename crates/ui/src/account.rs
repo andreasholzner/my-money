@@ -119,8 +119,13 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                 "{texts.balance}: "
                 span { class: "amount", {language.format_money(summary.balance, &summary.currency)} }
             }
-            if let Some(number) = &summary.number {
-                p { class: "account-number", "{texts.account_number}: {number}" }
+            // Shown when missing too: its statements are refused until the
+            // number comes with a conversion (US-18).
+            p { class: "account-number",
+                match &summary.number {
+                    Some(number) => format!("{}: {number}", texts.account_number),
+                    None => texts.no_account_number.to_string(),
+                }
             }
         }
         div { class: "tools",

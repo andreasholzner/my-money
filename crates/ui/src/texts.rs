@@ -69,6 +69,7 @@ pub struct Texts {
     pub upstream_unknown: &'static str,
     /// The account's number on its page, before it (US-18).
     pub account_number: &'static str,
+    pub no_account_number: &'static str,
     /// The upload screen and the menu's way there (US-17).
     pub upload: &'static str,
     pub upload_explained: &'static str,
@@ -163,6 +164,7 @@ const GERMAN: Texts = Texts {
     upstream_not_on_github: "Der Commit ist nicht auf GitHub.",
     upstream_unknown: "GitHub konnte nicht gefragt werden.",
     account_number: "Kontonummer",
+    no_account_number: "Keine Kontonummer",
     upload: "Kontoauszüge hochladen",
     upload_explained: "Mehrere PDFs auf einmal auswählen: Jeder Kontoauszug wird erkannt und unter seinem Konto abgelegt.",
     choose_files: "PDFs auswählen",
@@ -251,6 +253,7 @@ const NORWEGIAN: Texts = Texts {
     upstream_not_on_github: "Commiten er ikke på GitHub.",
     upstream_unknown: "Kunne ikke spørre GitHub.",
     account_number: "Kontonummer",
+    no_account_number: "Ingen kontonummer",
     upload: "Last opp kontoutskrifter",
     upload_explained: "Velg flere PDF-er på en gang: hver kontoutskrift blir gjenkjent og arkivert under sin konto.",
     choose_files: "Velg PDF-er",

@@ -37,7 +37,11 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
   ]);
 });
 
-test("an account's page shows its number", async ({ page }) => {
+test("an account's page shows its number, or that it has none", async ({ page }) => {
   await page.goto(`/accounts/${ACCOUNTS.dnbCurrent}`);
   await expect(page.locator(".account-number")).toHaveText("Kontonummer: 1234.56.78903");
+
+  // Statements of an account without a number are refused: the page says so.
+  await page.goto(`/accounts/${ACCOUNTS.dnbSavings}`);
+  await expect(page.locator(".account-number")).toHaveText("Keine Kontonummer");
 });
