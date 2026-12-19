@@ -389,9 +389,10 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - The menu leads to an upload screen, where several PDFs are chosen at once: on the desktop from the file dialog, on the phone from its file picker.
 - Every file of a batch gets its own result line: filed, with bank, account and period (US-18); already there, naming the document already in the archive; or refused, with the reason (not a PDF, not recognized, no account with that number).
 - A file that fails does not stop the others in the batch. A refused file leaves nothing behind.
+- As soon as new files are being chosen, the last batch's lines are gone; while a batch is under way, the screen shows that it is: how many files, how much of them is sent, and then that they are being filed.
 - A batch of 50 statements goes through in one upload, on the desktop and on the phone.
 
-**Notes:** No watched inbox folder in ownCloud. Built together with US-18, so no uploaded document is ever left unfiled (owner, 2026-12-19).
+**Notes:** No watched inbox folder in ownCloud. Built together with US-18, so no uploaded document is ever left unfiled (owner, 2026-12-19). On the phone the screen at first showed no sign of an upload under way and kept the last batch's lines, which confused (owner, 2026-12-19).
 
 ### US-18 — Recognize uploaded documents
 

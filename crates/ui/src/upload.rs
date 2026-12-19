@@ -1,7 +1,8 @@
 //! Uploading statements (US-17): several PDFs chosen at once, from the
 //! desktop's file dialog or the phone's file picker, sent in one batch; then
 //! one line per file saying where it was filed, that it was already there,
-//! or why it was refused.
+//! or why it was refused. The last batch's lines go as soon as new files are
+//! being chosen, and a batch under way shows how far it is.
 
 use dioxus::prelude::*;
 use my_money_types::{Outcome, UploadLine};
@@ -12,13 +13,28 @@ use crate::{api, use_language};
 /// The file input's id, to read the chosen files from.
 const FILE_INPUT: &str = "statement-files";
 
-/// Where the screen is: before a batch, while one is sent, after.
+/// Where the screen is: before a batch, while one is sent or read, after.
 #[derive(Clone, PartialEq)]
 enum State {
     Idle,
-    Uploading,
+    /// `files` files on their way; once the browser tells, `sent` bytes of
+    /// how many in all gone out.
+    Sending {
+        files: u32,
+        sent: Option<(f64, f64)>,
+    },
+    /// All sent: the server recognizes and files them.
+    Filing {
+        files: u32,
+    },
     Done(Vec<UploadLine>),
     Failed,
+}
+
+impl State {
+    fn busy(&self) -> bool {
+        matches!(self, State::Sending { .. } | State::Filing { .. })
+    }
 }
 
 #[component]
@@ -36,8 +52,22 @@ pub fn UploadScreen() -> Element {
         let Some(files) = input.files().filter(|files| files.length() > 0) else {
             return;
         };
-        state.set(State::Uploading);
-        let answer = api::upload(&files).await;
+        let count = files.length();
+        state.set(State::Sending {
+            files: count,
+            sent: None,
+        });
+        let answer = api::upload(&files, move |sent, total| {
+            state.set(if sent < total {
+                State::Sending {
+                    files: count,
+                    sent: Some((sent, total)),
+                }
+            } else {
+                State::Filing { files: count }
+            });
+        })
+        .await;
         // Emptied, so the same files can be chosen again.
         input.set_value("");
         state.set(match answer {
@@ -45,6 +75,7 @@ pub fn UploadScreen() -> Element {
             Err(_) => State::Failed,
         });
     };
+    let busy = state.read().busy();
     rsx! {
         h1 { {texts.upload} }
         p { {texts.upload_explained} }
@@ -55,13 +86,43 @@ pub fn UploadScreen() -> Element {
                 r#type: "file",
                 multiple: true,
                 accept: ".pdf,application/pdf",
-                disabled: state() == State::Uploading,
+                disabled: busy,
+                // The phone may take a while to hand the chosen files over:
+                // the last batch's lines are gone from the moment of choosing.
+                onclick: move |_| {
+                    if !state.peek().busy() {
+                        state.set(State::Idle);
+                    }
+                },
                 onchange: send,
             }
         }
         match state() {
             State::Idle => rsx! {},
-            State::Uploading => rsx! { p { role: "status", {texts.uploading} } },
+            State::Sending { files, sent: None } => rsx! {
+                section { class: "upload-progress", role: "status",
+                    p { {(texts.sending)(files)} }
+                    // No value until the browser tells how much is sent.
+                    progress {}
+                }
+            },
+            State::Sending { files, sent: Some((sent, total)) } => rsx! {
+                section { class: "upload-progress", role: "status",
+                    p {
+                        {(texts.sending)(files)}
+                        " "
+                        {(texts.sent_of)(language.format_decimal(megabytes(sent), 1), language.format_decimal(megabytes(total), 1))}
+                    }
+                    progress { max: "{total}", value: "{sent}" }
+                }
+            },
+            State::Filing { files } => rsx! {
+                section { class: "upload-progress", role: "status",
+                    p { {(texts.filing)(files)} }
+                    // No value: under way, for as long as it takes.
+                    progress {}
+                }
+            },
             State::Failed => rsx! { p { role: "alert", {texts.upload_failed} } },
             State::Done(lines) => rsx! {
                 ul { class: "upload-lines",
@@ -75,6 +136,11 @@ pub fn UploadScreen() -> Element {
             },
         }
     }
+}
+
+/// `bytes` in tenths of a megabyte, to show with one decimal.
+fn megabytes(bytes: f64) -> i64 {
+    (bytes / 100_000.0).round() as i64
 }
 
 /// The class a file's line has, by what became of it.

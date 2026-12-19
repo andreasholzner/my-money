@@ -17,8 +17,13 @@ dioxus = { version = "=0.7.10", features = ["router", "web"] }
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_urlencoded = "0.7"
+serde_json = "1" # the upload's answer, read from its XMLHttpRequest
 # Back to the login screen when the session has ended; the screen's width,
 # for the transaction's line (US-74).
 wasm-bindgen = "0.2"
-# The files chosen for upload (US-17), sent as a form.
-web-sys = { version = "0.3", features = ["Window", "Location", "MediaQueryList", "EventTarget", "Document", "Element", "HtmlInputElement", "File", "FileList", "Blob", "FormData"] }
+# The files chosen for upload (US-17), sent as a form by an XMLHttpRequest,
+# which, unlike `fetch`, tells how much of it is sent; its answer awaited as
+# a promise.
+web-sys = { version = "0.3", features = ["Window", "Location", "MediaQueryList", "EventTarget", "Document", "Element", "HtmlInputElement", "File", "FileList", "Blob", "FormData", "XmlHttpRequest", "XmlHttpRequestUpload", "XmlHttpRequestEventTarget", "ProgressEvent"] }
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"

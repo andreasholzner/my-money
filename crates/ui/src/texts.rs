@@ -74,7 +74,12 @@ pub struct Texts {
     pub upload: &'static str,
     pub upload_explained: &'static str,
     pub choose_files: &'static str,
-    pub uploading: &'static str,
+    /// While a batch is sent: how many files.
+    pub sending: fn(u32) -> String,
+    /// How many megabytes of how many have gone out.
+    pub sent_of: fn(String, String) -> String,
+    /// Once sent, while the server reads and files them.
+    pub filing: fn(u32) -> String,
     pub upload_failed: &'static str,
     pub filed: &'static str,
     /// Followed by the name of the file already in the archive.
@@ -168,7 +173,9 @@ const GERMAN: Texts = Texts {
     upload: "Kontoauszüge hochladen",
     upload_explained: "Mehrere PDFs auf einmal auswählen: Jeder Kontoauszug wird erkannt und unter seinem Konto abgelegt.",
     choose_files: "PDFs auswählen",
-    uploading: "Wird hochgeladen …",
+    sending: |files| format!("{} werden hochgeladen …", files_de(files)),
+    sent_of: |sent, total| format!("{sent} von {total} MB"),
+    filing: |files| format!("{} werden erkannt und abgelegt …", files_de(files)),
     upload_failed: "Das Hochladen ist fehlgeschlagen.",
     filed: "Abgelegt",
     already_there_as: "Schon vorhanden als",
@@ -257,7 +264,9 @@ const NORWEGIAN: Texts = Texts {
     upload: "Last opp kontoutskrifter",
     upload_explained: "Velg flere PDF-er på en gang: hver kontoutskrift blir gjenkjent og arkivert under sin konto.",
     choose_files: "Velg PDF-er",
-    uploading: "Laster opp …",
+    sending: |files| format!("Laster opp {} …", files_no(files)),
+    sent_of: |sent, total| format!("{sent} av {total} MB"),
+    filing: |files| format!("Gjenkjenner og arkiverer {} …", files_no(files)),
     upload_failed: "Opplastingen mislyktes.",
     filed: "Arkivert",
     already_there_as: "Finnes allerede som",
@@ -269,6 +278,20 @@ const NORWEGIAN: Texts = Texts {
     no_account_now: "uten konto",
     until: "til",
 };
+
+fn files_de(files: u32) -> String {
+    match files {
+        1 => "1 Datei".into(),
+        n => format!("{n} Dateien"),
+    }
+}
+
+fn files_no(files: u32) -> String {
+    match files {
+        1 => "1 fil".into(),
+        n => format!("{n} filer"),
+    }
+}
 
 pub fn texts(language: Language) -> &'static Texts {
     match language {

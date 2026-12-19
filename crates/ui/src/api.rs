@@ -24,16 +24,20 @@ async fn get<T: DeserializeOwned>(url: &str) -> Result<T, Failed> {
 /// the login screen.
 fn checked(response: &gloo_net::http::Response) -> Result<(), Failed> {
     if response.status() == 401 {
-        // The session ended, on this device or everywhere (US-5).
-        if let Some(window) = web_sys::window() {
-            let _ = window.location().set_href("/login");
-        }
+        back_to_login();
         return Err(Failed);
     }
     if !response.ok() {
         return Err(Failed);
     }
     Ok(())
+}
+
+/// The session ended, on this device or everywhere (US-5): to the login.
+fn back_to_login() {
+    if let Some(window) = web_sys::window() {
+        let _ = window.location().set_href("/login");
+    }
 }
 
 pub async fn device() -> Result<Device, Failed> {
@@ -84,19 +88,54 @@ pub async fn transactions(
     }
 }
 
-/// Uploads `files` as one batch (US-17).
-pub async fn upload(files: &web_sys::FileList) -> Result<Upload, Failed> {
+/// Uploads `files` as one batch (US-17), telling `sent` how many bytes of
+/// the request have gone out, and of how many, as it goes.
+pub async fn upload(
+    files: &web_sys::FileList,
+    mut sent: impl FnMut(f64, f64) + 'static,
+) -> Result<Upload, Failed> {
+    use wasm_bindgen::{JsCast, closure::Closure};
+
     let form = web_sys::FormData::new().map_err(|_| Failed)?;
     for file in (0..files.length()).filter_map(|i| files.get(i)) {
         form.append_with_blob_and_filename(UPLOAD_FIELD, &file, &file.name())
             .map_err(|_| Failed)?;
     }
-    let response = Request::post(STATEMENTS_PATH)
-        .body(form)
-        .map_err(|_| Failed)?
-        .send()
-        .await
+    let request = web_sys::XmlHttpRequest::new().map_err(|_| Failed)?;
+    request
+        .open_with_async("POST", STATEMENTS_PATH, true)
         .map_err(|_| Failed)?;
-    checked(&response)?;
-    response.json().await.map_err(|_| Failed)
+    let progress =
+        Closure::<dyn FnMut(web_sys::ProgressEvent)>::new(move |event: web_sys::ProgressEvent| {
+            if event.length_computable() {
+                sent(event.loaded(), event.total());
+            }
+        });
+    request
+        .upload()
+        .map_err(|_| Failed)?
+        .set_onprogress(Some(progress.as_ref().unchecked_ref()));
+    // Settled once the answer is in, or the request has failed.
+    let answered = js_sys::Promise::new(&mut |resolve, reject| {
+        request.set_onload(Some(&resolve));
+        request.set_onerror(Some(&reject));
+        request.set_onabort(Some(&reject));
+    });
+    request
+        .send_with_opt_form_data(Some(&form))
+        .map_err(|_| Failed)?;
+    let settled = wasm_bindgen_futures::JsFuture::from(answered).await;
+    drop(progress);
+    settled.map_err(|_| Failed)?;
+
+    let status = request.status().map_err(|_| Failed)?;
+    if status == 401 {
+        back_to_login();
+        return Err(Failed);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Failed);
+    }
+    let body = request.response_text().ok().flatten().ok_or(Failed)?;
+    serde_json::from_str(&body).map_err(|_| Failed)
 }
