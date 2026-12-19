@@ -1,0 +1,245 @@
+# All tests after every push, adapted from trip-archive's CI: two jobs, one
+# per test layer, and a third that reports their coverage:
+#
+#   test      — formatting, clippy and everything under `cargo test`.
+#   browser   — the Playwright tests in e2e/ (US-70, US-16) against the real
+#               server, as `scripts/e2e.sh` runs them; gated on `test`.
+#   coverage  — both layers' line coverage, merged into the run's summary.
+#
+# Coverage is informative only: nothing fails on a number. It measures the
+# Rust that runs on the host: the server under both layers, the shared crate
+# and the SPA's host-target tests. The SPA as it runs in the browser, as wasm,
+# is not measured; stable Rust has no coverage for that target.
+#
+# The gate is the point: the wasm bundle and the browser download are minutes
+# of work that tell you nothing new once `cargo test` is already red.
+name: CI
+
+on:
+  push:
+
+# A newer push supersedes an in-flight run of the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # rust-toolchain.toml floats on `stable`, which the runner image ships
+      # with clippy and rustfmt. This adds the wasm target, for clippy on the
+      # SPA as it ships, and the LLVM tools coverage needs.
+      - name: Prepare the toolchain
+        run: |
+          rustup target add wasm32-unknown-unknown
+          rustup component add llvm-tools-preview
+          rustc --version
+          cargo --version
+
+      # Pinned to the commit behind v2.87.15.
+      - uses: taiki-e/install-action@4076c08d76dba979c11a7285295b0716c1d67908
+        with:
+          tool: cargo-llvm-cov@0.9
+
+      # Caches the dependency half of `target/` and `~/.cargo`, keyed on the
+      # rustc version and per job. Pinned to the commit behind v2.9.2.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      # On the host, and on wasm for the SPA and the shared crate: code behind
+      # `cfg(target_arch = "wasm32")` is only seen there.
+      - name: Clippy
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy -p my-money-types -p my-money-ui --target wasm32-unknown-unknown --locked -- -D warnings
+
+      # `cargo test`, instrumented. cargo-llvm-cov skips doctests on stable;
+      # the workspace has none.
+      - name: Tests
+        run: cargo llvm-cov --workspace --locked --lcov --output-path lcov-unit.info
+
+      - name: Keep the coverage
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-unit
+          path: lcov-unit.info
+          retention-days: 1
+
+  browser:
+    name: Browser
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      # The dx CLI and the dioxus crate are pinned together and must match;
+      # the crate is pinned in crates/ui/Cargo.toml, dx also in the Dockerfile.
+      DX_VERSION: 0.7.10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prepare the toolchain
+        run: |
+          rustup target add wasm32-unknown-unknown
+          rustup component add llvm-tools-preview
+
+      - uses: taiki-e/install-action@4076c08d76dba979c11a7285295b0716c1d67908
+        with:
+          tool: cargo-llvm-cov@0.9
+
+      # A cache of its own: this job builds wasm artifacts the `test` job
+      # never does.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+
+      # The prebuilt, checksum-verified binary rather than
+      # `cargo install dioxus-cli`, which compiles for minutes.
+      - name: Install the dx CLI
+        run: |
+          set -euo pipefail
+          base="https://github.com/DioxusLabs/dioxus/releases/download/v${DX_VERSION}"
+          asset="dx-x86_64-unknown-linux-gnu"
+          curl -fsSLO "${base}/${asset}.tar.gz"
+          curl -fsSLO "${base}/${asset}.sha256"
+          sha256sum --check --ignore-missing "${asset}.sha256"
+          sudo tar xzf "${asset}.tar.gz" -C /usr/local/bin
+          dx --version
+
+      # What `scripts/e2e.sh` builds first: the SPA's bundle, which the
+      # Playwright setup serves from target/dx.
+      - name: Build the app
+        run: cd crates/ui && dx build --release --platform web
+
+      # The debug server the Playwright setup starts from target/debug, as
+      # `scripts/e2e.sh` builds it, but instrumented for coverage. The
+      # environment `show-env` prints is sourced step by step instead of
+      # exported to the job: the wasm build above must not see it. `clean`
+      # drops profiles a restored cache may have carried over.
+      - name: Build the server
+        run: |
+          source <(cargo llvm-cov show-env --sh)
+          cargo llvm-cov clean --workspace
+          cargo build --locked --bin my-money
+
+      # Node 24: the ledger fixture uses `node:sqlite`.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install the test tooling
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the browser tests
+        working-directory: e2e
+        run: |
+          source <(cargo llvm-cov show-env --sh)
+          npx playwright test
+
+      # The server wrote its profile when the teardown stopped it with SIGTERM.
+      - name: Coverage of the browser tests
+        continue-on-error: true
+        run: |
+          source <(cargo llvm-cov show-env --sh)
+          cargo llvm-cov report --lcov --output-path lcov-browser.info
+
+      - name: Keep the coverage
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-browser
+          path: lcov-browser.info
+          retention-days: 1
+
+      # Failures in this layer are usually timing; the trace is what makes
+      # them diagnosable after the fact.
+      - name: Keep the traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces
+          path: e2e/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  coverage:
+    name: Coverage
+    needs: [test, browser]
+    runs-on: ubuntu-latest
+    # A report, not a gate (see the top of this file).
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      - name: Install lcov
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends lcov
+
+      - name: Report the coverage
+        run: |
+          set -euo pipefail
+          lcov --quiet -a lcov-unit.info -a lcov-browser.info -o lcov.info
+          lines() { lcov --summary "$1" 2>&1 | sed -n 's/^ *lines\.*: //p'; }
+          # The per-file table straight from the tracefile's LF/LH counts:
+          # Ubuntu's `lcov --list` prints shifted columns (hit counts as
+          # totals, rates above 100%).
+          per_file() {
+            awk -v root="$GITHUB_WORKSPACE/" '
+              function rate(hit, found) {
+                return found ? sprintf("%.1f%%", 100 * hit / found) : "-"
+              }
+              /^SF:/  { f = substr($0, 4)
+                        if (index(f, root) == 1) f = substr(f, length(root) + 1)
+                        files[f] = 1
+                        if (length(f) > w) w = length(f) }
+              /^LF:/  { lf[f] += substr($0, 4) }
+              /^LH:/  { lh[f] += substr($0, 4) }
+              END {
+                fmt = "%-" w "s | %6s %6s\n"
+                printf fmt, "Filename", "Lines", "Num"
+                fflush()
+                for (f in files) {
+                  printf fmt, f, rate(lh[f], lf[f]), lf[f] + 0 | "sort"
+                  LF += lf[f]; LH += lh[f]
+                }
+                close("sort")
+                printf fmt, "Total", rate(LH, LF), LF
+              }' "$1"
+          }
+          {
+            echo "## Line coverage"
+            echo
+            echo "| Tests | Lines |"
+            echo "| --- | --- |"
+            echo "| \`cargo test\` | $(lines lcov-unit.info) |"
+            echo "| Browser (server side) | $(lines lcov-browser.info) |"
+            echo "| **Combined** | **$(lines lcov.info)** |"
+            echo
+            echo "<details><summary>Per file</summary>"
+            echo
+            echo '```'
+            per_file lcov.info
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: lcov.info
+          retention-days: 30
