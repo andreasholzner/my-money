@@ -15,6 +15,20 @@ pub const OVERVIEW_PATH: &str = "/api/overview";
 /// [`TransactionQuery`]: the route, as the server declares it.
 pub const TRANSACTIONS_ROUTE: &str = "/api/accounts/{account_id}/transactions";
 
+/// Where the things to do come from (US-11): the lines due and not
+/// dismissed, as a [`ThingsToDo`].
+pub const THINGS_TO_DO_PATH: &str = "/api/things-to-do";
+/// Where a line of the things to do is dismissed, with a `POST`: the route,
+/// as the server declares it, its `{kind}` a [`TaskKind::code`].
+pub const DISMISS_ROUTE: &str = "/api/things-to-do/{kind}/dismiss";
+/// Where the settings screen's data comes from (US-8, US-12).
+pub const SETTINGS_PATH: &str = "/api/settings";
+
+/// [`DISMISS_ROUTE`] for one kind of task.
+pub fn dismiss_path(kind: TaskKind) -> String {
+    DISMISS_ROUTE.replace("{kind}", kind.code())
+}
+
 /// [`TRANSACTIONS_ROUTE`] for one account.
 pub fn transactions_path(account_id: i64) -> String {
     TRANSACTIONS_ROUTE.replace("{account_id}", &account_id.to_string())
@@ -109,6 +123,88 @@ impl Language {
             _ => date.to_string(),
         }
     }
+
+    /// A moment given in UTC as RFC 3339 to the second, as the server keeps
+    /// it (`2026-12-17T14:03:59Z`), written to the minute with the
+    /// language's word for at: "17.12.2026 um 14:03 UTC", "17.12.2026 kl.
+    /// 14:03 UTC". Anything else is shown as it is.
+    pub fn format_moment(self, moment: &str) -> String {
+        let at = match self {
+            Language::German => "um",
+            Language::Norwegian => "kl.",
+        };
+        match (moment.get(0..10), moment.get(10..11), moment.get(11..16)) {
+            (Some(date), Some("T"), Some(minute)) if moment.ends_with('Z') => {
+                format!("{} {at} {minute} UTC", self.format_date(date))
+            }
+            _ => moment.to_string(),
+        }
+    }
+}
+
+/// A kind of task among the things to do (US-11), in the order the panel
+/// lists them. More come with the stories that bring them: missing
+/// statements, unreconciled statements, transactions to review, open
+/// transfers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum TaskKind {
+    /// The last backup is too old, or there has been none (US-12).
+    #[serde(rename = "backup")]
+    Backup,
+}
+
+impl TaskKind {
+    /// The kind as the dismiss route names it.
+    pub fn code(self) -> &'static str {
+        match self {
+            TaskKind::Backup => "backup",
+        }
+    }
+
+    /// The kind named `code`, if there is one.
+    pub fn from_code(code: &str) -> Option<TaskKind> {
+        match code {
+            "backup" => Some(TaskKind::Backup),
+            _ => None,
+        }
+    }
+}
+
+/// One line of the things to do: a kind of task that is due, with what it
+/// says.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ThingToDo {
+    /// The last confirmed backup is `days_ago` whole days old; `None` if no
+    /// backup has been confirmed yet (US-12).
+    Backup { days_ago: Option<i64> },
+}
+
+impl ThingToDo {
+    /// The kind of task the line is for: what dismissing it names.
+    pub fn kind(&self) -> TaskKind {
+        match self {
+            ThingToDo::Backup { .. } => TaskKind::Backup,
+        }
+    }
+}
+
+/// The things to do (US-11): one line per kind of task that is due and has
+/// not been dismissed, in the order of [`TaskKind`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ThingsToDo {
+    /// At most one line per kind.
+    pub lines: Vec<ThingToDo>,
+}
+
+/// The settings screen's data: moments in UTC as RFC 3339 to the second,
+/// for [`Language::format_moment`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    /// When the API key was made (US-8), never the key itself.
+    pub api_key_made_at: Option<String>,
+    /// When the backup binary last confirmed a complete backup (US-12).
+    pub backup_confirmed_at: Option<String>,
 }
 
 /// What the SPA needs to know about the device before it shows anything.
@@ -345,6 +441,19 @@ fn same_words(a: &str, b: &str) -> bool {
 #[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moment_is_written_to_the_minute_with_the_languages_word_for_at() {
+        let moment = "2026-12-17T14:03:59Z";
+        assert_eq!(
+            Language::German.format_moment(moment),
+            "17.12.2026 um 14:03 UTC"
+        );
+        assert_eq!(
+            Language::Norwegian.format_moment(moment),
+            "17.12.2026 kl. 14:03 UTC"
+        );
+    }
 
     fn account(currency: &str, closed: bool) -> AccountSummary {
         AccountSummary {

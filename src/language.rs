@@ -6,7 +6,6 @@
 use std::convert::Infallible;
 
 use axum::{extract::FromRequestParts, http::request::Parts};
-use time::{Date, OffsetDateTime};
 
 use crate::auth;
 
@@ -76,33 +75,6 @@ impl Language {
         }
     }
 
-    /// A date as the language writes it.
-    pub fn format_date(self, date: Date) -> String {
-        // The same in both: 17.12.2026.
-        format!(
-            "{:02}.{:02}.{}",
-            date.day(),
-            u8::from(date.month()),
-            date.year()
-        )
-    }
-
-    /// A moment in UTC to the minute, as the language writes it:
-    /// "17.12.2026 um 14:03 UTC", "17.12.2026 kl. 14:03 UTC".
-    pub fn format_date_time_utc(self, moment: OffsetDateTime) -> String {
-        let moment = moment.to_offset(time::UtcOffset::UTC);
-        let at_time = match self {
-            Language::German => "um",
-            Language::Norwegian => "kl.",
-        };
-        format!(
-            "{} {at_time} {:02}:{:02} UTC",
-            self.format_date(moment.date()),
-            moment.hour(),
-            moment.minute()
-        )
-    }
-
     /// A number given as `units` of `10^-scale`, e.g. an amount in cents
     /// with `scale` 2, as the language writes it.
     pub fn format_decimal(self, units: i64, scale: u32) -> String {
@@ -144,7 +116,6 @@ impl<S: Send + Sync> FromRequestParts<S> for Language {
 /// Every text the app shows, one set per language. Plain text, written into
 /// HTML as it is: none holds `<`, `>` or `&`.
 pub struct Texts {
-    pub log_out_everywhere: &'static str,
     pub password: &'static str,
     pub code_or_recovery_code: &'static str,
     pub log_in: &'static str,
@@ -159,18 +130,11 @@ pub struct Texts {
     pub recovery_codes: &'static str,
     pub write_down_the_recovery_codes: &'static str,
     pub go_on: &'static str,
-    pub settings: &'static str,
     pub api_key: &'static str,
-    pub api_key_explained: &'static str,
-    pub no_api_key: &'static str,
-    /// Followed by the moment it was made.
-    pub api_key_made: &'static str,
-    pub make_api_key: &'static str,
     pub copy_the_api_key: &'static str,
 }
 
 const GERMAN: Texts = Texts {
-    log_out_everywhere: "Auf allen Geräten abmelden",
     password: "Passwort",
     code_or_recovery_code: "Code oder Wiederherstellungscode",
     log_in: "Anmelden",
@@ -184,17 +148,11 @@ const GERMAN: Texts = Texts {
     recovery_codes: "Wiederherstellungscodes",
     write_down_the_recovery_codes: "Der zweite Faktor ist eingerichtet. Diese Codes jetzt aufschreiben und getrennt vom Handy aufbewahren: Sie werden nur dieses eine Mal gezeigt. Ist das Handy verloren, ersetzt jeder Code den Code der Authenticator-App für genau eine Anmeldung.",
     go_on: "Weiter",
-    settings: "Einstellungen",
     api_key: "API-Schlüssel",
-    api_key_explained: "Mit dem API-Schlüssel holt das Sicherungsprogramm auf dem Notebook die Sicherung ab, ohne Anmeldung. Er öffnet nichts anderes. Ein neuer API-Schlüssel beendet den alten.",
-    no_api_key: "Kein API-Schlüssel vorhanden.",
-    api_key_made: "API-Schlüssel erstellt am",
-    make_api_key: "Neuen API-Schlüssel erstellen",
     copy_the_api_key: "Diesen API-Schlüssel jetzt in die Einstellungen des Sicherungsprogramms kopieren: Er wird nur dieses eine Mal gezeigt.",
 };
 
 const NORWEGIAN: Texts = Texts {
-    log_out_everywhere: "Logg ut på alle enheter",
     password: "Passord",
     code_or_recovery_code: "Kode eller gjenopprettingskode",
     log_in: "Logg inn",
@@ -208,44 +166,13 @@ const NORWEGIAN: Texts = Texts {
     recovery_codes: "Gjenopprettingskoder",
     write_down_the_recovery_codes: "Den andre faktoren er satt opp. Skriv ned disse kodene nå og oppbevar dem atskilt fra telefonen: De vises bare denne ene gangen. Hvis telefonen er borte, erstatter hver kode koden fra autentiseringsappen for nøyaktig én innlogging.",
     go_on: "Videre",
-    settings: "Innstillinger",
     api_key: "API-nøkkel",
-    api_key_explained: "Med API-nøkkelen henter sikkerhetskopiprogrammet på den bærbare datamaskinen sikkerhetskopien, uten innlogging. Den åpner ingenting annet. En ny API-nøkkel avslutter den gamle.",
-    no_api_key: "Ingen API-nøkkel ennå.",
-    api_key_made: "API-nøkkel opprettet",
-    make_api_key: "Lag ny API-nøkkel",
     copy_the_api_key: "Kopier denne API-nøkkelen inn i innstillingene til sikkerhetskopiprogrammet nå: Den vises bare denne ene gangen.",
 };
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use time::macros::date;
-
-    #[test]
-    fn both_languages_write_a_date_day_first_with_dots() {
-        assert_eq!(
-            Language::German.format_date(date!(2026 - 12 - 17)),
-            "17.12.2026"
-        );
-        assert_eq!(
-            Language::Norwegian.format_date(date!(2026 - 03 - 05)),
-            "05.03.2026"
-        );
-    }
-
-    #[test]
-    fn a_moment_is_written_with_the_languages_word_for_at() {
-        let moment = time::macros::datetime!(2026-12-17 14:03:59 UTC);
-        assert_eq!(
-            Language::German.format_date_time_utc(moment),
-            "17.12.2026 um 14:03 UTC"
-        );
-        assert_eq!(
-            Language::Norwegian.format_date_time_utc(moment),
-            "17.12.2026 kl. 14:03 UTC"
-        );
-    }
 
     #[test]
     fn german_groups_thousands_with_dots_and_writes_a_decimal_comma() {

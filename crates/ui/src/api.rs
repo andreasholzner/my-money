@@ -4,8 +4,8 @@
 
 use gloo_net::http::Request;
 use my_money_types::{
-    DEVICE_PATH, Device, OVERVIEW_PATH, Overview, TransactionPage, TransactionQuery,
-    transactions_path,
+    DEVICE_PATH, Device, OVERVIEW_PATH, Overview, SETTINGS_PATH, Settings, THINGS_TO_DO_PATH,
+    TaskKind, ThingsToDo, TransactionPage, TransactionQuery, dismiss_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -15,6 +15,13 @@ pub struct Failed;
 
 async fn get<T: DeserializeOwned>(url: &str) -> Result<T, Failed> {
     let response = Request::get(url).send().await.map_err(|_| Failed)?;
+    checked(&response)?;
+    response.json().await.map_err(|_| Failed)
+}
+
+/// `Ok` if `response` succeeded; when the session is over, on the way back to
+/// the login screen.
+fn checked(response: &gloo_net::http::Response) -> Result<(), Failed> {
     if response.status() == 401 {
         // The session ended, on this device or everywhere (US-5).
         if let Some(window) = web_sys::window() {
@@ -25,7 +32,7 @@ async fn get<T: DeserializeOwned>(url: &str) -> Result<T, Failed> {
     if !response.ok() {
         return Err(Failed);
     }
-    response.json().await.map_err(|_| Failed)
+    Ok(())
 }
 
 pub async fn device() -> Result<Device, Failed> {
@@ -34,6 +41,23 @@ pub async fn device() -> Result<Device, Failed> {
 
 pub async fn overview() -> Result<Overview, Failed> {
     get(OVERVIEW_PATH).await
+}
+
+pub async fn things_to_do() -> Result<ThingsToDo, Failed> {
+    get(THINGS_TO_DO_PATH).await
+}
+
+/// Dismisses `kind`'s line of the things to do, on every device.
+pub async fn dismiss(kind: TaskKind) -> Result<(), Failed> {
+    let response = Request::post(&dismiss_path(kind))
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+pub async fn settings() -> Result<Settings, Failed> {
+    get(SETTINGS_PATH).await
 }
 
 pub async fn transactions(

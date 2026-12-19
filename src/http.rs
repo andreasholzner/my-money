@@ -2,18 +2,20 @@
 //! the pages the server still renders itself: the login screen (US-2), the
 //! second factor's setup (US-3, US-4), logging out everywhere (US-5), what the
 //! phone needs to add the app to its home screen (US-6), switching between
-//! German and Norwegian (US-7) and the settings with the API key (US-8).
+//! German and Norwegian (US-7) and the API key shown once it is made (US-8).
 
 use axum::http::HeaderValue;
 use axum::{
-    Form, Router,
+    Form, Json, Router,
     extract::{DefaultBodyLimit, State, rejection::FormRejection},
     http::{HeaderMap, StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
+use my_money_types::Settings;
 use serde::Deserialize;
+use time::format_description::well_known::Rfc3339;
 use tower_http::{services::ServeDir, set_header::SetResponseHeader};
 
 use std::path::PathBuf;
@@ -25,6 +27,7 @@ use crate::conversion;
 use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
+use crate::things_to_do::{self, Reminders};
 use crate::totp::Secret;
 
 /// Every route, behind the login's gate (US-2). The backup's routes (US-8)
@@ -41,15 +44,21 @@ pub fn router(ledger: Ledger, auth: Auth, spa_dir: PathBuf) -> Router {
         .route(backup::LEDGER_PATH, get(backup::ledger_snapshot))
         .route(backup::DOCUMENTS_PATH, get(backup::documents))
         .route(backup::DOCUMENT_ROUTE, get(backup::document))
+        .route(backup::CONFIRMED_PATH, post(backup::confirm))
         .route(
             conversion::PATH,
             post(conversion::replace).layer(DefaultBodyLimit::max(conversion::BODY_LIMIT)),
         )
-        .with_state(ledger)
+        .with_state(ledger.clone())
+        // Made with the router, so a dismissed line is held for as long as
+        // this run of the server.
+        .route(my_money_types::THINGS_TO_DO_PATH, get(things_to_do::list))
+        .route(my_money_types::DISMISS_ROUTE, post(things_to_do::dismiss))
+        .with_state(Reminders::new(ledger))
         .route(auth::LOGIN_PATH, get(login_screen).post(log_in))
         .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
         .route(auth::LOG_OUT_EVERYWHERE_PATH, post(log_out_everywhere))
-        .route(auth::SETTINGS_PATH, get(settings_screen))
+        .route(my_money_types::SETTINGS_PATH, get(settings))
         .route(auth::API_KEY_PATH, post(make_api_key))
         .with_state(auth.clone())
         .route(auth::LANGUAGE_PATH, post(switch_language))
@@ -62,6 +71,7 @@ pub fn router(ledger: Ledger, auth: Auth, spa_dir: PathBuf) -> Router {
         // under `assets/`.
         .route("/", get(spa_page))
         .route("/accounts/{account_id}", get(spa_page))
+        .route(auth::SETTINGS_PATH, get(spa_page))
         .nest_service("/assets", hashed_files(spa_dir.join("assets")))
         .with_state(spa_dir)
         .layer(middleware::from_fn_with_state(auth, auth::gate))
@@ -441,52 +451,27 @@ fn setup_page(language: Language, secret: &Secret, failed: bool) -> String {
     )
 }
 
-/// The settings (US-8): for now the API key, said when it was made but
-/// never shown again, and the action that makes a new one; and the one
-/// action that ends the sessions on all devices (US-5).
-async fn settings_screen(State(auth): State<Auth>, language: Language) -> Response {
-    let made_at = match auth.api_key_made_at().await {
-        Ok(made_at) => made_at,
+/// GET [`my_money_types::SETTINGS_PATH`]: when the API key was made, never
+/// the key (US-8), and when the last backup was confirmed (US-12).
+async fn settings(State(auth): State<Auth>) -> Response {
+    let read = async {
+        let moment = |moment: Option<time::OffsetDateTime>| {
+            moment
+                .map(|moment| moment.to_offset(time::UtcOffset::UTC).format(&Rfc3339))
+                .transpose()
+        };
+        anyhow::Ok(Settings {
+            api_key_made_at: moment(auth.api_key_made_at().await?)?,
+            backup_confirmed_at: moment(backup::last_confirmed(auth.ledger()).await?)?,
+        })
+    };
+    match read.await {
+        Ok(settings) => Json(settings).into_response(),
         Err(error) => {
-            tracing::error!("Showing the settings failed: {error:#}");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            tracing::error!("Reading the settings failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
-    };
-    let texts = language.texts();
-    let state = match made_at {
-        Some(made_at) => format!(
-            "{} {}.",
-            texts.api_key_made,
-            language.format_date_time_utc(made_at)
-        ),
-        None => texts.no_api_key.to_string(),
-    };
-    Html(page(
-        language,
-        Some(auth::SETTINGS_PATH),
-        &format!(
-            r#"<h1>{}</h1>
-<h2>{}</h2>
-<p>{}</p>
-<p>{state}</p>
-<form method="post" action="{}">
-<button type="submit">{}</button>
-</form>
-<form method="post" action="{}">
-<button type="submit">{}</button>
-</form>
-<p><a href="/">MyMoney</a></p>
-"#,
-            texts.settings,
-            texts.api_key,
-            texts.api_key_explained,
-            auth::API_KEY_PATH,
-            texts.make_api_key,
-            auth::LOG_OUT_EVERYWHERE_PATH,
-            texts.log_out_everywhere
-        ),
-    ))
-    .into_response()
+    }
 }
 
 /// Makes a new API key, ending the old one, and shows it this once: to
@@ -1025,22 +1010,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_settings_offer_to_log_out_everywhere() {
-        // The one action that ends every session (US-5), at hand on any device.
-        let (app, ledger, _data) = app().await;
-        let session = session_cookie(&log_in(&app, PASSWORD).await);
-        set_up_totp(&app, &session).await;
-
-        let body = body_text(get(&app, "/settings", Some(&session)).await).await;
-
-        assert!(
-            body.contains(r#"<form method="post" action="/log-out-everywhere">"#),
-            "{body}"
-        );
-        ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
     async fn a_wrong_password_is_refused_without_saying_more() {
         let (app, ledger, _data) = app().await;
 
@@ -1234,8 +1203,8 @@ mod tests {
     }
 
     /// Every screen the app has, as a device in `cookie`'s language sees it:
-    /// login, failed login, setup, failed setup, recovery codes, settings
-    /// with and without an API key, and the new key.
+    /// login, failed login, setup, failed setup, recovery codes and the new
+    /// API key. The settings are the single-page app's (US-12).
     async fn every_screen(cookie: &str) -> Vec<String> {
         let (app, ledger, _data) = app().await;
         let with_session = |session: &str| format!("{cookie}; {session}");
@@ -1268,13 +1237,9 @@ mod tests {
             .await,
         )
         .await;
-        let settings_without_key =
-            body_text(get(&app, "/settings", Some(&with_session(&session))).await).await;
         let api_key =
             body_text(post(&app, "/settings/api-key", "", Some(&with_session(&session))).await)
                 .await;
-        let settings_with_key =
-            body_text(get(&app, "/settings", Some(&with_session(&session))).await).await;
         ledger.close().await.unwrap();
         vec![
             login,
@@ -1282,9 +1247,7 @@ mod tests {
             setup,
             wrong_setup,
             recovery_codes,
-            settings_without_key,
             api_key,
-            settings_with_key,
         ]
     }
 
@@ -1372,19 +1335,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_setup_and_the_settings_switch_back_to_themselves() {
+    async fn the_setup_and_the_apps_screens_switch_back_to_themselves() {
         let (app, ledger, _data) = app().await;
         let session = session_cookie(&log_in(&app, PASSWORD).await);
         let setup = body_text(get(&app, "/second-factor", Some(&session)).await).await;
         assert!(
             setup.contains(r#"name="back" value="/second-factor""#),
             "{setup}"
-        );
-        set_up_totp(&app, &session).await;
-        let settings = body_text(get(&app, "/settings", Some(&session)).await).await;
-        assert!(
-            settings.contains(r#"name="back" value="/settings""#),
-            "{settings}"
         );
 
         // The app's screens too, which offer the switch themselves.
@@ -1689,11 +1646,6 @@ mod tests {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
         file_documents(&ledger);
-        let settings = body_text(get(&app, "/settings", Some(&session)).await).await;
-        assert!(
-            settings.contains(r#"<form method="post" action="/settings/api-key">"#),
-            "{settings}"
-        );
 
         let key = make_api_key(&app, &session).await;
 
@@ -1763,6 +1715,8 @@ mod tests {
             "/api/backupx",
             "/api/conversionx",
             "/api/conversion/x",
+            "/api/settings",
+            "/api/things-to-do",
         ] {
             let response = get_with_key(&app, path, &key).await;
             assert!(
@@ -1774,6 +1728,9 @@ mod tests {
                 response.status()
             );
         }
+        // Nor dismiss a line of the things to do.
+        let response = post_with_key(&app, "/api/things-to-do/backup/dismiss", &key).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         // Nor can it make a key of its own.
         let request = Request::post("/settings/api-key")
             .header(header::AUTHORIZATION, format!("Bearer {key}"))
@@ -1782,25 +1739,6 @@ mod tests {
         let response = app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(response.headers()[header::LOCATION], "/login");
-        ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn the_settings_screen_says_when_the_api_key_was_made_but_not_the_key() {
-        let (app, ledger, _data) = app().await;
-        let session = full_session(&app).await;
-        let before = body_text(get(&app, "/settings", Some(&session)).await).await;
-        assert!(before.contains("Kein API-Schlüssel"), "{before}");
-
-        let key = make_api_key(&app, &session).await;
-
-        let after = body_text(get(&app, "/settings", Some(&session)).await).await;
-        let today = Language::German.format_date(time::OffsetDateTime::now_utc().date());
-        assert!(
-            after.contains(&format!("API-Schlüssel erstellt am {today}")),
-            "{after}"
-        );
-        assert!(!after.contains(&key), "{after}");
         ledger.close().await.unwrap();
     }
 
@@ -1827,7 +1765,7 @@ mod tests {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
 
-        for path in ["/", "/accounts/7", "/accounts/7?at=12"] {
+        for path in ["/", "/accounts/7", "/accounts/7?at=12", "/settings"] {
             let response = get(&app, path, Some(&session)).await;
             assert_eq!(response.status(), StatusCode::OK, "{path}");
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
@@ -1858,6 +1796,145 @@ mod tests {
             assert_eq!(response.status(), StatusCode::SEE_OTHER, "{path}");
             assert_eq!(response.headers()[header::LOCATION], "/login", "{path}");
         }
+        ledger.close().await.unwrap();
+    }
+
+    // US-11, US-12: the things to do.
+
+    use my_money_types::{ThingToDo, ThingsToDo};
+
+    async fn things_to_do(app: &Router, session: &str) -> Vec<ThingToDo> {
+        let response = get(app, "/api/things-to-do", Some(session)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice::<ThingsToDo>(&body_bytes(response).await)
+            .unwrap()
+            .lines
+    }
+
+    #[tokio::test]
+    async fn without_a_confirmed_backup_the_things_to_do_remind_of_it() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+
+        assert_eq!(
+            things_to_do(&app, &session).await,
+            [ThingToDo::Backup { days_ago: None }]
+        );
+        ledger.close().await.unwrap();
+    }
+
+    async fn post_with_key(app: &Router, path: &str, key: &str) -> axum::response::Response {
+        let request = Request::post(path)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .body(Body::empty())
+            .unwrap();
+        app.clone().oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_backup_confirmed_with_the_api_key_ends_the_reminder() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        let key = make_api_key(&app, &session).await;
+
+        let response = post_with_key(&app, "/api/backup/confirmed", &key).await;
+
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(things_to_do(&app, &session).await, []);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_backup_is_not_confirmed_without_the_api_key_or_a_login() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        make_api_key(&app, &session).await;
+
+        let response = post_with_key(&app, "/api/backup/confirmed", "wrong").await;
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            things_to_do(&app, &session).await,
+            [ThingToDo::Backup { days_ago: None }]
+        );
+        ledger.close().await.unwrap();
+    }
+
+    async fn dismiss(app: &Router, kind: &str, session: &str) -> axum::response::Response {
+        let request = Request::post(format!("/api/things-to-do/{kind}/dismiss"))
+            .header(header::COOKIE, session)
+            .body(Body::empty())
+            .unwrap();
+        app.clone().oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_dismissed_line_stays_away_on_every_device_until_the_server_stops() {
+        let (app, ledger, data) = app().await;
+        let session = session_cookie(&log_in(&app, PASSWORD).await);
+        let secret = set_up_totp(&app, &session).await;
+        let other_device =
+            session_cookie(&log_in_with_code(&app, PASSWORD, &next_code(&secret)).await);
+
+        let response = dismiss(&app, "backup", &session).await;
+
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(things_to_do(&app, &session).await, []);
+        assert_eq!(things_to_do(&app, &other_device).await, []);
+
+        // Idle, the machine stops; the next use starts the server anew on
+        // the same ledger, and the line is back while still due.
+        let auth = Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap());
+        let restarted = router(ledger.clone(), auth, data.path().join("spa"));
+        assert_eq!(
+            things_to_do(&restarted, &session).await,
+            [ThingToDo::Backup { days_ago: None }]
+        );
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_a_kind_the_app_has_is_dismissed() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+
+        let response = dismiss(&app, "laundry", &session).await;
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(things_to_do(&app, &session).await.len(), 1);
+        ledger.close().await.unwrap();
+    }
+
+    async fn settings(app: &Router, session: &str) -> Settings {
+        let response = get(app, "/api/settings", Some(session)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(&body_bytes(response).await).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_settings_say_when_the_api_key_was_made_and_the_backup_confirmed_but_not_the_key() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+        assert_eq!(
+            settings(&app, &session).await,
+            Settings {
+                api_key_made_at: None,
+                backup_confirmed_at: None,
+            }
+        );
+
+        let key = make_api_key(&app, &session).await;
+        post_with_key(&app, "/api/backup/confirmed", &key).await;
+
+        let today = time::OffsetDateTime::now_utc().date().to_string();
+        let after = settings(&app, &session).await;
+        for moment in [&after.api_key_made_at, &after.backup_confirmed_at] {
+            let moment = moment.as_deref().unwrap();
+            assert!(moment.starts_with(&format!("{today}T")), "{moment}");
+            assert!(moment.ends_with('Z'), "{moment}");
+        }
+        let response = get(&app, "/api/settings", Some(&session)).await;
+        assert!(!body_text(response).await.contains(&key));
         ledger.close().await.unwrap();
     }
 }

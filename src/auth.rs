@@ -60,7 +60,8 @@ pub const SETUP_PATH: &str = "/second-factor";
 /// Where every session on every device is ended at once (US-5).
 pub const LOG_OUT_EVERYWHERE_PATH: &str = "/log-out-everywhere";
 
-/// The settings screen (US-8), where the API key is made.
+/// The settings screen (US-8, US-12), a screen of the single-page app, where
+/// the API key is made.
 pub const SETTINGS_PATH: &str = "/settings";
 /// Where a new API key is made, which ends the old one.
 pub const API_KEY_PATH: &str = "/settings/api-key";
@@ -115,6 +116,11 @@ impl Auth {
             session_ttl: SESSION_TTL,
             attempts: Arc::default(),
         }
+    }
+
+    /// The ledger the sessions and the API key are kept in.
+    pub fn ledger(&self) -> &Ledger {
+        &self.ledger
     }
 
     /// How long a failed login is held before it is refused; tests skip it.

@@ -1,18 +1,21 @@
 //! MyMoney's single-page app (ADR-0006): the screens over the JSON API,
 //! served by the server at the paths of [`Route`]. The login, the second
-//! factor's setup and the settings are still the server's own pages.
+//! factor's setup and the pages that show a new key or the recovery codes
+//! once are the server's own.
 
 use dioxus::prelude::*;
-use my_money_types::{Language, Line};
+use my_money_types::{Language, Line, TaskKind};
 use wasm_bindgen::{JsCast, closure::Closure};
 
 mod account;
 mod api;
 mod overview;
+mod settings;
 mod texts;
 
 use account::AccountScreen;
 use overview::OverviewScreen;
+use settings::SettingsScreen;
 use texts::{Texts, texts};
 
 const APP_CSS: Asset = asset!("/assets/app.css");
@@ -21,6 +24,8 @@ const APP_CSS: Asset = asset!("/assets/app.css");
 /// reload or a link from the home screen opens the same screen.
 #[derive(Routable, Clone, Debug, PartialEq)]
 #[rustfmt::skip]
+// Each variant is named for the screen's component, as the router wants.
+#[allow(clippy::enum_variant_names)]
 enum Route {
     #[layout(Frame)]
         /// The start screen (US-70).
@@ -30,6 +35,9 @@ enum Route {
         /// given, where a transfer leads from the other account.
         #[route("/accounts/:id?:at")]
         AccountScreen { id: i64, at: String },
+        /// The settings (US-8, US-12).
+        #[route("/settings")]
+        SettingsScreen {},
 }
 
 fn main() {
@@ -91,9 +99,9 @@ fn use_language() -> (Language, &'static Texts) {
     (language, texts(language))
 }
 
-/// The frame every screen shares: the header with the app's name and the
-/// menu (US-72), which holds the way to the settings and the switch to the
-/// other language.
+/// The frame every screen shares: the header with the app's name, the menu
+/// (US-72), which holds the way to the settings and the switch to the other
+/// language, and the notifications with the things to do (US-11).
 #[component]
 fn Frame() -> Element {
     let (language, texts) = use_language();
@@ -101,8 +109,22 @@ fn Frame() -> Element {
     // Back to the same screen, in the other language.
     let here = use_route::<Route>().to_string();
     let mut menu_open = use_signal(|| false);
-    // Another screen finds the menu closed.
-    use_effect(use_reactive((&here,), move |_| menu_open.set(false)));
+    let mut panel_open = use_signal(|| false);
+    // Asked for anew on every screen, so they are never older than it.
+    let mut things_to_do = use_resource(use_reactive((&here,), |_| async {
+        api::things_to_do().await
+    }));
+    // Another screen finds the menu and the panel closed.
+    use_effect(use_reactive((&here,), move |_| {
+        menu_open.set(false);
+        panel_open.set(false);
+    }));
+    let lines = things_to_do
+        .read()
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .map(|things| things.lines.clone());
+    let due = lines.as_ref().map_or(0, Vec::len);
     rsx! {
         header {
             button {
@@ -111,17 +133,35 @@ fn Frame() -> Element {
                 aria_label: texts.menu,
                 aria_expanded: menu_open(),
                 aria_controls: "menu",
-                onclick: move |_| menu_open.toggle(),
+                onclick: move |_| {
+                    menu_open.toggle();
+                    panel_open.set(false);
+                },
                 "☰"
             }
             Link { class: "home", to: Route::OverviewScreen {}, "MyMoney" }
+            button {
+                class: "notifications",
+                r#type: "button",
+                aria_label: texts.things_to_do,
+                aria_expanded: panel_open(),
+                aria_controls: "things-to-do",
+                onclick: move |_| {
+                    panel_open.toggle();
+                    menu_open.set(false);
+                },
+                "🔔"
+                if due > 0 {
+                    span { class: "count", "{due}" }
+                }
+            }
             if menu_open() {
                 // Closed as an entry is chosen: Safari may bring the page
                 // back from its cache when going back from the settings. The
                 // language switch loads the screen anew, closed; a handler
                 // on the form would keep Dioxus from sending it.
                 nav { id: "menu",
-                    a { href: "/settings", onclick: move |_| menu_open.set(false), {texts.settings} }
+                    Link { to: Route::SettingsScreen {}, onclick: move |_| menu_open.set(false), {texts.settings} }
                     form { method: "post", action: "/language", class: "language",
                         input { r#type: "hidden", name: "language", value: other.code() }
                         input { r#type: "hidden", name: "back", value: here }
@@ -129,7 +169,43 @@ fn Frame() -> Element {
                     }
                 }
             }
+            if panel_open() {
+                section { id: "things-to-do",
+                    match &lines {
+                        None => rsx! { p { {texts.loading} } },
+                        Some(lines) if lines.is_empty() => rsx! { p { {texts.nothing_to_do} } },
+                        Some(lines) => rsx! {
+                            ul {
+                                for line in lines.iter() {
+                                    li { key: "{line.kind().code()}",
+                                        Link { to: where_done(line.kind()), {texts.thing_to_do(line)} }
+                                        button {
+                                            class: "dismiss",
+                                            r#type: "button",
+                                            aria_label: texts.dismiss,
+                                            onclick: {
+                                                let kind = line.kind();
+                                                move |_| async move {
+                                                let _ = api::dismiss(kind).await;
+                                                things_to_do.restart();
+                                            }},
+                                            "×"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    }
+                }
+            }
         }
         main { Outlet::<Route> {} }
+    }
+}
+
+/// The screen where a kind of task gets done.
+fn where_done(kind: TaskKind) -> Route {
+    match kind {
+        TaskKind::Backup => Route::SettingsScreen {},
     }
 }

@@ -52,8 +52,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-8](#us-8--backup-endpoint)                               | ✅    | Backup endpoint                             | [Platform](#platform)             |
 | [US-9](#us-9--open-format-export-in-the-backup)              | 📋    | Open-format export in the backup            | [Platform](#platform)             |
 | [US-10](#us-10--backup-binary-on-the-notebook)               | 📋    | Backup binary on the notebook               | [Platform](#platform)             |
-| [US-11](#us-11--things-to-do)                                | 📋    | Things to do                                | [Platform](#platform)             |
-| [US-12](#us-12--remind-of-an-overdue-backup)                 | 📋    | Remind of an overdue backup                 | [Platform](#platform)             |
+| [US-11](#us-11--things-to-do)                                | 🚧    | Things to do                                | [Platform](#platform)             |
+| [US-12](#us-12--remind-of-an-overdue-backup)                 | 🚧    | Remind of an overdue backup                 | [Platform](#platform)             |
 | [US-13](#us-13--convert-kmymoney-accounts-and-transactions)  | ✅    | Convert KMyMoney accounts and transactions  | [History](#history)               |
 | [US-14](#us-14--categories-in-german-and-norwegian)          | ✅    | Categories in German and Norwegian          | [History](#history)               |
 | [US-15](#us-15--map-kmymoneys-categories)                    | ✅    | Map KMyMoney's categories                   | [History](#history)               |
@@ -245,7 +245,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-11 — Things to do
 
-**Planned 📋** — As the owner, I want what most likely needs doing shown as notifications inside the app, so the app never has to notify me outside it.
+**In progress 🚧** — As the owner, I want what most likely needs doing shown as notifications inside the app, so the app never has to notify me outside it.
 
 **Acceptance criteria:**
 - Every screen's header has a notifications icon with the number of lines due; with none due it shows no number.
@@ -260,7 +260,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-12 — Remind of an overdue backup
 
-**Planned 📋** — As the owner, I want a reminder among the things to do when the last pulled backup is too old, so I don't forget it.
+**In progress 🚧** — As the owner, I want a reminder among the things to do when the last pulled backup is too old, so I don't forget it.
 
 **Acceptance criteria:**
 - The backup binary can confirm a complete backup to the app with the API key, as it pulls the backup; the app records the moment.

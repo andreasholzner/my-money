@@ -9,7 +9,9 @@ export default defineConfig({
   testDir: "./tests",
   globalSetup: "./global-setup.ts",
   globalTeardown: "./global-teardown.ts",
-  // One server, one ledger, read only by the tests: they may run side by side.
+  // One server, one ledger, read only by the tests: they may run side by
+  // side. Only the "dismissing" project changes the server's state (the things
+  // to do, the API key), so it runs after all the others.
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",
@@ -19,7 +21,13 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] }, testIgnore: /phone/ },
+    { name: "desktop", use: { ...devices["Desktop Chrome"] }, testIgnore: /phone|dismissing/ },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /phone/ },
+    {
+      name: "dismissing",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /dismissing/,
+      dependencies: ["desktop", "phone"],
+    },
   ],
 });

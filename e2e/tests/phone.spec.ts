@@ -70,7 +70,28 @@ test("at phone width a purchase opens for its statement text, but not for its on
   await expect(purchase.locator(".details .splits")).toHaveCount(0);
 });
 
-// US-72 at phone width: the header holds only the menu button and the name.
+// US-11 at phone width: the notifications fit the header and the screen.
+test("at phone width the notifications sit in the header and their panel fits the screen", async ({ page }) => {
+  await page.goto("/");
+  const header = page.locator("header");
+  const notifications = header.getByRole("button", { name: "Zu erledigen" });
+  await expect(notifications.locator(".count")).toHaveText("1");
+  const name = (await header.getByRole("link", { name: "MyMoney" }).boundingBox())!;
+  const bell = (await notifications.boundingBox())!;
+  expect(bell.y).toBeLessThan(name.y + name.height);
+  expect(bell.x + bell.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+  await notifications.tap();
+
+  const panel = (await page.locator("#things-to-do").boundingBox())!;
+  expect(panel.x).toBeGreaterThanOrEqual(0);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+// US-72 at phone width: the header holds the menu button and the name, and
+// the notifications (US-11).
 test("at phone width the header holds the menu button and the name, and the menu fits the screen", async ({ page }) => {
   await page.goto("/");
   const header = page.locator("header");

@@ -15,4 +15,5 @@ pub mod language;
 pub mod ledger;
 pub mod mapping;
 pub mod recovery;
+pub mod things_to_do;
 pub mod totp;

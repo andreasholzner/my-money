@@ -1,7 +1,7 @@
 //! Every text the SPA shows, in German and in Norwegian (US-7). Bank texts,
 //! payees and account names are shown as they are, never translated.
 
-use my_money_types::{GroupKind, Language};
+use my_money_types::{GroupKind, Language, ThingToDo};
 
 pub struct Texts {
     pub overview: &'static str,
@@ -31,6 +31,23 @@ pub struct Texts {
     pub transfer_with: &'static str,
     pub other_side: &'static str,
     pub balance: &'static str,
+    pub things_to_do: &'static str,
+    pub nothing_to_do: &'static str,
+    pub dismiss: &'static str,
+    /// The backup's line when none has been confirmed (US-12), and the
+    /// settings' sentence then.
+    pub no_backup_yet: &'static str,
+    /// The backup's line: how many days ago the last one was confirmed.
+    pub backup_days_ago: fn(i64) -> String,
+    pub api_key: &'static str,
+    pub api_key_explained: &'static str,
+    pub no_api_key: &'static str,
+    /// Followed by the moment it was made.
+    pub api_key_made: &'static str,
+    pub make_api_key: &'static str,
+    /// Followed by the moment it was confirmed.
+    pub backup_confirmed: &'static str,
+    pub log_out_everywhere: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -74,6 +91,18 @@ const GERMAN: Texts = Texts {
     transfer_with: "Umbuchung mit",
     other_side: "Gegenseite",
     balance: "Saldo",
+    things_to_do: "Zu erledigen",
+    nothing_to_do: "Nichts zu erledigen.",
+    dismiss: "Ausblenden",
+    no_backup_yet: "Noch keine Sicherung bestätigt",
+    backup_days_ago: |days| format!("Letzte Sicherung vor {days} Tagen"),
+    api_key: "API-Schlüssel",
+    api_key_explained: "Mit dem API-Schlüssel holt das Sicherungsprogramm auf dem Notebook die Sicherung ab, ohne Anmeldung. Er öffnet nichts anderes. Ein neuer API-Schlüssel beendet den alten.",
+    no_api_key: "Kein API-Schlüssel vorhanden.",
+    api_key_made: "API-Schlüssel erstellt am",
+    make_api_key: "Neuen API-Schlüssel erstellen",
+    backup_confirmed: "Letzte Sicherung bestätigt am",
+    log_out_everywhere: "Auf allen Geräten abmelden",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -117,6 +146,18 @@ const NORWEGIAN: Texts = Texts {
     transfer_with: "Overføring med",
     other_side: "Motpost",
     balance: "Saldo",
+    things_to_do: "Å gjøre",
+    nothing_to_do: "Ingenting å gjøre.",
+    dismiss: "Skjul",
+    no_backup_yet: "Ingen sikkerhetskopi bekreftet ennå",
+    backup_days_ago: |days| format!("Siste sikkerhetskopi for {days} dager siden"),
+    api_key: "API-nøkkel",
+    api_key_explained: "Med API-nøkkelen henter sikkerhetskopiprogrammet på den bærbare datamaskinen sikkerhetskopien, uten innlogging. Den åpner ingenting annet. En ny API-nøkkel avslutter den gamle.",
+    no_api_key: "Ingen API-nøkkel ennå.",
+    api_key_made: "API-nøkkel opprettet",
+    make_api_key: "Lag ny API-nøkkel",
+    backup_confirmed: "Siste sikkerhetskopi bekreftet",
+    log_out_everywhere: "Logg ut på alle enheter",
 };
 
 pub fn texts(language: Language) -> &'static Texts {
@@ -127,11 +168,46 @@ pub fn texts(language: Language) -> &'static Texts {
 }
 
 impl Texts {
+    /// What a line of the things to do says.
+    pub fn thing_to_do(&self, line: &ThingToDo) -> String {
+        match line {
+            ThingToDo::Backup { days_ago: None } => self.no_backup_yet.to_string(),
+            ThingToDo::Backup {
+                days_ago: Some(days),
+            } => (self.backup_days_ago)(*days),
+        }
+    }
+
     /// A group's heading on the overview.
     pub fn group(&self, kind: &GroupKind) -> String {
         match kind {
             GroupKind::Bank(bank) => bank.clone(),
             GroupKind::NoBank => self.no_bank.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_backups_line_says_how_long_ago_the_last_one_was_or_that_there_was_none() {
+        let old = ThingToDo::Backup {
+            days_ago: Some(120),
+        };
+        let none = ThingToDo::Backup { days_ago: None };
+        let german = texts(Language::German);
+        assert_eq!(german.thing_to_do(&old), "Letzte Sicherung vor 120 Tagen");
+        assert_eq!(german.thing_to_do(&none), "Noch keine Sicherung bestätigt");
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.thing_to_do(&old),
+            "Siste sikkerhetskopi for 120 dager siden"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&none),
+            "Ingen sikkerhetskopi bekreftet ennå"
+        );
     }
 }

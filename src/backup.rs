@@ -12,6 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio_util::io::ReaderStream;
 
 use crate::ledger::{DB_FILENAME, Ledger};
@@ -28,6 +29,10 @@ pub const DOCUMENTS_PATH: &str = "/api/backup/documents";
 
 /// One document, at its path in the archive after the `/`.
 pub const DOCUMENT_ROUTE: &str = "/api/backup/documents/{*path}";
+
+/// Where the backup binary confirms a complete backup (US-12), with a
+/// `POST` once it has pulled everything.
+pub const CONFIRMED_PATH: &str = "/api/backup/confirmed";
 
 /// The media type of a snapshot, as registered for SQLite database files.
 const SNAPSHOT_CONTENT_TYPE: &str = "application/vnd.sqlite3";
@@ -81,6 +86,40 @@ async fn stream(file: tokio::fs::File, content_type: &'static str) -> anyhow::Re
         Body::from_stream(ReaderStream::new(file)),
     )
         .into_response())
+}
+
+/// POST [`CONFIRMED_PATH`]: records now as the moment of the last complete
+/// backup, which the settings show and the things to do go by.
+pub async fn confirm(State(ledger): State<Ledger>) -> Response {
+    match record_confirmation(&ledger).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!("Recording a confirmed backup failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Keeps now, to the second, as the last confirmed backup's moment.
+async fn record_confirmation(ledger: &Ledger) -> anyhow::Result<()> {
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0)?;
+    sqlx::query("INSERT OR REPLACE INTO backup_confirmation (id, confirmed_at) VALUES (1, ?)")
+        .bind(now.format(&Rfc3339)?)
+        .execute(ledger.pool())
+        .await?;
+    Ok(())
+}
+
+/// When the backup binary last confirmed a complete backup; `None` if it
+/// never has.
+pub async fn last_confirmed(ledger: &Ledger) -> anyhow::Result<Option<OffsetDateTime>> {
+    let confirmed_at: Option<String> =
+        sqlx::query_scalar("SELECT confirmed_at FROM backup_confirmation")
+            .fetch_optional(ledger.pool())
+            .await?;
+    Ok(confirmed_at
+        .map(|moment| OffsetDateTime::parse(&moment, &Rfc3339))
+        .transpose()?)
 }
 
 /// A file in the statement archive, as the backup lists it.

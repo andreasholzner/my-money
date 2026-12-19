@@ -1,0 +1,137 @@
+//! The things to do (US-11): what most likely needs doing, shown as lines in
+//! the app's notifications, since the app never contacts the owner
+//! (ADR-0007). Each line is worked out when asked for, from the ledger.
+//!
+//! A dismissed line is held only in memory, for every device alike: it stays
+//! away until the machine stops when idle, and is back on the next use if it
+//! is still due. Nothing about it is stored.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use my_money_types::{TaskKind, ThingToDo, ThingsToDo};
+use time::{Duration, OffsetDateTime};
+
+use crate::backup;
+use crate::ledger::Ledger;
+
+/// How old the last confirmed backup may be before the things to do remind
+/// of it (US-12).
+const BACKUP_DUE_AFTER: Duration = Duration::days(90);
+
+/// The things to do of this run of the server: the ledger they are worked
+/// out from, and the kinds dismissed since it started. Clones share them.
+#[derive(Clone)]
+pub struct Reminders {
+    ledger: Ledger,
+    dismissed: Arc<Mutex<BTreeSet<TaskKind>>>,
+}
+
+impl Reminders {
+    /// The things to do of a server just started: nothing dismissed.
+    pub fn new(ledger: Ledger) -> Reminders {
+        Reminders {
+            ledger,
+            dismissed: Arc::default(),
+        }
+    }
+
+    /// Every line due and not dismissed, in the order of [`TaskKind`].
+    async fn lines(&self) -> anyhow::Result<Vec<ThingToDo>> {
+        let now = OffsetDateTime::now_utc();
+        let due = backup_line(backup::last_confirmed(&self.ledger).await?, now);
+        let dismissed = self.dismissed.lock().expect("never poisoned");
+        let mut lines: Vec<ThingToDo> = due
+            .into_iter()
+            .filter(|line| !dismissed.contains(&line.kind()))
+            .collect();
+        lines.sort_by_key(ThingToDo::kind);
+        Ok(lines)
+    }
+}
+
+/// The backup's line (US-12): due when the last confirmed backup is more than
+/// [`BACKUP_DUE_AFTER`] old at `now`, or there has been none.
+pub fn backup_line(confirmed_at: Option<OffsetDateTime>, now: OffsetDateTime) -> Option<ThingToDo> {
+    match confirmed_at {
+        None => Some(ThingToDo::Backup { days_ago: None }),
+        Some(confirmed_at) if now - confirmed_at > BACKUP_DUE_AFTER => Some(ThingToDo::Backup {
+            days_ago: Some((now - confirmed_at).whole_days()),
+        }),
+        Some(_) => None,
+    }
+}
+
+/// GET [`my_money_types::THINGS_TO_DO_PATH`].
+pub async fn list(State(reminders): State<Reminders>) -> Response {
+    match reminders.lines().await {
+        Ok(lines) => Json(ThingsToDo { lines }).into_response(),
+        Err(error) => {
+            tracing::error!("Working out the things to do failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// POST [`my_money_types::DISMISS_ROUTE`]: the kind's line stays away, on
+/// every device, until the server stops, however its count changes
+/// meanwhile.
+pub async fn dismiss(State(reminders): State<Reminders>, Path(kind): Path<String>) -> Response {
+    let Some(kind) = TaskKind::from_code(&kind) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    reminders
+        .dismissed
+        .lock()
+        .expect("never poisoned")
+        .insert(kind);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::datetime;
+
+    const NOW: OffsetDateTime = datetime!(2026-12-19 12:00:00 UTC);
+
+    #[test]
+    fn a_backup_never_confirmed_is_due() {
+        assert_eq!(
+            backup_line(None, NOW),
+            Some(ThingToDo::Backup { days_ago: None })
+        );
+    }
+
+    #[test]
+    fn a_backup_up_to_90_days_old_is_not_due() {
+        assert_eq!(
+            backup_line(Some(datetime!(2026-12-18 12:00:00 UTC)), NOW),
+            None
+        );
+        assert_eq!(
+            backup_line(Some(datetime!(2026-09-20 12:00:00 UTC)), NOW),
+            None
+        );
+    }
+
+    #[test]
+    fn a_backup_more_than_90_days_old_is_due_with_its_age_in_whole_days() {
+        assert_eq!(
+            backup_line(Some(datetime!(2026-09-20 11:59:59 UTC)), NOW),
+            Some(ThingToDo::Backup { days_ago: Some(90) })
+        );
+        assert_eq!(
+            backup_line(Some(datetime!(2026-06-01 18:00:00 UTC)), NOW),
+            Some(ThingToDo::Backup {
+                days_ago: Some(200)
+            })
+        );
+    }
+}
