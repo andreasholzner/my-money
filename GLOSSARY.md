@@ -55,7 +55,7 @@ _Norwegian_: faktum
 _Avoid_: Raw data, source data
 
 **Interpretation**:
-What the user decides about the facts: category, payee, splits, whether two legs form a transfer, how a document is filed. Set or changed only through the app's controls, never by editing text.
+What the user decides about the facts: category, payee, splits, whether two legs form a transfer, how a document the app did not recognize is filed. Set or changed only through the app's controls, never by editing text. How the app files a statement it recognized (bank, account, period) is read from the document, like a fact: a wrong one is fixed by fixing the recognizer, not by refiling.
 _German_: Auslegung
 _Norwegian_: tolkning
 _Avoid_: Annotation, metadata, user data

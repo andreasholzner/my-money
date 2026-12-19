@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-17–US-49, then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-17 with US-18, then US-19–US-49, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -103,7 +103,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-60](#us-60--enter-a-price-by-hand)                       | 📋    | Enter a price by hand                       | [Securities](#securities)         |
 | [US-61](#us-61--table-of-all-securities)                     | 📋    | Table of all securities                     | [Securities](#securities)         |
 | [US-62](#us-62--securities-as-a-graph)                       | 📋    | Securities as a graph                       | [Securities](#securities)         |
-| [US-63](#us-63--import-statements-from-inactive-banks)       | ⏳    | Import statements from inactive banks       | [Statements](#statements)         |
+| [US-63](#us-63--import-statements-from-inactive-banks)       | 📋    | Import statements from inactive banks       | [Statements](#statements)         |
 | [US-64](#us-64--check-the-årsoppgave)                        | ⏳    | Check the årsoppgave                        | [Statements](#statements)         |
 | [US-65](#us-65--tax-figures)                                 | ⏳    | Tax figures                                 | [Securities](#securities)         |
 | [US-66](#us-66--log-in-with-a-passkey)                       | ⏳    | Log in with a passkey                       | [Platform](#platform)             |
@@ -119,6 +119,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-76](#us-76--net-worth-only-in-currencies-in-use)         | ✅    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
 | [US-77](#us-77--reload-into-a-new-deployment)                | ✅    | Reload into a new deployment                | [Platform](#platform)             |
 | [US-78](#us-78--remind-of-commits-not-deployed)              | ✅    | Remind of commits not deployed              | [Platform](#platform)             |
+| [US-79](#us-79--recognize-documents-of-all-banks)            | 📋    | Recognize documents of all banks            | [Statements](#statements)         |
 
 ### Maintaining this file
 
@@ -384,29 +385,81 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want to upload many PDFs at once from desktop or phone, so importing several months is one step.
 
-**Notes:** No watched inbox folder in ownCloud.
+**Acceptance criteria:**
+- The menu leads to an upload screen, where several PDFs are chosen at once: on the desktop from the file dialog, on the phone from its file picker.
+- Every file of a batch gets its own result line: filed, with bank, account and period (US-18); already there, naming the document already in the archive; or refused, with the reason (not a PDF, not recognized, no account with that number).
+- A file that fails does not stop the others in the batch. A refused file leaves nothing behind.
+- A batch of 50 statements goes through in one upload, on the desktop and on the phone.
+
+**Notes:** No watched inbox folder in ownCloud. Built together with US-18, so no uploaded document is ever left unfiled (owner, 2026-12-19).
 
 ### US-18 — Recognize uploaded documents
 
 **Planned 📋** — As the owner, I want the app to recognize bank, account, period and type of each uploaded PDF, so I don't file anything by hand.
 
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real statements, with names, addresses, account numbers and amounts replaced; the samples go into the repo, the real statements never do.
+- The app recognizes statements of DNB current accounts, DNB savings accounts (labelled Sparekonto, Sparekonto Pluss or Fastrenteinnskudd), N26, and DKB in both its layouts (before and from October 2023): the bank, the account number or IBAN, the period, and that the document is a statement. There is at least one sample for each of these, and one of a first statement, which names no previous balance.
+- Each account in the ledger has its account number or IBAN, which the conversion takes from KMyMoney; the account's page shows it. A recognized statement is filed in the statement archive under the account with its number: spaces and dots don't count, and an IBAN matches the account number it contains.
+- A statement whose number belongs to no account is refused, naming the bank and the number. Any other PDF is refused as not recognized, until US-19.
+- A PDF that is byte for byte a document already in the archive, or a statement of the same account and period as one already there, is reported as already there and not stored again; the archive keeps the first one. A statement of the same account with another period is filed as a statement of its own, even with the same statement number.
+- Statements from before 2025 are recognized and filed the same way; they are only filed, never imported (importing is US-23–US-26).
+- Converting again (US-13) keeps the archive: every filed statement is afterwards under the account with its number.
+- Run locally over every statement of these kinds in the owner's folder of real documents, recognition files each one, under the right account, with nothing refused; the result is not kept in the repo.
+
+**Notes:** Only these four kinds of statement first; documents of all other banks follow in US-79 (owner, 2026-12-19). Matching by number, because DNB already holds several accounts of the owner's; the owner adds the missing numbers (DKB-Cash, N26) in KMyMoney and converts again (owner, 2026-12-19). Two DNB savings accounts are missing in KMyMoney, a Fastrenteinnskudd closed in 2024 and a Sparekonto Pluss still in use in 2025; the owner adds them there, with the transfers in and out, and converts again, since the history up to 31.12.2024 comes only from KMyMoney (owner, 2026-12-19). DKB issued statement 6/2023 twice, in the old layout and again in the new one with a longer period; both are kept, and the overlap is for the continuity check (US-32).
+
 ### US-19 — Ask when recognition fails
 
 **Planned 📋** — As the owner, I want to be asked only about documents the app cannot recognize, so nothing is filed wrong silently.
+
+**Acceptance criteria:**
+- A document the app cannot recognize is no longer refused on upload (US-18): it is kept whole, its result line says "to file", and it goes into a list of documents to file. So does a recognized statement whose number belongs to no account, with its bank, number and period already filled in.
+- The things to do have a line with the number of documents to file, leading to the list.
+- From the list, each document opens as a PDF and is filed by choosing its bank (one of the ledger's, or a new one), its account or none, its type (statement or bank document), and its date or, for a statement, its period. It is then in the archive (US-20) and no longer in the list.
+- A document filed by hand is only filed, never imported.
+- A statement whose number belongs to no account is filed either under an existing account, which then takes the statement's number so that its next statement matches by itself, or under a new account made right there: the owner gives its name; bank, currency and number come from the statement, and it starts at the opening balance of its first statement. A new account's statements are then imported like those of any account.
+- A document in the list can be deleted, for one uploaded by mistake.
+- The rule for what is already there (US-18) also covers the documents in the list.
+- Converting again (US-13) puts a document filed by hand under an account the conversion no longer has back into the list.
+
+**Notes:** Until this story, a document the app cannot recognize, or a statement of an account the ledger doesn't know, is refused on upload (US-18) (owner, 2026-12-19). Kept and asked about later rather than asked during the upload, since a batch from the old banks would otherwise mean many questions at once, awkward on the phone (owner, 2026-12-19). Creating accounts belongs here: an account opened after the cutover, such as another fixed-term account, first shows up with its statement, and no other story makes accounts (owner, 2026-12-19).
 
 ### US-20 — Statement archive
 
 **Planned 📋** — As the owner, I want every uploaded statement kept and filed by bank, account and period, and openable as PDF, so I no longer keep my own archive.
 
-**Notes:** Replaces the folder hierarchy in ownCloud. A document appears in the archive only whole, never half written: the backup fetches each document once and would keep a cut-short one for good (US-8, 2026-12-18).
+**Acceptance criteria:**
+- The menu leads to the statement archive, grouped by bank and then by account, closed accounts included. Bank documents that concern no account are under their bank.
+- Each account's documents are listed newest first, each with its type and its period (statement) or date (bank document).
+- Tapping a document opens it as a PDF in the browser, on the desktop and on the phone, together with how it is filed and whether the app recognized it or the owner filed it.
+- Each account's page leads to its documents in the archive.
+
+**Notes:** Replaces the folder hierarchy in ownCloud. A document appears in the archive only whole, never half written: the backup fetches each document once and would keep a cut-short one for good (US-8, 2026-12-18). Grouped by bank and account; no search or filters for now, which about 1,800 documents don't need yet (owner, 2026-12-19).
 
 ### US-21 — File bank documents
 
 **Planned 📋** — As the owner, I want other documents from my banks stored and filed by bank and account, without being read, so all my finance documents are in one place.
 
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per type; the real documents never go into the repo.
+- Bank documents of DNB, N26 and DKB are recognized on upload: the bank, the account if the document names one, the date, and a type such as annual tax summary, depot report, change of terms or letter, as found in the owner's folder. What they say is not read.
+- A recognized bank document is filed under the account with its number, or under its bank if it names no account.
+- A bank document of these banks that is not recognized goes into the list of documents to file (US-19).
+- The rule for what is already there (US-18) applies as for statements.
+- Run locally over the owner's folder of real documents, the bank documents of these banks are listed as recognized, with their filing, or as left to file; the owner looks through the list and finds nothing filed wrong.
+
+**Notes:** Reshaped to the bank documents of the banks whose statements US-18 recognizes; those of all other banks follow in US-79 (owner, 2026-12-19). DKB's credit card statements are statements of the card account, not bank documents; they come with US-79.
+
 ### US-22 — Refile a document
 
 **Planned 📋** — As the owner, I want to correct a document's recognized bank, account, period or type, so a wrong recognition can be fixed.
+
+**Acceptance criteria:**
+- Opened in the archive, a document filed by hand (US-19) or a recognized bank document (US-21) can be refiled with the form used for filing, filled in with its current filing, or sent back to the list of documents to file.
+- A statement the app recognized cannot be refiled; the archive says that the app read its filing from the document.
+- An account's number can be corrected on its page. Statements the app recognized then follow their numbers; one whose number belongs to no account any more goes into the list of documents to file.
+- Refiling never changes the document itself, only where it is filed; the next backup has it at its new place and no longer at the old one.
+
+**Notes:** A statement the app read wrongly is fixed by fixing its recognizer and reading it again (US-28), as for facts, rather than by hand (owner, 2026-12-19).
 
 ### US-23 — Import DNB current account statements
 
@@ -438,6 +491,8 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want to import a statement again after its importer was fixed, keeping my categories and other interpretations, so mistakes in facts can be corrected.
 
+**Notes:** How it works (owner, 2026-12-19): the app records which version of its recognizer and importer read each statement. After a deploy that changed one of them, the things to do have a line on the next use, such as "N26 importer improved: 43 statements to read again". One tap reads them all again from the archive. The result lists the statements that changed, with what changed (a transaction added or gone, an amount, text or period changed); the others leave the list silently. The facts become what the statement now says; the interpretations stay on every transaction still there, and one that is gone while carrying an interpretation is shown. Reading again covers recognition too, so a statement filed under a wrong period or account moves by itself (US-22).
+
 **Decisions:** US-28 → [ADR-0008](adr/0008-facts-come-only-from-statements.md)
 
 ### US-29 — Check the importers against KMyMoney
@@ -452,13 +507,19 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-63 — Import statements from inactive banks
 
-**Backlog ⏳** — As the owner, I want importers for banks I no longer use, so their old statements can be checked against the converted history.
+**Planned 📋** — As the owner, I want importers for banks I no longer use, so their old statements can be checked against the converted history.
 
-**Notes:** Less important; the history comes from KMyMoney.
+**Notes:** Less important; the history comes from KMyMoney. Moved into step 2, after US-31 and US-32, whose checks it reuses; their statements are recognized and filed by US-79 first (owner, 2026-12-19).
 
 ### US-64 — Check the årsoppgave
 
 **Backlog ⏳** — As the owner, I want the annual tax summaries read and checked against the ledger, so differences are found before the tax return.
+
+### US-79 — Recognize documents of all banks
+
+**Planned 📋** — As the owner, I want the documents of all my banks, current and past, recognized and filed in the app, so all my bank-related documents are in one place.
+
+**Notes:** The owner's vision: every bank-related document in the app (owner, 2026-12-19). Split off from US-18, which recognizes only statements of DNB, N26 and DKB (owner, 2026-12-19). The owner's folder holds about 1,800 PDFs: by far most from ING Diba, Minveo, DKB, DNB, HypoVereinsbank and 1822direkt, then BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot; statements, credit card statements, annual tax summaries, depot reports and letters. Best done one sender at a time, the largest first; anything still unrecognized is filed by asking (US-19). The bank documents of DNB, N26 and DKB are US-21. Only filed here: checking old statements against the converted history is US-63. Tax papers and other documents not from a bank are not covered.
 
 ## Reconciliation
 
