@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-11, US-12, then US-77 and US-78 | Foundation: the app's frame over the converted history, so the data can be browsed before anything new is built. The notifications go into the header of the single-page app. The version checks come last: they need the things to do and the settings screen in the app. |
+| 1    | US-77, US-78 | Foundation: the app's frame over the converted history, so the data can be browsed before anything new is built. The version checks finish it: they need the things to do and the settings screen in the app. |
 | 2    | US-17–US-49, then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -52,8 +52,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-8](#us-8--backup-endpoint)                               | ✅    | Backup endpoint                             | [Platform](#platform)             |
 | [US-9](#us-9--open-format-export-in-the-backup)              | 📋    | Open-format export in the backup            | [Platform](#platform)             |
 | [US-10](#us-10--backup-binary-on-the-notebook)               | 📋    | Backup binary on the notebook               | [Platform](#platform)             |
-| [US-11](#us-11--things-to-do)                                | 🚧    | Things to do                                | [Platform](#platform)             |
-| [US-12](#us-12--remind-of-an-overdue-backup)                 | 🚧    | Remind of an overdue backup                 | [Platform](#platform)             |
+| [US-11](#us-11--things-to-do)                                | ✅    | Things to do                                | [Platform](#platform)             |
+| [US-12](#us-12--remind-of-an-overdue-backup)                 | ✅    | Remind of an overdue backup                 | [Platform](#platform)             |
 | [US-13](#us-13--convert-kmymoney-accounts-and-transactions)  | ✅    | Convert KMyMoney accounts and transactions  | [History](#history)               |
 | [US-14](#us-14--categories-in-german-and-norwegian)          | ✅    | Categories in German and Norwegian          | [History](#history)               |
 | [US-15](#us-15--map-kmymoneys-categories)                    | ✅    | Map KMyMoney's categories                   | [History](#history)               |
@@ -245,7 +245,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-11 — Things to do
 
-**In progress 🚧** — As the owner, I want what most likely needs doing shown as notifications inside the app, so the app never has to notify me outside it.
+**Done ✅** — As the owner, I want what most likely needs doing shown as notifications inside the app, so the app never has to notify me outside it.
 
 **Acceptance criteria:**
 - Every screen's header has a notifications icon with the number of lines due; with none due it shows no number and is greyed out.
@@ -260,7 +260,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-12 — Remind of an overdue backup
 
-**In progress 🚧** — As the owner, I want a reminder among the things to do when the last pulled backup is too old, so I don't forget it.
+**Done ✅** — As the owner, I want a reminder among the things to do when the last pulled backup is too old, so I don't forget it.
 
 **Acceptance criteria:**
 - The backup binary can confirm a complete backup to the app with the API key, as it pulls the backup; the app records the moment.
