@@ -76,7 +76,10 @@ async fn snapshot(ledger: &Ledger) -> anyhow::Result<Response> {
 
 /// `file` as the response's body, with its length, so the backup binary sees
 /// whether a download is whole.
-async fn stream(file: tokio::fs::File, content_type: &'static str) -> anyhow::Result<Response> {
+pub(crate) async fn stream(
+    file: tokio::fs::File,
+    content_type: &'static str,
+) -> anyhow::Result<Response> {
     let length = file.metadata().await?.len();
     Ok((
         [

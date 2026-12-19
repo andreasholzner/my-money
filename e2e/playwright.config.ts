@@ -10,9 +10,11 @@ export default defineConfig({
   globalSetup: "./global-setup.ts",
   globalTeardown: "./global-teardown.ts",
   // One server, one ledger, read only by the tests: they may run side by
-  // side. The upload fills the statement archive, which no other test looks
-  // at. Only the "dismissing" project changes the server's state the others
-  // see (the things to do, the API key), so it runs after all the others.
+  // side. Those that change the server's state the others see run after
+  // them, one project after the other: the uploads, which leave documents to
+  // file (US-19) among the things to do; the filing, which files or deletes
+  // all of them, making and numbering accounts; and the "dismissing" (the
+  // things to do, the API key).
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",
@@ -22,13 +24,29 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] }, testIgnore: /phone|dismissing/ },
+    {
+      name: "desktop",
+      use: { ...devices["Desktop Chrome"] },
+      testIgnore: /phone|upload|to-file|dismissing/,
+    },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /phone/ },
+    {
+      name: "uploading",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /upload/,
+      dependencies: ["desktop", "phone"],
+    },
+    {
+      name: "filing",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /to-file/,
+      dependencies: ["uploading"],
+    },
     {
       name: "dismissing",
       use: { ...devices["Desktop Chrome"] },
       testMatch: /dismissing/,
-      dependencies: ["desktop", "phone"],
+      dependencies: ["filing"],
     },
   ],
 });

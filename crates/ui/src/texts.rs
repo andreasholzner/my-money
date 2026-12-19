@@ -1,7 +1,10 @@
 //! Every text the SPA shows, in German and in Norwegian (US-7). Bank texts,
 //! payees and account names are shown as they are, never translated.
 
-use my_money_types::{Filing, GroupKind, Language, Outcome, Refusal, ThingToDo, Upstream, Version};
+use my_money_types::{
+    Filing, GroupKind, Kind, Language, Outcome, Period, Place, ReadStatement, Refusal, ThingToDo,
+    Upstream, Version,
+};
 
 pub struct Texts {
     pub overview: &'static str,
@@ -87,10 +90,48 @@ pub struct Texts {
     pub refused: &'static str,
     pub not_pdf: &'static str,
     pub not_recognized: &'static str,
-    /// The refusal of a statement whose number no account has: the number
-    /// and the bank.
-    pub no_account: fn(&str, &str) -> String,
     pub not_stored: &'static str,
+    /// A file kept in the list to file (US-19), at the start of its line,
+    /// and after one already there.
+    pub to_file: &'static str,
+    pub to_file_after: &'static str,
+    /// After what the app read of a statement whose number no account has.
+    pub no_account_with_number: &'static str,
+    /// The line of the things to do: how many documents wait.
+    pub documents_to_file: fn(u64) -> String,
+    /// The list to file, and the upload screen's way there.
+    pub to_file_title: &'static str,
+    pub to_file_explained: &'static str,
+    pub go_to_file: &'static str,
+    pub nothing_to_file: &'static str,
+    /// Followed by the moment it was uploaded.
+    pub uploaded: &'static str,
+    pub open_pdf: &'static str,
+    /// Followed by how it was filed by hand, under an account gone since.
+    pub was_filed: &'static str,
+    pub bank: &'static str,
+    pub new_bank: &'static str,
+    pub new_bank_name: &'static str,
+    pub account: &'static str,
+    pub no_account_choice: &'static str,
+    pub kind: &'static str,
+    pub statement: &'static str,
+    pub bank_document: &'static str,
+    pub date: &'static str,
+    /// A statement's period: from, left empty for an account's first, and
+    /// to.
+    pub period_from: &'static str,
+    pub period_to: &'static str,
+    pub file_it: &'static str,
+    pub delete: &'static str,
+    pub confirm_delete: &'static str,
+    /// For a statement whose number no account has: the two ways to file it.
+    pub existing_account: &'static str,
+    pub new_account: &'static str,
+    pub new_account_name: &'static str,
+    pub name_taken: &'static str,
+    pub no_opening_balance: &'static str,
+    pub filing_failed: &'static str,
     /// Where a statement is filed when no account has its number any more.
     pub no_account_now: &'static str,
     /// The period of a first statement, which has no start: until its end.
@@ -182,8 +223,41 @@ const GERMAN: Texts = Texts {
     refused: "Abgelehnt",
     not_pdf: "keine PDF",
     not_recognized: "nicht erkannt",
-    no_account: |number, bank| format!("kein Konto mit der Nummer {number} bei {bank}"),
     not_stored: "nicht gespeichert, bitte noch einmal hochladen",
+    to_file: "Zum Ablegen",
+    to_file_after: "zum Ablegen",
+    no_account_with_number: "kein Konto mit dieser Nummer",
+    documents_to_file: |documents| match documents {
+        1 => "1 Dokument abzulegen".to_string(),
+        n => format!("{n} Dokumente abzulegen"),
+    },
+    to_file_title: "Abzulegende Dokumente",
+    to_file_explained: "Diese Dokumente konnte die App nicht selbst ablegen. Abgelegt sind sie im Archiv; von Hand abgelegte Kontoauszüge werden nicht importiert.",
+    go_to_file: "Zu den abzulegenden Dokumenten",
+    nothing_to_file: "Nichts abzulegen.",
+    uploaded: "Hochgeladen am",
+    open_pdf: "PDF öffnen",
+    was_filed: "Abgelegt war es unter",
+    bank: "Bank",
+    new_bank: "Neue Bank …",
+    new_bank_name: "Name der neuen Bank",
+    account: "Konto",
+    no_account_choice: "Kein Konto",
+    kind: "Art",
+    statement: "Kontoauszug",
+    bank_document: "Bankdokument",
+    date: "Datum",
+    period_from: "Von (leer beim ersten Kontoauszug)",
+    period_to: "Bis",
+    file_it: "Ablegen",
+    delete: "Löschen",
+    confirm_delete: "Dieses Dokument löschen?",
+    existing_account: "Unter einem vorhandenen Konto, das diese Nummer bekommt",
+    new_account: "Unter einem neuen Konto",
+    new_account_name: "Name des neuen Kontos",
+    name_taken: "Ein Konto mit diesem Namen gibt es schon.",
+    no_opening_balance: "Der Anfangssaldo des Kontoauszugs konnte nicht gelesen werden.",
+    filing_failed: "Konnte nicht abgelegt werden.",
     no_account_now: "ohne Konto",
     until: "bis",
 };
@@ -273,8 +347,41 @@ const NORWEGIAN: Texts = Texts {
     refused: "Avvist",
     not_pdf: "ikke en PDF",
     not_recognized: "ikke gjenkjent",
-    no_account: |number, bank| format!("ingen konto med nummer {number} i {bank}"),
     not_stored: "ikke lagret, last opp på nytt",
+    to_file: "Til arkivering",
+    to_file_after: "til arkivering",
+    no_account_with_number: "ingen konto med dette nummeret",
+    documents_to_file: |documents| match documents {
+        1 => "1 dokument å arkivere".to_string(),
+        n => format!("{n} dokumenter å arkivere"),
+    },
+    to_file_title: "Dokumenter til arkivering",
+    to_file_explained: "Disse dokumentene kunne ikke appen arkivere selv. Når de er arkivert, ligger de i arkivet; kontoutskrifter arkivert for hånd blir ikke importert.",
+    go_to_file: "Til dokumentene som skal arkiveres",
+    nothing_to_file: "Ingenting å arkivere.",
+    uploaded: "Lastet opp",
+    open_pdf: "Åpne PDF",
+    was_filed: "Det var arkivert under",
+    bank: "Bank",
+    new_bank: "Ny bank …",
+    new_bank_name: "Navn på den nye banken",
+    account: "Konto",
+    no_account_choice: "Ingen konto",
+    kind: "Type",
+    statement: "Kontoutskrift",
+    bank_document: "Bankdokument",
+    date: "Dato",
+    period_from: "Fra (tom for den første kontoutskriften)",
+    period_to: "Til",
+    file_it: "Arkiver",
+    delete: "Slett",
+    confirm_delete: "Slette dette dokumentet?",
+    existing_account: "Under en eksisterende konto, som får dette nummeret",
+    new_account: "Under en ny konto",
+    new_account_name: "Navn på den nye kontoen",
+    name_taken: "Det finnes allerede en konto med dette navnet.",
+    no_opening_balance: "Inngående saldo på kontoutskriften kunne ikke leses.",
+    filing_failed: "Kunne ikke arkiveres.",
     no_account_now: "uten konto",
     until: "til",
 };
@@ -309,6 +416,7 @@ impl Texts {
                 days_ago: Some(days),
             } => (self.backup_days_ago)(*days),
             ThingToDo::Reload => self.new_version.to_string(),
+            ThingToDo::ToFile { documents } => (self.documents_to_file)(*documents),
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
         }
     }
@@ -328,36 +436,62 @@ impl Texts {
     }
 
     /// What became of an uploaded file (US-17): "Abgelegt: DNB · DNB
-    /// brukskonto · 01.01.2025–31.01.2025", or why it was refused.
+    /// brukskonto · 01.01.2025–31.01.2025", that it waits to be filed
+    /// (US-19), or why it was refused.
     pub fn outcome(&self, language: Language, outcome: &Outcome) -> String {
         match outcome {
             Outcome::Filed(filing) => format!("{}: {}", self.filed, self.filing(language, filing)),
-            Outcome::AlreadyThere { filing, file } => format!(
-                "{} {file}: {}",
-                self.already_there_as,
-                self.filing(language, filing)
-            ),
+            Outcome::ToFile(read) => format!("{}: {}", self.to_file, self.read(language, read)),
+            Outcome::AlreadyThere { place, file } => {
+                let place = match place {
+                    Place::Filed(filing) => self.filing(language, filing),
+                    Place::ToFile(_) => self.to_file_after.to_string(),
+                };
+                format!("{} {file}: {place}", self.already_there_as)
+            }
             Outcome::Refused(refusal) => {
                 let reason = match refusal {
-                    Refusal::NotPdf => self.not_pdf.to_string(),
-                    Refusal::NotRecognized => self.not_recognized.to_string(),
-                    Refusal::NoAccount { bank, number } => (self.no_account)(number, bank),
-                    Refusal::NotStored => self.not_stored.to_string(),
+                    Refusal::NotPdf => self.not_pdf,
+                    Refusal::NotStored => self.not_stored,
                 };
                 format!("{}: {reason}", self.refused)
             }
         }
     }
 
-    /// Bank, account and period of a statement.
-    fn filing(&self, language: Language, filing: &Filing) -> String {
+    /// What the app read of a document to file: a statement's bank, number
+    /// and period, which no account has, or that it was not recognized.
+    pub fn read(&self, language: Language, read: &Option<ReadStatement>) -> String {
+        match read {
+            Some(read) => format!(
+                "{} · {} · {}, {}",
+                read.bank,
+                read.number,
+                self.period(language, &read.period),
+                self.no_account_with_number
+            ),
+            None => self.not_recognized.to_string(),
+        }
+    }
+
+    /// Bank, account and period or date of a filed document.
+    pub fn filing(&self, language: Language, filing: &Filing) -> String {
         let account = filing.account.as_deref().unwrap_or(self.no_account_now);
-        let end = language.format_date(&filing.period.end);
-        let period = match &filing.period.start {
+        let when = match &filing.kind {
+            Kind::Statement(period) => self.period(language, period),
+            Kind::BankDocument(date) => language.format_date(date),
+        };
+        format!("{} · {account} · {when}", filing.bank)
+    }
+
+    /// A statement's period: "01.01.2025–31.01.2025", or for a first
+    /// statement "bis 31.01.2025".
+    fn period(&self, language: Language, period: &Period) -> String {
+        let end = language.format_date(&period.end);
+        match &period.start {
             Some(start) => format!("{}–{end}", language.format_date(start)),
             None => format!("{} {end}", self.until),
-        };
-        format!("{} · {account} · {period}", filing.bank)
+        }
     }
 
     /// How the deployed version compares to the default branch.
@@ -491,11 +625,10 @@ mod tests {
         let filing = |start: Option<&str>, account: Option<&str>| Filing {
             bank: "DNB".into(),
             account: account.map(Into::into),
-            number: "1234.56.78903".into(),
-            period: my_money_types::Period {
+            kind: Kind::Statement(Period {
                 start: start.map(Into::into),
                 end: "2025-01-31".into(),
-            },
+            }),
         };
         let german = texts(Language::German);
         assert_eq!(
@@ -510,7 +643,7 @@ mod tests {
             norwegian.outcome(
                 Language::Norwegian,
                 &Outcome::AlreadyThere {
-                    filing: filing(None, None),
+                    place: Place::Filed(filing(None, None)),
                     file: "januar.pdf".into()
                 }
             ),
@@ -519,12 +652,92 @@ mod tests {
         assert_eq!(
             german.outcome(
                 Language::German,
-                &Outcome::Refused(Refusal::NoAccount {
-                    bank: "DKB".into(),
-                    number: "1012345678".into()
+                &Outcome::Filed(Filing {
+                    bank: "DNB".into(),
+                    account: Some("DNB brukskonto".into()),
+                    kind: Kind::BankDocument("2025-02-20".into()),
                 })
             ),
-            "Abgelehnt: kein Konto mit der Nummer 1012345678 bei DKB"
+            "Abgelegt: DNB · DNB brukskonto · 20.02.2025"
+        );
+        assert_eq!(
+            german.outcome(Language::German, &Outcome::Refused(Refusal::NotPdf)),
+            "Abgelehnt: keine PDF"
+        );
+    }
+
+    fn dkb_read() -> ReadStatement {
+        ReadStatement {
+            bank: "DKB".into(),
+            number: "1012345678".into(),
+            period: Period {
+                start: Some("2023-07-05".into()),
+                end: "2023-10-04".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn a_document_kept_to_file_says_so_and_what_the_app_read_of_it() {
+        let german = texts(Language::German);
+        assert_eq!(
+            german.outcome(Language::German, &Outcome::ToFile(None)),
+            "Zum Ablegen: nicht erkannt"
+        );
+        assert_eq!(
+            german.outcome(Language::German, &Outcome::ToFile(Some(dkb_read()))),
+            "Zum Ablegen: DKB · 1012345678 · 05.07.2023–04.10.2023, kein Konto mit dieser Nummer"
+        );
+        assert_eq!(
+            german.outcome(
+                Language::German,
+                &Outcome::AlreadyThere {
+                    place: Place::ToFile(None),
+                    file: "brev.pdf".into()
+                }
+            ),
+            "Schon vorhanden als brev.pdf: zum Ablegen"
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.outcome(Language::Norwegian, &Outcome::ToFile(None)),
+            "Til arkivering: ikke gjenkjent"
+        );
+        assert_eq!(
+            norwegian.outcome(Language::Norwegian, &Outcome::ToFile(Some(dkb_read()))),
+            "Til arkivering: DKB · 1012345678 · 05.07.2023–04.10.2023, ingen konto med dette nummeret"
+        );
+        assert_eq!(
+            norwegian.outcome(
+                Language::Norwegian,
+                &Outcome::AlreadyThere {
+                    place: Place::ToFile(Some(dkb_read())),
+                    file: "dkb.pdf".into()
+                }
+            ),
+            "Finnes allerede som dkb.pdf: til arkivering"
+        );
+    }
+
+    #[test]
+    fn the_line_of_the_documents_to_file_says_how_many() {
+        let german = texts(Language::German);
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::ToFile { documents: 1 }),
+            "1 Dokument abzulegen"
+        );
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::ToFile { documents: 7 }),
+            "7 Dokumente abzulegen"
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::ToFile { documents: 1 }),
+            "1 dokument å arkivere"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::ToFile { documents: 7 }),
+            "7 dokumenter å arkivere"
         );
     }
 }

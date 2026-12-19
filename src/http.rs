@@ -11,7 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Redirect, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use my_money_types::Settings;
 use serde::Deserialize;
@@ -29,6 +29,7 @@ use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
 use crate::statements;
 use crate::things_to_do::{self, Reminders};
+use crate::to_file;
 use crate::totp::Secret;
 use crate::versions::Versions;
 
@@ -51,6 +52,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             my_money_types::STATEMENTS_PATH,
             post(statements::upload).layer(DefaultBodyLimit::max(statements::BODY_LIMIT)),
         )
+        .route(my_money_types::TO_FILE_PATH, get(to_file::list))
+        .route(my_money_types::DOCUMENT_ROUTE, delete(to_file::delete))
+        .route(my_money_types::DOCUMENT_PDF_ROUTE, get(to_file::pdf))
+        .route(my_money_types::FILING_ROUTE, post(to_file::file))
         .route(
             conversion::PATH,
             post(conversion::replace).layer(DefaultBodyLimit::max(conversion::BODY_LIMIT)),
@@ -80,6 +85,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route("/accounts/{account_id}", get(spa_page))
         .route(auth::SETTINGS_PATH, get(spa_page))
         .route(auth::UPLOAD_PATH, get(spa_page))
+        .route(auth::TO_FILE_PATH, get(spa_page))
         .nest_service("/assets", hashed_files(spa_dir.join("assets")))
         .with_state(spa_dir)
         .layer(middleware::from_fn_with_state(auth, auth::gate))
@@ -155,12 +161,13 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them. The app's screens too, see
 /// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 5] = [
+const SWITCHABLE_SCREENS: [&str; 6] = [
     "/",
     auth::LOGIN_PATH,
     auth::SETUP_PATH,
     auth::SETTINGS_PATH,
     auth::UPLOAD_PATH,
+    auth::TO_FILE_PATH,
 ];
 
 /// Whether `path` is a screen of the single-page app other than its start:
@@ -1402,6 +1409,7 @@ mod tests {
             "/second-factor",
             "/settings",
             "/upload",
+            "/to-file",
             "/accounts/12",
             "/accounts/12?at=345",
         ] {
@@ -1818,7 +1826,14 @@ mod tests {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
 
-        for path in ["/", "/accounts/7", "/accounts/7?at=12", "/settings"] {
+        for path in [
+            "/",
+            "/accounts/7",
+            "/accounts/7?at=12",
+            "/settings",
+            "/upload",
+            "/to-file",
+        ] {
             let response = get(&app, path, Some(&session)).await;
             assert_eq!(response.status(), StatusCode::OK, "{path}");
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");

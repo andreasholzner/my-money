@@ -65,6 +65,8 @@ pub const LOG_OUT_EVERYWHERE_PATH: &str = "/log-out-everywhere";
 pub const SETTINGS_PATH: &str = "/settings";
 /// The upload screen (US-17), a screen of the single-page app.
 pub const UPLOAD_PATH: &str = "/upload";
+/// The list of documents to file (US-19), a screen of the single-page app.
+pub const TO_FILE_PATH: &str = "/to-file";
 /// Where a new API key is made, which ends the old one.
 pub const API_KEY_PATH: &str = "/settings/api-key";
 

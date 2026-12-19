@@ -18,6 +18,7 @@ use axum::{
 use my_money_types::{TaskKind, ThingToDo, ThingsToDo, ThingsToDoQuery};
 use time::{Duration, OffsetDateTime};
 
+use crate::archive;
 use crate::backup;
 use crate::ledger::Ledger;
 use crate::versions::Versions;
@@ -52,6 +53,7 @@ impl Reminders {
         let now = OffsetDateTime::now_utc();
         let due = [
             self.versions.reload_line(app),
+            to_file_line(archive::to_file(&self.ledger).await?.len()),
             backup_line(backup::last_confirmed(&self.ledger).await?, now),
             self.versions.deploy_line().await,
         ];
@@ -64,6 +66,13 @@ impl Reminders {
         lines.sort_by_key(ThingToDo::kind);
         Ok(lines)
     }
+}
+
+/// The line of the documents to file (US-19): due while any waits.
+fn to_file_line(documents: usize) -> Option<ThingToDo> {
+    (documents > 0).then_some(ThingToDo::ToFile {
+        documents: documents as u64,
+    })
 }
 
 /// The backup's line (US-12): due when the last confirmed backup is more than

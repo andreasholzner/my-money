@@ -4,9 +4,10 @@
 
 use gloo_net::http::Request;
 use my_money_types::{
-    DEVICE_PATH, Device, OVERVIEW_PATH, Overview, SETTINGS_PATH, STATEMENTS_PATH, Settings,
-    THINGS_TO_DO_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, TransactionPage, TransactionQuery,
-    UPLOAD_FIELD, Upload, Version, dismiss_path, transactions_path,
+    DEVICE_PATH, Device, FileAs, FilingProblem, OVERVIEW_PATH, Overview, SETTINGS_PATH,
+    STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo,
+    ThingsToDoQuery, ToFile, TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version,
+    dismiss_path, document_path, filing_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -86,6 +87,35 @@ pub async fn transactions(
     } else {
         get(&format!("{path}?{query}")).await
     }
+}
+
+/// The documents to file (US-19).
+pub async fn to_file() -> Result<ToFile, Failed> {
+    get(TO_FILE_PATH).await
+}
+
+/// Files the document `id` as `how` says; the server's reason if it would
+/// not, `None` if the call failed otherwise.
+pub async fn file_document(id: i64, how: &FileAs) -> Result<(), Option<FilingProblem>> {
+    let response = Request::post(&filing_path(id))
+        .json(how)
+        .map_err(|_| None)?
+        .send()
+        .await
+        .map_err(|_| None)?;
+    if response.status() == 422 {
+        return Err(response.json().await.ok());
+    }
+    checked(&response).map_err(|_| None)
+}
+
+/// Deletes the document `id` of the list to file.
+pub async fn delete_document(id: i64) -> Result<(), Failed> {
+    let response = Request::delete(&document_path(id))
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
 }
 
 /// Uploads `files` as one batch (US-17), telling `sent` how many bytes of

@@ -69,7 +69,8 @@ impl Ledger {
         &self.archive_dir
     }
 
-    /// The lock held while a document is filed.
+    /// The lock held while a document is filed, and while the conversion
+    /// replaces the accounts it is filed under.
     pub(crate) fn filing(&self) -> &tokio::sync::Mutex<()> {
         &self.filing
     }

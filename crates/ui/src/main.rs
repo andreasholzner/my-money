@@ -12,12 +12,14 @@ mod api;
 mod overview;
 mod settings;
 mod texts;
+mod to_file;
 mod upload;
 
 use account::AccountScreen;
 use overview::OverviewScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
+use to_file::ToFileScreen;
 use upload::UploadScreen;
 
 const APP_CSS: Asset = asset!("/assets/app.css");
@@ -43,6 +45,9 @@ enum Route {
         /// Uploading statements (US-17).
         #[route("/upload")]
         UploadScreen {},
+        /// The documents to file (US-19).
+        #[route("/to-file")]
+        ToFileScreen {},
 }
 
 fn main() {
@@ -240,6 +245,7 @@ fn Frame() -> Element {
 fn where_done(kind: TaskKind) -> Option<Route> {
     match kind {
         TaskKind::Reload => None,
+        TaskKind::ToFile => Some(Route::ToFileScreen {}),
         TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }
 }

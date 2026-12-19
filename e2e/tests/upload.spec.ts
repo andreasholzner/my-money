@@ -1,6 +1,7 @@
-// US-17, US-18: several statements chosen at once on the upload screen, each
-// recognized and filed under the account with its number, or refused, one
-// line per file. The phone's own file picker is checked by the owner.
+// US-17, US-18, US-19: several statements chosen at once on the upload
+// screen, each recognized and filed under the account with its number, or
+// kept to file, one line per file. The phone's own file picker is checked by
+// the owner. What is kept to file is filed in to-file.spec.ts.
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
@@ -24,11 +25,13 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
   await expect(lines).toHaveText([
     "dnb-current.pdfAbgelegt: DNB · DNB brukskonto · 01.01.2025–31.01.2025",
     "n26.pdfAbgelegt: N26 · N26 Konto · 01.01.2025–31.01.2025",
-    "dnb-savings.pdfAbgelehnt: kein Konto mit der Nummer 1234.60.11112 bei DNB",
-    "letter.pdfAbgelehnt: nicht erkannt",
+    "dnb-savings.pdfZum Ablegen: DNB · 1234.60.11112 · 01.01.2025–31.12.2025, kein Konto mit dieser Nummer",
+    "letter.pdfZum Ablegen: nicht erkannt",
   ]);
   await expect(lines.nth(0)).toHaveClass("filed");
-  await expect(lines.nth(2)).toHaveClass("refused");
+  await expect(lines.nth(2)).toHaveClass("to-file");
+  // What was kept is asked about in the list to file.
+  await expect(page.getByRole("link", { name: "Zu den abzulegenden Dokumenten" })).toBeVisible();
 
   // The same statement again: already there, under the name it came as.
   await page.getByLabel("PDFs auswählen").setInputFiles([sample("dnb-current")]);
@@ -46,7 +49,8 @@ test("an account's page shows its number and its IBAN, or that it has none", asy
   await expect(page.locator(".account-iban")).toHaveText("IBAN: DE11 1001 1001 2600 0000 01");
   await expect(page.locator(".account-number")).toHaveCount(0);
 
-  // Statements of an account without a number are refused: the page says so.
+  // Statements of an account without a number wait to be filed: the page
+  // says it has none.
   await page.goto(`/accounts/${ACCOUNTS.dnbSavings}`);
   await expect(page.locator(".account-number")).toHaveText("Keine Kontonummer");
   await expect(page.locator(".account-iban")).toHaveCount(0);

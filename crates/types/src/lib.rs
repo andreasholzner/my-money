@@ -29,6 +29,31 @@ pub const SETTINGS_PATH: &str = "/api/settings";
 pub const STATEMENTS_PATH: &str = "/api/statements";
 /// The name of the field each uploaded file is in.
 pub const UPLOAD_FIELD: &str = "file";
+/// Where the documents to file come from (US-19), as a [`ToFile`].
+pub const TO_FILE_PATH: &str = "/api/documents/to-file";
+/// A document of the list to file, which a `DELETE` removes (US-19): the
+/// route, as the server declares it, its `{id}` the document's.
+pub const DOCUMENT_ROUTE: &str = "/api/documents/{id}";
+/// A document as its PDF, to open in the browser (US-19).
+pub const DOCUMENT_PDF_ROUTE: &str = "/api/documents/{id}/pdf";
+/// Where a document of the list to file is filed: a `POST` of a [`FileAs`],
+/// answered `204`, or `422` with a [`FilingProblem`].
+pub const FILING_ROUTE: &str = "/api/documents/{id}/filing";
+
+/// [`DOCUMENT_ROUTE`] for one document.
+pub fn document_path(id: i64) -> String {
+    DOCUMENT_ROUTE.replace("{id}", &id.to_string())
+}
+
+/// [`DOCUMENT_PDF_ROUTE`] for one document.
+pub fn document_pdf_path(id: i64) -> String {
+    DOCUMENT_PDF_ROUTE.replace("{id}", &id.to_string())
+}
+
+/// [`FILING_ROUTE`] for one document.
+pub fn filing_path(id: i64) -> String {
+    FILING_ROUTE.replace("{id}", &id.to_string())
+}
 
 /// [`DISMISS_ROUTE`] for one kind of task.
 pub fn dismiss_path(kind: TaskKind) -> String {
@@ -219,6 +244,9 @@ pub enum TaskKind {
     /// The server runs a newer version than the app in the browser (US-77).
     #[serde(rename = "reload")]
     Reload,
+    /// Documents the app could not file by itself wait in the list (US-19).
+    #[serde(rename = "to-file")]
+    ToFile,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
@@ -232,6 +260,7 @@ impl TaskKind {
     pub fn code(self) -> &'static str {
         match self {
             TaskKind::Reload => "reload",
+            TaskKind::ToFile => "to-file",
             TaskKind::Backup => "backup",
             TaskKind::Deploy => "deploy",
         }
@@ -248,6 +277,7 @@ impl TaskKind {
     pub fn from_code(code: &str) -> Option<TaskKind> {
         match code {
             "reload" => Some(TaskKind::Reload),
+            "to-file" => Some(TaskKind::ToFile),
             "backup" => Some(TaskKind::Backup),
             "deploy" => Some(TaskKind::Deploy),
             _ => None,
@@ -263,6 +293,8 @@ pub enum ThingToDo {
     /// The server runs another version than the app in the browser: a
     /// reload brings it (US-77).
     Reload,
+    /// This many documents wait in the list to file (US-19).
+    ToFile { documents: u64 },
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
@@ -276,6 +308,7 @@ impl ThingToDo {
     pub fn kind(&self) -> TaskKind {
         match self {
             ThingToDo::Reload => TaskKind::Reload,
+            ThingToDo::ToFile { .. } => TaskKind::ToFile,
             ThingToDo::Backup { .. } => TaskKind::Backup,
             ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
@@ -559,11 +592,23 @@ pub struct UploadLine {
 pub enum Outcome {
     /// Recognized and filed in the statement archive (US-18).
     Filed(Filing),
-    /// The same file, or a statement of the same account and period, is in
-    /// the archive already: this one, uploaded as `file`, is not kept.
-    AlreadyThere { filing: Filing, file: String },
+    /// Kept whole, in the list of documents to file (US-19): what the app
+    /// read of it, if it is a statement whose number belongs to no account.
+    ToFile(Option<ReadStatement>),
+    /// The same file, or a statement of the same account and period, is
+    /// kept already: this one, uploaded as `file`, is not kept.
+    AlreadyThere { place: Place, file: String },
     /// Not kept, for this reason.
     Refused(Refusal),
+}
+
+/// Where a document is: filed, or in the list to file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Filed(Filing),
+    /// In the list, with what the app read of it, if anything.
+    ToFile(Option<ReadStatement>),
 }
 
 /// Why an uploaded file was not kept.
@@ -571,25 +616,107 @@ pub enum Outcome {
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     NotPdf,
-    NotRecognized,
-    /// A statement of `bank` whose `number` belongs to no account.
-    NoAccount {
-        bank: String,
-        number: String,
-    },
     /// It could not be stored, for a fault of the app's: worth sending again.
     NotStored,
 }
 
-/// Where a statement is filed: its bank, account and period.
+/// Where a document is filed: its bank, account, and period or date.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Filing {
+    /// The bank's name, as recognized or as the owner chose it.
     pub bank: String,
-    /// The account's name; `None` if no account has its number any more.
+    /// The account's name; `None` for a document filed under no account.
     pub account: Option<String>,
+    pub kind: Kind,
+}
+
+/// What a document is, with when it is of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Statement(Period),
+    /// Any other document of a bank, of one day (`YYYY-MM-DD`).
+    BankDocument(String),
+}
+
+/// What the app read of a statement whose number belongs to no account.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReadStatement {
+    /// The bank's name, as the app recognizes its statements.
+    pub bank: String,
     /// As the statement prints it.
     pub number: String,
     pub period: Period,
+}
+
+/// The list of documents to file (US-19), with what filing one offers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToFile {
+    /// Oldest upload first.
+    pub documents: Vec<DocumentToFile>,
+    /// The ledger's banks, by name.
+    pub banks: Vec<String>,
+    /// Every account but the depots, by name.
+    pub accounts: Vec<AccountChoice>,
+}
+
+/// A document waiting to be filed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DocumentToFile {
+    pub id: i64,
+    /// The file's name, as the device had it.
+    pub file: String,
+    /// In UTC as RFC 3339 to the second.
+    pub uploaded_at: String,
+    /// A statement whose number belongs to no account: what the app read.
+    pub read: Option<ReadStatement>,
+    /// How it was filed by hand, under an account the ledger has no more.
+    pub was: Option<Filing>,
+}
+
+/// An account a document can be filed under.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountChoice {
+    pub name: String,
+    /// The bank it is at, if any: what filing by hand offers it under.
+    pub bank: Option<String>,
+    /// Whether it has a number or an IBAN: one without can take a
+    /// statement's.
+    pub numbered: bool,
+}
+
+/// How the owner files a document of the list (US-19).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "how", rename_all = "snake_case")]
+pub enum FileAs {
+    /// A document the app did not recognize, as the owner says: under the
+    /// bank and account, or none, as this kind.
+    ByHand {
+        bank: String,
+        account: Option<String>,
+        kind: Kind,
+    },
+    /// A statement whose number belongs to no account: under this account,
+    /// which has no number and takes the statement's.
+    UnderAccount { account: String },
+    /// A statement whose number belongs to no account: under a new account
+    /// of this name, with the statement's bank, currency and number, starting
+    /// at its opening balance.
+    NewAccount { name: String },
+}
+
+/// Why a document could not be filed as asked.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilingProblem {
+    /// Another account has the name already.
+    NameTaken,
+    /// The statement's opening balance could not be read, which a new
+    /// account would start at.
+    NoOpeningBalance,
+    /// The form does not fit the document: no such account, one with a
+    /// number already, no bank, a date that is none.
+    Invalid,
 }
 
 /// The days a statement covers, `YYYY-MM-DD`, both included.

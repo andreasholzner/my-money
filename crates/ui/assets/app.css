@@ -49,6 +49,19 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 .upload-lines .file { font-weight: bold; }
 .upload-lines .refused .outcome { color: #b3261e; }
 .upload-lines .already-there .outcome { color: #777; }
+.upload-lines .to-file .outcome { color: #8a5a00; }
+
+/* US-19: each document to file is a card, with its form under it. */
+.document-to-file { margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid #ddd; border-radius: 0.5rem; }
+.document-to-file h2 { margin-top: 0; }
+.document-to-file p { margin: 0.25rem 0; }
+.document-to-file .uploaded, .document-to-file .was { color: #555; }
+.filing { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; margin: 0.75rem 0; }
+.filing label { display: flex; flex-direction: column; gap: 0.25rem; width: 100%; max-width: 24rem; }
+.filing label.choice { flex-direction: row; align-items: center; gap: 0.5rem; }
+.filing input[type="text"], .filing input[type="date"], .filing select { padding: 0.5rem; box-sizing: border-box; width: 100%; }
+.document-to-file .delete { background: none; border: 1px solid #b3261e; color: #b3261e; }
+.document-to-file [role="alert"] { color: #b3261e; }
 .account-number, .account-iban { color: #555; margin: 0 0 0.25rem; }
 
 ul { list-style: none; padding: 0; margin: 0; }

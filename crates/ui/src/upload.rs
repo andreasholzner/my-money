@@ -1,14 +1,15 @@
 //! Uploading statements (US-17): several PDFs chosen at once, from the
 //! desktop's file dialog or the phone's file picker, sent in one batch; then
-//! one line per file saying where it was filed, that it was already there,
-//! or why it was refused. The last batch's lines go as soon as new files are
-//! being chosen, and a batch under way shows how far it is.
+//! one line per file saying where it was filed, that it waits to be filed
+//! (US-19), that it was already there, or why it was refused. The last
+//! batch's lines go as soon as new files are being chosen, and a batch under
+//! way shows how far it is.
 
 use dioxus::prelude::*;
 use my_money_types::{Outcome, UploadLine};
 use wasm_bindgen::JsCast;
 
-use crate::{api, use_language};
+use crate::{Route, api, use_language};
 
 /// The file input's id, to read the chosen files from.
 const FILE_INPUT: &str = "statement-files";
@@ -126,12 +127,16 @@ pub fn UploadScreen() -> Element {
             State::Failed => rsx! { p { role: "alert", {texts.upload_failed} } },
             State::Done(lines) => rsx! {
                 ul { class: "upload-lines",
-                    for line in lines {
+                    for line in lines.iter() {
                         li { class: outcome_class(&line.outcome),
                             span { class: "file", {line.file.clone()} }
                             span { class: "outcome", {texts.outcome(language, &line.outcome)} }
                         }
                     }
+                }
+                // What was kept to file is asked about there (US-19).
+                if lines.iter().any(|line| matches!(line.outcome, Outcome::ToFile(_))) {
+                    p { Link { to: Route::ToFileScreen {}, {texts.go_to_file} } }
                 }
             },
         }
@@ -147,6 +152,7 @@ fn megabytes(bytes: f64) -> i64 {
 fn outcome_class(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Filed(_) => "filed",
+        Outcome::ToFile(_) => "to-file",
         Outcome::AlreadyThere { .. } => "already-there",
         Outcome::Refused(_) => "refused",
     }

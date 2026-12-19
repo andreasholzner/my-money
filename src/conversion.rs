@@ -50,6 +50,9 @@ async fn replace_checked(
     ledger: &Ledger,
     upload: &Upload,
 ) -> anyhow::Result<Vec<crate::history::Difference>> {
+    // Not while a document is filed (US-19): filing reads the accounts and
+    // then writes them, which a conversion between would undo.
+    let _filing = ledger.filing().lock().await;
     let mut tx = ledger.pool().begin().await?;
     clear(&mut tx).await?;
     write(&mut tx, &upload.history).await?;

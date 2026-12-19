@@ -108,6 +108,12 @@ _German_: Kontoauszugsarchiv
 _Norwegian_: kontoutskriftsarkiv
 _Avoid_: Download folder
 
+**Document to file**:
+An uploaded document the app could not file by itself: one it did not recognize, a statement whose number belongs to no account, or one filed by hand under an account the ledger no longer has. Kept whole in a list until the owner files it or deletes it; filing it by hand is an interpretation.
+_German_: abzulegendes Dokument
+_Norwegian_: dokument til arkivering
+_Avoid_: Inbox, unrecognized file, pending document
+
 **Current account**:
 An everyday account that salary comes into and card payments and transfers go out of; the accounts whose statements arrive monthly and drive most imports.
 _German_: Girokonto

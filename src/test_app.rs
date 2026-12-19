@@ -1,0 +1,232 @@
+//! The app over a ledger of its own, as the HTTP tests drive it: logged in
+//! with the second factor set up, with the owner's accounts as the sample
+//! statements know them, and statements uploaded as the SPA sends them.
+
+use axum::{Router, body::Body, http::Request, http::StatusCode, http::header, response::Response};
+use my_money_types::{Upload, UploadLine};
+use serde::de::DeserializeOwned;
+use tower::ServiceExt;
+
+use crate::config::Password;
+use crate::history::{Account, History};
+use crate::ledger::Ledger;
+use crate::totp::{Secret, code_at, unix_now};
+
+const PASSWORD: &str = "correct horse battery staple";
+const BOUNDARY: &str = "----my-money-test-boundary";
+
+/// The sample statement `name` of `testdata/statements`.
+pub fn sample(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/testdata/statements/{name}.pdf",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+/// An open account in NOK at `bank`, with `number` and no IBAN.
+pub fn account(name: &str, bank: &str, number: Option<&str>) -> Account {
+    Account {
+        name: name.into(),
+        currency: "NOK".into(),
+        bank: Some(bank.into()),
+        closed: false,
+        depot: false,
+        loan: false,
+        number: number.map(Into::into),
+        iban: None,
+    }
+}
+
+/// The owner's accounts as the samples know them: the DNB current
+/// account by its number, N26 by its IBAN alone, DKB by its account
+/// number, though its IBAN is a wrong one.
+pub fn accounts() -> Vec<Account> {
+    vec![
+        account("DNB brukskonto", "DNB", Some("1234.56.78903")),
+        account("DNB Sparekonto Pluss", "DNB", Some("1234 60 11112")),
+        Account {
+            iban: Some("DE11 1001 1001 2600 0000 01".into()),
+            ..account("N26 Konto", "N26", None)
+        },
+        Account {
+            iban: Some("DE00120300009999999999".into()),
+            ..account("DKB-Cash", "DKB", Some("1012345678"))
+        },
+        account("Bargeld", "DNB", None),
+    ]
+}
+
+/// A history of nothing but `accounts`.
+pub fn history(accounts: Vec<Account>) -> History {
+    History {
+        accounts,
+        ..History::default()
+    }
+}
+
+/// The app, with the session that opens it, over its own ledger.
+pub struct App {
+    pub router: Router,
+    pub session: String,
+    pub ledger: Ledger,
+    /// The data directory, removed when the test ends.
+    pub data: tempfile::TempDir,
+}
+
+/// The app over a ledger holding `history`, and a session that opens it.
+pub async fn app(history: &History) -> App {
+    let data = tempfile::tempdir().unwrap();
+    let ledger = Ledger::open(data.path()).await.unwrap();
+    crate::conversion::put(&ledger, history).await.unwrap();
+    let auth = crate::auth::Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap())
+        .with_failure_delay(std::time::Duration::ZERO);
+    let router = crate::http::router(
+        ledger.clone(),
+        auth,
+        crate::versions::Versions::unversioned(),
+        data.path().join("spa"),
+    );
+    let session = session(&router).await;
+    App {
+        router,
+        session,
+        ledger,
+        data,
+    }
+}
+
+/// What the app answers `request`.
+pub async fn send(router: &Router, request: Request<Body>) -> Response {
+    router.clone().oneshot(request).await.unwrap()
+}
+
+/// The body of `response`, as text.
+pub async fn text(response: Response) -> String {
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    String::from_utf8(body.to_vec()).unwrap()
+}
+
+/// Logs in and sets up the second factor, as the owner did once.
+async fn session(router: &Router) -> String {
+    let form = |path: &str, body: String, cookie: Option<&str>| {
+        let mut request =
+            Request::post(path).header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        request.body(Body::from(body)).unwrap()
+    };
+    let password = format!("password={}", PASSWORD.replace(' ', "+"));
+    let response = send(router, form("/login", password, None)).await;
+    let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    let session = set_cookie.split(';').next().unwrap().to_string();
+    let setup = Request::get("/second-factor")
+        .header(header::COOKIE, &session)
+        .body(Body::empty())
+        .unwrap();
+    let page = text(send(router, setup).await).await;
+    let (_, rest) = page.split_once(r#"<code id="secret">"#).unwrap();
+    let secret = Secret::from_base32(rest.split_once("</code>").unwrap().0).unwrap();
+    let code = format!("code={}", code_at(&secret, unix_now()));
+    send(router, form("/second-factor", code, Some(&session))).await;
+    session
+}
+
+/// Uploads `files`, each a name and its bytes, in one batch.
+pub async fn upload_files(app: &App, files: &[(&str, &[u8])]) -> Response {
+    let mut body = Vec::new();
+    for (name, bytes) in files {
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; \
+                 filename=\"{name}\"\r\nContent-Type: application/pdf\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+    let request = Request::post(my_money_types::STATEMENTS_PATH)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .header(header::COOKIE, &app.session)
+        .body(Body::from(body))
+        .unwrap();
+    send(&app.router, request).await
+}
+
+/// Uploads `files` and gives the line of each.
+pub async fn upload(app: &App, files: &[(&str, &[u8])]) -> Vec<UploadLine> {
+    let response = upload_files(app, files).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let upload: Upload = serde_json::from_str(&text(response).await).unwrap();
+    upload.lines
+}
+
+/// A bank document of DNB's, a change of interest: a PDF the app does not
+/// recognize.
+pub fn bank_document() -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/testdata/documents/letter.pdf",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+/// The sample `name`, with `to` put in place of `from` in its text: the
+/// same statement, changed where it says what it is. The samples keep
+/// their text uncompressed, so the bytes stay where they were.
+pub fn changed(name: &str, from: &str, to: &str) -> Vec<u8> {
+    assert_eq!(from.len(), to.len());
+    let mut bytes = sample(name);
+    let at = bytes
+        .windows(from.len())
+        .position(|window| window == from.as_bytes())
+        .unwrap_or_else(|| panic!("{from} is not in {name}"));
+    bytes[at..at + from.len()].copy_from_slice(to.as_bytes());
+    bytes
+}
+
+/// The files in the statement archive, as the backup lists them.
+pub async fn archive(app: &App) -> Vec<String> {
+    let listed: Vec<serde_json::Value> = get_json(app, crate::backup::DOCUMENTS_PATH).await;
+    listed
+        .iter()
+        .map(|document| document["path"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A `method` request to `path` with the session, and `json` as its body if
+/// given.
+pub async fn request(
+    app: &App,
+    method: &str,
+    path: &str,
+    json: Option<&serde_json::Value>,
+) -> Response {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::COOKIE, &app.session);
+    let body = match json {
+        Some(json) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(json.to_string())
+        }
+        None => Body::empty(),
+    };
+    send(&app.router, request.body(body).unwrap()).await
+}
+
+/// What a `GET` of `path` answers, which must succeed.
+pub async fn get_json<T: DeserializeOwned>(app: &App, path: &str) -> T {
+    let response = request(app, "GET", path, None).await;
+    assert_eq!(response.status(), StatusCode::OK, "GET {path}");
+    serde_json::from_str(&text(response).await).unwrap()
+}

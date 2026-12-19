@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod api_key;
+pub mod archive;
 pub mod auth;
 pub mod backup;
 pub mod config;
@@ -17,6 +18,9 @@ pub mod mapping;
 pub mod recognition;
 pub mod recovery;
 pub mod statements;
+#[cfg(test)]
+mod test_app;
 pub mod things_to_do;
+pub mod to_file;
 pub mod totp;
 pub mod versions;

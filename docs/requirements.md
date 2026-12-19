@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-19–US-49, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-20–US-49, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -59,7 +59,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-16](#us-16--browse-accounts-and-transactions)            | ✅    | Browse accounts and transactions            | [History](#history)               |
 | [US-17](#us-17--upload-statements-in-a-batch)                | ✅    | Upload statements in a batch                | [Statements](#statements)         |
 | [US-18](#us-18--recognize-uploaded-documents)                | ✅    | Recognize uploaded documents                | [Statements](#statements)         |
-| [US-19](#us-19--ask-when-recognition-fails)                  | 📋    | Ask when recognition fails                  | [Statements](#statements)         |
+| [US-19](#us-19--ask-when-recognition-fails)                  | ✅    | Ask when recognition fails                  | [Statements](#statements)         |
 | [US-20](#us-20--statement-archive)                           | 📋    | Statement archive                           | [Statements](#statements)         |
 | [US-21](#us-21--file-bank-documents)                         | 📋    | File bank documents                         | [Statements](#statements)         |
 | [US-22](#us-22--refile-a-document)                           | 📋    | Refile a document                           | [Statements](#statements)         |
@@ -411,7 +411,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-19 — Ask when recognition fails
 
-**Planned 📋** — As the owner, I want to be asked only about documents the app cannot recognize, so nothing is filed wrong silently.
+**Done ✅** — As the owner, I want to be asked only about documents the app cannot recognize, so nothing is filed wrong silently.
 
 **Acceptance criteria:**
 - A document the app cannot recognize is no longer refused on upload (US-18): it is kept whole, its result line says "to file", and it goes into a list of documents to file. So does a recognized statement whose number belongs to no account, with its bank, number and period already filled in.

@@ -1,8 +1,7 @@
 //! Uploading statements (US-17): a batch of PDFs in one request, each
 //! recognized (US-18) and filed in the statement archive under the account
-//! with its number, or refused, with one line per file saying which.
-
-use std::io::Write;
+//! with its number, or kept in the list to file (US-19), with one line per
+//! file saying which.
 
 use axum::{
     Json,
@@ -10,10 +9,10 @@ use axum::{
     extract::{Multipart, State},
     response::{IntoResponse, Response},
 };
-use my_money_types::{Filing, Outcome, Period, Refusal, UPLOAD_FIELD, Upload, UploadLine};
+use my_money_types::{Outcome, Place, Refusal, UPLOAD_FIELD, Upload, UploadLine};
 use sha2::{Digest, Sha256};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use crate::archive::{self, Document, NewDocument};
 use crate::ledger::Ledger;
 use crate::recognition::{self, Statement};
 
@@ -54,420 +53,126 @@ pub async fn upload(State(ledger): State<Ledger>, mut multipart: Multipart) -> R
     Json(Upload { lines }).into_response()
 }
 
-/// Files one uploaded file, `bytes` named `file`, if it is a statement of an
-/// account with its number and not in the archive yet.
+/// Files one uploaded file, `bytes` named `file`: a recognized statement
+/// under the account with its number, or into the list to file if no
+/// account has it; anything else into the list to file (US-19). Unless it is
+/// kept already.
 async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<Outcome> {
     if !bytes.starts_with(b"%PDF-") {
         return Ok(Outcome::Refused(Refusal::NotPdf));
     }
     let sha256 = Sha256::digest(&bytes).to_vec();
-    // The same bytes are the same document, whatever it is filed as now.
-    let same_file = sqlx::query_as::<_, Document>("SELECT * FROM document WHERE sha256 = ?")
-        .bind(&sha256)
-        .fetch_optional(ledger.pool())
-        .await?;
-    if let Some(document) = same_file {
-        return Ok(Outcome::AlreadyThere {
-            file: document.uploaded_name.clone(),
-            filing: document.filing(&accounts(ledger).await?),
-        });
+    if let Some(outcome) = already_there(ledger, &sha256, None).await? {
+        return Ok(outcome);
     }
     let pdf = bytes.clone();
-    let Some(statement) = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?
-    else {
-        return Ok(Outcome::Refused(Refusal::NotRecognized));
-    };
-    let accounts = accounts(ledger).await?;
-    let Some(account) = account_of(&accounts, &statement.number, &statement.iban) else {
-        return Ok(Outcome::Refused(Refusal::NoAccount {
-            bank: statement.bank.name().into(),
-            number: statement.number,
-        }));
-    };
+    let statement = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?;
 
     // One file at a time: what is already there is looked up and the new one
     // filed without another upload between them.
     let _filing = ledger.filing().lock().await;
+    if let Some(outcome) = already_there(ledger, &sha256, statement.as_ref()).await? {
+        return Ok(outcome);
+    }
+    let path = match &statement {
+        Some(statement) => {
+            archive::statement_path(statement.bank.name(), &statement.iban, &statement.period)
+        }
+        None => archive::to_file_path(&sha256),
+    };
+    // A document filed by hand may be at that place already.
+    let path = archive::free_path(ledger, &path).await?;
+    let new = match &statement {
+        Some(statement) => NewDocument {
+            uploaded_name: file,
+            sha256: &sha256,
+            filing: Some("read"),
+            kind: Some("statement"),
+            bank: Some(statement.bank.name()),
+            number: Some(&statement.number),
+            iban: Some(&statement.iban),
+            period: Some(&statement.period),
+        },
+        None => NewDocument {
+            uploaded_name: file,
+            sha256: &sha256,
+            ..NewDocument::default()
+        },
+    };
+    archive::store(ledger, &path, &bytes, &new).await?;
+    let stored = sqlx::query_as::<_, Document>("SELECT * FROM document WHERE sha256 = ?")
+        .bind(&sha256)
+        .fetch_one(ledger.pool())
+        .await?;
+    Ok(match stored.place(&archive::accounts(ledger).await?) {
+        Place::Filed(filing) => Outcome::Filed(filing),
+        Place::ToFile(read) => Outcome::ToFile(read),
+    })
+}
+
+/// What became of a file whose content hashes to `sha256`, if it is kept
+/// already: the same bytes are the same document, whatever it is filed as
+/// now, and a `statement` of the same account and period is the same
+/// statement (US-18), filed or in the list to file (US-19).
+async fn already_there(
+    ledger: &Ledger,
+    sha256: &[u8],
+    statement: Option<&Statement>,
+) -> anyhow::Result<Option<Outcome>> {
+    let (iban, start, end) = match statement {
+        Some(statement) => (
+            Some(statement.iban.as_str()),
+            statement.period.start.as_deref(),
+            Some(statement.period.end.as_str()),
+        ),
+        None => (None, None, None),
+    };
     let already = sqlx::query_as::<_, Document>(
         "SELECT * FROM document WHERE sha256 = ? \
             OR (iban = ? AND ifnull(period_start, '') = ifnull(?, '') AND period_end = ?) \
          ORDER BY sha256 = ? DESC LIMIT 1",
     )
-    .bind(&sha256)
-    .bind(&statement.iban)
-    .bind(&statement.period.start)
-    .bind(&statement.period.end)
-    .bind(&sha256)
+    .bind(sha256)
+    .bind(iban)
+    .bind(start)
+    .bind(end)
+    .bind(sha256)
     .fetch_optional(ledger.pool())
     .await?;
-    if let Some(document) = already {
-        return Ok(Outcome::AlreadyThere {
+    Ok(match already {
+        Some(document) => Some(Outcome::AlreadyThere {
             file: document.uploaded_name.clone(),
-            filing: document.filing(&accounts),
-        });
-    }
-    store(ledger, file, &bytes, &sha256, &statement).await?;
-    Ok(Outcome::Filed(Filing {
-        bank: statement.bank.name().into(),
-        account: Some(account.name.clone()),
-        number: statement.number,
-        period: statement.period,
-    }))
-}
-
-/// Puts the statement into the archive and records it there, both or
-/// neither. The file is written whole beside the archive and only then moved
-/// in, so it is never seen there cut short (US-8).
-async fn store(
-    ledger: &Ledger,
-    file: &str,
-    bytes: &[u8],
-    sha256: &[u8],
-    statement: &Statement,
-) -> anyhow::Result<()> {
-    let path = archive_path(statement);
-    let target = ledger.archive_dir().join(&path);
-    let folder = target.parent().expect("a path in the archive has a folder");
-    let data_dir = ledger
-        .archive_dir()
-        .parent()
-        .expect("the archive is in the data directory")
-        .to_owned();
-    let bytes = bytes.to_vec();
-    let folder = folder.to_owned();
-    let written = tokio::task::spawn_blocking(move || -> std::io::Result<_> {
-        std::fs::create_dir_all(&folder)?;
-        let mut written = tempfile::NamedTempFile::new_in(&data_dir)?;
-        written.write_all(&bytes)?;
-        written.as_file().sync_all()?;
-        Ok(written)
+            place: document.place(&archive::accounts(ledger).await?),
+        }),
+        None => None,
     })
-    .await??;
-
-    let mut tx = ledger.pool().begin().await?;
-    sqlx::query(
-        "INSERT INTO document (path, sha256, uploaded_name, uploaded_at, kind, bank, number, \
-                               iban, period_start, period_end) \
-         VALUES (?, ?, ?, ?, 'statement', ?, ?, ?, ?, ?)",
-    )
-    .bind(&path)
-    .bind(sha256)
-    .bind(file)
-    .bind(
-        OffsetDateTime::now_utc()
-            .replace_nanosecond(0)?
-            .format(&Rfc3339)?,
-    )
-    .bind(statement.bank.name())
-    .bind(&statement.number)
-    .bind(&statement.iban)
-    .bind(&statement.period.start)
-    .bind(&statement.period.end)
-    .execute(&mut *tx)
-    .await?;
-    let moved = target.clone();
-    tokio::task::spawn_blocking(move || written.persist_noclobber(moved))
-        .await?
-        .map_err(|error| error.error)?;
-    if let Err(error) = tx.commit().await {
-        let _ = std::fs::remove_file(&target);
-        return Err(error.into());
-    }
-    Ok(())
-}
-
-/// Where a statement goes in the archive: by bank and IBAN, named for its
-/// period, or for its last day if it is the account's first.
-fn archive_path(statement: &Statement) -> String {
-    let Period { start, end } = &statement.period;
-    let name = match start {
-        Some(start) => format!("{start}_{end}.pdf"),
-        None => format!("{end}.pdf"),
-    };
-    format!("{}/{}/{name}", statement.bank.name(), statement.iban)
-}
-
-/// A document in the archive, as recorded.
-#[derive(sqlx::FromRow)]
-struct Document {
-    uploaded_name: String,
-    bank: String,
-    number: String,
-    iban: String,
-    period_start: Option<String>,
-    period_end: String,
-}
-
-impl Document {
-    /// Where it is filed: under the account with its number now, if any.
-    fn filing(&self, accounts: &[Account]) -> Filing {
-        Filing {
-            bank: self.bank.clone(),
-            account: account_of(accounts, &self.number, &self.iban).map(|a| a.name.clone()),
-            number: self.number.clone(),
-            period: Period {
-                start: self.period_start.clone(),
-                end: self.period_end.clone(),
-            },
-        }
-    }
-}
-
-/// An account that has a number or an IBAN.
-#[derive(sqlx::FromRow)]
-struct Account {
-    name: String,
-    number: Option<String>,
-    iban: Option<String>,
-}
-
-/// The ledger's accounts that have a number or an IBAN, in the order they
-/// were made.
-async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
-    sqlx::query_as(
-        "SELECT name, number, iban FROM account \
-         WHERE number IS NOT NULL OR iban IS NOT NULL ORDER BY id",
-    )
-    .fetch_all(ledger.pool())
-    .await
-}
-
-/// The account a statement printing `number` and `iban` belongs to.
-fn account_of<'a>(accounts: &'a [Account], number: &str, iban: &str) -> Option<&'a Account> {
-    accounts.iter().find(|account| {
-        [&account.number, &account.iban]
-            .into_iter()
-            .flatten()
-            .any(|own| has_number(own, number, iban))
-    })
-}
-
-/// Whether an account's number, as KMyMoney has it, is that of a statement
-/// printing `number` and `iban`: spaces and dots don't count, and an account
-/// number matches the IBAN it is contained in (US-18).
-fn has_number(account: &str, number: &str, iban: &str) -> bool {
-    let plain = |text: &str| -> String {
-        text.chars()
-            .filter(|c| !c.is_whitespace() && *c != '.')
-            .collect::<String>()
-            .to_uppercase()
-    };
-    let account = plain(account);
-    if account.is_empty() {
-        return false;
-    }
-    if account == plain(number) || account == plain(iban) {
-        return true;
-    }
-    let iban = plain(iban);
-    if !account.bytes().all(|b| b.is_ascii_digit()) || iban.len() < 5 {
-        return false;
-    }
-    // The account number within the IBAN: a German one is the last ten
-    // digits, after the bank's code; elsewhere, as in Norway, all after the
-    // check digits.
-    let contained = match &iban[..2] {
-        "DE" if iban.len() == 22 => &iban[12..],
-        _ => &iban[4..],
-    };
-    let significant = |digits: &str| digits.trim_start_matches('0').to_string();
-    !significant(&account).is_empty() && significant(&account) == significant(contained)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Password;
-    use crate::history::{Account, History};
-    use crate::totp::{Secret, code_at, unix_now};
-    use axum::{Router, body::Body, http::Request, http::StatusCode, http::header};
-    use my_money_types::{Filing, Outcome, Period, Refusal, UploadLine};
-    use tower::ServiceExt;
+    use crate::test_app::{upload, *};
+    use my_money_types::{
+        Filing, Kind, Outcome, Period, Place, ReadStatement, Refusal, UploadLine,
+    };
 
-    const PASSWORD: &str = "correct horse battery staple";
-    const BOUNDARY: &str = "----my-money-test-boundary";
-
-    fn sample(name: &str) -> Vec<u8> {
-        let path = format!(
-            "{}/testdata/statements/{name}.pdf",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
-    }
-
-    fn account(name: &str, bank: &str, number: Option<&str>) -> Account {
-        Account {
-            name: name.into(),
-            currency: "NOK".into(),
-            bank: Some(bank.into()),
-            closed: false,
-            depot: false,
-            loan: false,
-            number: number.map(Into::into),
-            iban: None,
+    fn period(start: &str, end: &str) -> Period {
+        Period {
+            start: Some(start.into()),
+            end: end.into(),
         }
     }
 
-    /// The owner's accounts as the samples know them: the DNB current
-    /// account by its number, N26 by its IBAN alone, DKB by its account
-    /// number, though its IBAN is a wrong one.
-    fn accounts() -> Vec<Account> {
-        vec![
-            account("DNB brukskonto", "DNB", Some("1234.56.78903")),
-            account("DNB Sparekonto Pluss", "DNB", Some("1234 60 11112")),
-            Account {
-                iban: Some("DE11 1001 1001 2600 0000 01".into()),
-                ..account("N26 Konto", "N26", None)
-            },
-            Account {
-                iban: Some("DE00120300009999999999".into()),
-                ..account("DKB-Cash", "DKB", Some("1012345678"))
-            },
-            account("Bargeld", "DNB", None),
-        ]
-    }
-
-    fn history(accounts: Vec<Account>) -> History {
-        History {
-            accounts,
-            ..History::default()
-        }
-    }
-
-    struct App {
-        router: Router,
-        session: String,
-        ledger: Ledger,
-        data: tempfile::TempDir,
-    }
-
-    /// The app over a ledger holding `history`, and a session that opens it.
-    async fn app(history: &History) -> App {
-        let data = tempfile::tempdir().unwrap();
-        let ledger = Ledger::open(data.path()).await.unwrap();
-        crate::conversion::put(&ledger, history).await.unwrap();
-        let auth = crate::auth::Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap())
-            .with_failure_delay(std::time::Duration::ZERO);
-        let router = crate::http::router(
-            ledger.clone(),
-            auth,
-            crate::versions::Versions::unversioned(),
-            data.path().join("spa"),
-        );
-        let session = session(&router).await;
-        App {
-            router,
-            session,
-            ledger,
-            data,
-        }
-    }
-
-    async fn send(router: &Router, request: Request<Body>) -> Response {
-        router.clone().oneshot(request).await.unwrap()
-    }
-
-    async fn text(response: Response) -> String {
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        String::from_utf8(body.to_vec()).unwrap()
-    }
-
-    /// Logs in and sets up the second factor, as the owner did once.
-    async fn session(router: &Router) -> String {
-        let form = |path: &str, body: String, cookie: Option<&str>| {
-            let mut request = Request::post(path)
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-            if let Some(cookie) = cookie {
-                request = request.header(header::COOKIE, cookie);
-            }
-            request.body(Body::from(body)).unwrap()
-        };
-        let password = format!("password={}", PASSWORD.replace(' ', "+"));
-        let response = send(router, form("/login", password, None)).await;
-        let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
-        let session = set_cookie.split(';').next().unwrap().to_string();
-        let setup = Request::get("/second-factor")
-            .header(header::COOKIE, &session)
-            .body(Body::empty())
-            .unwrap();
-        let page = text(send(router, setup).await).await;
-        let (_, rest) = page.split_once(r#"<code id="secret">"#).unwrap();
-        let secret = Secret::from_base32(rest.split_once("</code>").unwrap().0).unwrap();
-        let code = format!("code={}", code_at(&secret, unix_now()));
-        send(router, form("/second-factor", code, Some(&session))).await;
-        session
-    }
-
-    /// Uploads `files`, each a name and its bytes, in one batch.
-    async fn upload_files(app: &App, files: &[(&str, &[u8])]) -> Response {
-        let mut body = Vec::new();
-        for (name, bytes) in files {
-            body.extend_from_slice(
-                format!(
-                    "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; \
-                     filename=\"{name}\"\r\nContent-Type: application/pdf\r\n\r\n"
-                )
-                .as_bytes(),
-            );
-            body.extend_from_slice(bytes);
-            body.extend_from_slice(b"\r\n");
-        }
-        body.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
-        let request = Request::post(my_money_types::STATEMENTS_PATH)
-            .header(
-                header::CONTENT_TYPE,
-                format!("multipart/form-data; boundary={BOUNDARY}"),
-            )
-            .header(header::COOKIE, &app.session)
-            .body(Body::from(body))
-            .unwrap();
-        send(&app.router, request).await
-    }
-
-    /// Uploads `files` and gives the line of each.
-    async fn upload(app: &App, files: &[(&str, &[u8])]) -> Vec<UploadLine> {
-        let response = upload_files(app, files).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let upload: Upload = serde_json::from_str(&text(response).await).unwrap();
-        upload.lines
-    }
-
-    fn filing(bank: &str, account: &str, number: &str, start: &str, end: &str) -> Filing {
+    fn filing(bank: &str, account: &str, start: &str, end: &str) -> Filing {
         Filing {
             bank: bank.into(),
             account: Some(account.into()),
-            number: number.into(),
-            period: Period {
-                start: Some(start.into()),
-                end: end.into(),
-            },
+            kind: Kind::Statement(period(start, end)),
         }
     }
 
     fn dnb_current() -> Filing {
-        filing(
-            "DNB",
-            "DNB brukskonto",
-            "1234.56.78903",
-            "2025-01-01",
-            "2025-01-31",
-        )
-    }
-
-    /// The files in the statement archive, as the backup lists them.
-    async fn archive(app: &App) -> Vec<String> {
-        let request = Request::get(crate::backup::DOCUMENTS_PATH)
-            .header(header::COOKIE, &app.session)
-            .body(Body::empty())
-            .unwrap();
-        let listed: Vec<serde_json::Value> =
-            serde_json::from_str(&text(send(&app.router, request).await).await).unwrap();
-        listed
-            .iter()
-            .map(|document| document["path"].as_str().unwrap().to_string())
-            .collect()
+        filing("DNB", "DNB brukskonto", "2025-01-01", "2025-01-31")
     }
 
     #[tokio::test]
@@ -487,20 +192,15 @@ mod tests {
         app.ledger.close().await.unwrap();
     }
 
-    fn refused(file: &str, refusal: Refusal) -> UploadLine {
+    fn line(file: &str, outcome: Outcome) -> UploadLine {
         UploadLine {
             file: file.into(),
-            outcome: Outcome::Refused(refusal),
+            outcome,
         }
     }
 
     #[tokio::test]
-    async fn a_refused_file_says_why_leaves_nothing_behind_and_stops_no_other() {
-        let letter = std::fs::read(format!(
-            "{}/testdata/documents/letter.pdf",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
+    async fn what_the_app_cannot_file_is_kept_to_file_and_only_what_is_no_pdf_refused() {
         // The DKB account without its number, as before the owner adds it.
         let mut without_dkb = accounts();
         without_dkb[3].number = None;
@@ -510,7 +210,7 @@ mod tests {
             &app,
             &[
                 ("notes.txt", b"not a PDF"),
-                ("brev.pdf", &letter),
+                ("brev.pdf", &bank_document()),
                 ("dkb.pdf", &sample("dkb-new")),
                 ("januar.pdf", &sample("dnb-current")),
             ],
@@ -520,22 +220,31 @@ mod tests {
         assert_eq!(
             lines,
             vec![
-                refused("notes.txt", Refusal::NotPdf),
-                refused("brev.pdf", Refusal::NotRecognized),
-                refused(
+                line("notes.txt", Outcome::Refused(Refusal::NotPdf)),
+                line("brev.pdf", Outcome::ToFile(None)),
+                line(
                     "dkb.pdf",
-                    Refusal::NoAccount {
+                    Outcome::ToFile(Some(ReadStatement {
                         bank: "DKB".into(),
                         number: "1012345678".into(),
-                    }
+                        period: period("2023-07-05", "2023-10-04"),
+                    }))
                 ),
-                UploadLine {
-                    file: "januar.pdf".into(),
-                    outcome: Outcome::Filed(dnb_current()),
-                },
+                line("januar.pdf", Outcome::Filed(dnb_current())),
             ]
         );
-        assert_eq!(archive(&app).await, vec![archive_of_dnb_current()]);
+        // Each kept whole; nothing of the refused file is left behind.
+        assert_eq!(
+            archive(&app).await,
+            vec![
+                "DKB/DE22120300001012345678/2023-07-05_2023-10-04.pdf".into(),
+                archive_of_dnb_current(),
+                format!(
+                    "to-file/{}.pdf",
+                    hex::encode(&Sha256::digest(bank_document())[..8])
+                ),
+            ]
+        );
         let leftovers: Vec<_> = std::fs::read_dir(app.data.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -547,20 +256,6 @@ mod tests {
 
     fn archive_of_dnb_current() -> String {
         "DNB/NO1212345678903/2025-01-01_2025-01-31.pdf".into()
-    }
-
-    /// The sample `name`, with `from` put in place of `to` in its text: the
-    /// same statement, changed where it says what it is. The samples keep
-    /// their text uncompressed, so the bytes stay where they were.
-    fn changed(name: &str, from: &str, to: &str) -> Vec<u8> {
-        assert_eq!(from.len(), to.len());
-        let mut bytes = sample(name);
-        let at = bytes
-            .windows(from.len())
-            .position(|window| window == from.as_bytes())
-            .unwrap_or_else(|| panic!("{from} is not in {name}"));
-        bytes[at..at + from.len()].copy_from_slice(to.as_bytes());
-        bytes
     }
 
     #[tokio::test]
@@ -583,7 +278,7 @@ mod tests {
         let already_there = |file: &str| UploadLine {
             file: file.into(),
             outcome: Outcome::AlreadyThere {
-                filing: dnb_current(),
+                place: Place::Filed(dnb_current()),
                 file: "januar.pdf".into(),
             },
         };
@@ -599,7 +294,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_same_file_again_is_already_there_even_once_its_account_lost_its_number() {
+    async fn the_same_file_again_is_already_there_even_once_its_account_lost_its_number_and_it_waits_to_be_filed()
+     {
         let app = app(&history(accounts())).await;
         upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
         let mut without_number = accounts();
@@ -613,10 +309,11 @@ mod tests {
         assert_eq!(
             lines[0].outcome,
             Outcome::AlreadyThere {
-                filing: Filing {
-                    account: None,
-                    ..dnb_current()
-                },
+                place: Place::ToFile(Some(ReadStatement {
+                    bank: "DNB".into(),
+                    number: "1234.56.78903".into(),
+                    period: period("2025-01-01", "2025-01-31"),
+                })),
                 file: "januar.pdf".into(),
             }
         );
@@ -634,13 +331,7 @@ mod tests {
 
         assert_eq!(
             lines[0].outcome,
-            Outcome::Filed(filing(
-                "DKB",
-                "DKB-Cash",
-                "1012345678",
-                "2022-12-31",
-                "2023-01-26"
-            ))
+            Outcome::Filed(filing("DKB", "DKB-Cash", "2022-12-31", "2023-01-26"))
         );
         assert_eq!(archive(&app).await.len(), 2);
         app.ledger.close().await.unwrap();
@@ -671,34 +362,6 @@ mod tests {
         app.ledger.close().await.unwrap();
     }
 
-    #[test]
-    fn an_account_number_matches_the_iban_it_is_contained_in_and_no_other() {
-        let statement = ("1003088091", "DE81120300001003088091");
-        assert!(has_number("1003088091", statement.0, statement.1));
-        assert!(has_number(
-            "DE81 1203 0000 1003 0880 91",
-            statement.0,
-            statement.1
-        ));
-        assert!(has_number(
-            "1226.56.04461",
-            "NO9112265604461",
-            "NO9112265604461"
-        ));
-        assert!(!has_number("1003088092", statement.0, statement.1));
-        assert!(!has_number(
-            "3088091",
-            "DE81120300001003088091",
-            "DE81120300001003088091"
-        ));
-        assert!(!has_number(
-            "DE81120300001003088092",
-            statement.0,
-            statement.1
-        ));
-        assert!(!has_number("", statement.0, statement.1));
-    }
-
     #[tokio::test]
     async fn converting_again_keeps_the_archive_under_the_accounts_with_their_numbers() {
         let app = app(&history(accounts())).await;
@@ -716,10 +379,10 @@ mod tests {
         assert_eq!(
             lines[0].outcome,
             Outcome::AlreadyThere {
-                filing: Filing {
+                place: Place::Filed(Filing {
                     account: Some("DNB Pluss brukskonto".into()),
                     ..dnb_current()
-                },
+                }),
                 file: "januar.pdf".into(),
             }
         );
@@ -767,7 +430,10 @@ mod tests {
 
         let lines = upload(&app, &[("tung.bin", &heavy)]).await;
 
-        assert_eq!(lines, vec![refused("tung.bin", Refusal::NotPdf)]);
+        assert_eq!(
+            lines,
+            vec![line("tung.bin", Outcome::Refused(Refusal::NotPdf))]
+        );
         app.ledger.close().await.unwrap();
     }
 
@@ -798,7 +464,8 @@ mod tests {
     /// ```
     ///
     /// Every statement is filed under an account, or is already there as
-    /// another file of the same statement; none is refused.
+    /// another file of the same statement; none is refused or left to file,
+    /// and of each the opening balance is read (US-19).
     #[tokio::test]
     #[ignore = "needs the owner's real statements and KMyMoney file"]
     async fn real_statements_are_each_filed_under_an_account() {
@@ -821,9 +488,15 @@ mod tests {
         let mut refused = Vec::new();
         let mut filed: std::collections::BTreeMap<String, usize> = Default::default();
         let mut already_there = 0;
+        let mut no_opening = Vec::new();
         for pdf in &pdfs {
             let name = pdf.file_name().unwrap().to_string_lossy().to_string();
-            let line = upload(&app, &[(&name, &std::fs::read(pdf).unwrap())]).await;
+            let bytes = std::fs::read(pdf).unwrap();
+            // What a new account made from it would start at (US-19).
+            if recognition::recognize(&bytes).is_some_and(|s| s.opening.is_none()) {
+                no_opening.push(pdf.display().to_string());
+            }
+            let line = upload(&app, &[(&name, &bytes)]).await;
             match &line[0].outcome {
                 Outcome::Filed(filing) => {
                     *filed.entry(filing.account.clone().unwrap()).or_default() += 1;
@@ -835,13 +508,20 @@ mod tests {
                 Outcome::Refused(refusal) => {
                     refused.push(format!("{}: {refusal:?}", pdf.display()))
                 }
+                Outcome::ToFile(read) => {
+                    refused.push(format!("{}: to file, read as {read:?}", pdf.display()))
+                }
             }
         }
         for (account, count) in &filed {
             println!("{count:4} filed under {account}");
         }
-        println!("{already_there:4} already there; {} refused", refused.len());
+        println!(
+            "{already_there:4} already there; {} not filed",
+            refused.len()
+        );
         assert_eq!(refused, Vec::<String>::new());
+        assert_eq!(no_opening, Vec::<String>::new());
         assert_eq!(filed.values().sum::<usize>() + already_there, pdfs.len());
         app.ledger.close().await.unwrap();
     }

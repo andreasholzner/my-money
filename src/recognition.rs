@@ -21,9 +21,13 @@ pub struct Statement {
     /// The account's IBAN, without spaces.
     pub iban: String,
     pub period: Period,
+    /// The balance the period starts from, with the account's currency: what
+    /// a new account made from the statement starts at (US-19). `None` where
+    /// the statement could not be read that far.
+    pub opening: Option<Money>,
 }
 
-use my_money_types::Period;
+use my_money_types::{Money, Period};
 
 impl Bank {
     /// The bank's name, as the app shows it.
@@ -71,16 +75,23 @@ fn dnb(lines: &[&str]) -> Option<Statement> {
         .to_string();
     let iban = iban(after(lines, "Internasjonalt kontonummer (IBAN)")?)?;
     let end = date(first_word(after(lines, "Ny saldo per")?)?)?;
-    let start = match after(lines, "Saldo forrige utskrift") {
-        Some(previous) => Some(day_after(first_word(previous)?)?),
-        None if lines.iter().any(|l| l.starts_with("Ny konto")) => None,
-        None => return None,
+    let (start, opening) = match after(lines, "Saldo forrige utskrift") {
+        Some(previous) => {
+            let mut words = previous.split_whitespace();
+            let start = day_after(words.next()?)?;
+            (Some(start), currency_and_amount(words))
+        }
+        None => (
+            None,
+            currency_and_amount(after(lines, "Ny konto")?.split_whitespace()),
+        ),
     };
     Some(Statement {
         bank: Bank::Dnb,
         number,
         iban,
         period: Period { start, end },
+        opening,
     })
 }
 
@@ -98,6 +109,14 @@ fn n26(lines: &[&str]) -> Option<Statement> {
         return None;
     }
     let iban = iban(iban_text)?;
+    // "Dein alter Kontostand +1.000,00€", on the summary's page.
+    let opening = after(lines, "Dein alter Kontostand")
+        .and_then(|balance| balance.strip_suffix('€'))
+        .and_then(amount)
+        .map(|amount| Money {
+            currency: "EUR".into(),
+            amount,
+        });
     Some(Statement {
         bank: Bank::N26,
         number: iban.clone(),
@@ -106,6 +125,7 @@ fn n26(lines: &[&str]) -> Option<Statement> {
             start: Some(date(start)?),
             end: date(end)?,
         },
+        opening,
     })
 }
 
@@ -131,6 +151,7 @@ fn dkb(lines: &[&str]) -> Option<Statement> {
                 start: Some(date(start)?),
                 end: date(first_word(end)?)?,
             },
+            opening: dkb_old_opening(lines),
         });
     }
     let mut account = after(lines, "Girokonto")?.split(',');
@@ -144,6 +165,16 @@ fn dkb(lines: &[&str]) -> Option<Statement> {
         l.strip_prefix("Kontostand am")
             .filter(|r| r.contains(" um "))
     })?;
+    // "Kontostand am 04.07.2023, Auszug Nr.    5               1.000,00":
+    // the balance is the last word, in the euros the table heads say.
+    let opening_balance = opening
+        .split_whitespace()
+        .last()
+        .and_then(amount)
+        .map(|amount| Money {
+            currency: "EUR".into(),
+            amount,
+        });
     Some(Statement {
         bank: Bank::Dkb,
         number,
@@ -152,7 +183,64 @@ fn dkb(lines: &[&str]) -> Option<Statement> {
             start: Some(day_after(first_word(opening)?.trim_end_matches(','))?),
             end: date(first_word(closing)?)?,
         },
+        opening: opening_balance,
     })
+}
+
+/// The opening balance of DKB's statement until 2023: under "ALTER
+/// KONTOSTAND" and "NEUER KONTOSTAND" come both balances, the old first, each
+/// marked H (credit) or S (debit), and then their currency.
+fn dkb_old_opening(lines: &[&str]) -> Option<Money> {
+    let at = lines.iter().position(|l| *l == "NEUER KONTOSTAND")?;
+    let (balance, mark) = lines.get(at + 1)?.rsplit_once(' ')?;
+    let amount = amount(balance)?;
+    let amount = match mark {
+        "H" => amount,
+        "S" => -amount,
+        _ => return None,
+    };
+    let currency = lines.get(at + 3)?;
+    let shaped = currency.len() == 3 && currency.bytes().all(|b| b.is_ascii_uppercase());
+    shaped.then(|| Money {
+        currency: currency.to_string(),
+        amount,
+    })
+}
+
+/// A currency's code followed by an amount, as DNB prints a balance: "NOK
+/// 12.345,67".
+fn currency_and_amount<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<Money> {
+    let currency = words.next()?;
+    if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
+        return None;
+    }
+    Some(Money {
+        currency: currency.into(),
+        amount: amount(words.next()?)?,
+    })
+}
+
+/// An amount printed the German or Norwegian way, "-1.234,56" or
+/// "+1.000,00", in cents (øre).
+fn amount(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let (negative, digits) = match text
+        .strip_prefix('-')
+        .or_else(|| text.strip_prefix('\u{2212}'))
+    {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (whole, cents) = digits.split_once(',')?;
+    if cents.len() != 2 || whole.is_empty() {
+        return None;
+    }
+    let whole: String = whole.chars().filter(|c| *c != '.').collect();
+    if !whole.bytes().all(|b| b.is_ascii_digit()) || !cents.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let value = whole.parse::<i64>().ok()?.checked_mul(100)? + cents.parse::<i64>().ok()?;
+    Some(if negative { -value } else { value })
 }
 
 /// The rest of the first line that starts with `label`.
@@ -202,6 +290,8 @@ fn day_after(text: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+// Amounts in cents, written as whole units and hundredths: 1_234_50.
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
 
@@ -211,6 +301,13 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         );
         std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+    }
+
+    fn money(currency: &str, amount: i64) -> Money {
+        Money {
+            currency: currency.into(),
+            amount,
+        }
     }
 
     fn period(start: &str, end: &str) -> Period {
@@ -229,6 +326,7 @@ mod tests {
                 number: "1234.56.78903".into(),
                 iban: "NO1212345678903".into(),
                 period: period("2025-01-01", "2025-01-31"),
+                opening: Some(money("NOK", 12_345_67)),
             })
         );
     }
@@ -242,6 +340,7 @@ mod tests {
                 number: "1234.60.11112".into(),
                 iban: "NO3412346011112".into(),
                 period: period("2025-01-01", "2025-12-31"),
+                opening: Some(money("NOK", 100_000_00)),
             })
         );
     }
@@ -255,6 +354,7 @@ mod tests {
                 number: "1234.60.33334".into(),
                 iban: "NO7812346033334".into(),
                 period: period("2025-01-01", "2025-12-31"),
+                opening: Some(money("NOK", 100_000_00)),
             })
         );
     }
@@ -271,6 +371,7 @@ mod tests {
                     start: None,
                     end: "2025-12-01".into(),
                 },
+                opening: Some(money("NOK", 0)),
             })
         );
     }
@@ -284,6 +385,7 @@ mod tests {
                 number: "DE11100110012600000001".into(),
                 iban: "DE11100110012600000001".into(),
                 period: period("2025-01-01", "2025-01-31"),
+                opening: Some(money("EUR", 1_000_00)),
             })
         );
     }
@@ -297,6 +399,7 @@ mod tests {
                 number: "1012345678".into(),
                 iban: "DE22120300001012345678".into(),
                 period: period("2022-12-31", "2023-01-24"),
+                opening: Some(money("EUR", 1_000_00)),
             })
         );
     }
@@ -310,6 +413,7 @@ mod tests {
                 number: "1012345678".into(),
                 iban: "DE22120300001012345678".into(),
                 period: period("2023-07-05", "2023-10-04"),
+                opening: Some(money("EUR", 1_000_00)),
             })
         );
     }
