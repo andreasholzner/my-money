@@ -1,8 +1,12 @@
 // US-11, US-12, run after every other test (see playwright.config.ts): a
 // dismissed line stays away on the server for every device, and a confirmed
 // backup ends the reminder, so either changes what the other tests see.
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { STATE_FILE } from "../server";
+
+/** Whether the bell is greyed out, as it is with nothing due. */
+const greyed = async (bell: Locator) =>
+  bell.evaluate((element) => getComputedStyle(element).filter.includes("grayscale"));
 
 test.describe.configure({ mode: "serial" });
 
@@ -11,18 +15,23 @@ test.describe.configure({ mode: "serial" });
 test("a dismissed line stays away, after a reload and in another window", async ({ page, browser }) => {
   await page.goto("/");
   const notifications = page.getByRole("button", { name: "Zu erledigen" });
+  await expect(notifications.locator(".count")).toHaveText("1");
+  expect(await greyed(notifications)).toBe(false);
   await notifications.click();
   const panel = page.locator("#things-to-do");
 
   await panel.getByRole("button", { name: "Ausblenden" }).click();
 
-  await expect(panel.locator("li")).toHaveCount(0);
-  await expect(panel).toHaveText("Nichts zu erledigen.");
+  // The last line gone, the panel closes by itself, and the bell is greyed.
+  await expect(panel).toBeHidden();
+  await expect(notifications).toHaveAttribute("aria-expanded", "false");
   await expect(notifications.locator(".count")).toHaveCount(0);
+  await expect.poll(() => greyed(notifications)).toBe(true);
 
   await page.reload();
   await expect(page.locator("h1")).toHaveText("Übersicht");
-  await expect(page.getByRole("button", { name: "Zu erledigen" }).locator(".count")).toHaveCount(0);
+  await expect(notifications.locator(".count")).toHaveCount(0);
+  expect(await greyed(notifications)).toBe(true);
 
   const other = await browser.newContext({ storageState: STATE_FILE });
   const second = await other.newPage();

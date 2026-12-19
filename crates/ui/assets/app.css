@@ -25,6 +25,7 @@ header .notifications .count {
   position: absolute; top: 0.1rem; right: 0.1rem; min-width: 1.1rem; padding: 0 0.25rem; box-sizing: border-box;
   border-radius: 0.55rem; background: #b3261e; color: #fff; font-size: 0.75rem; line-height: 1.1rem; text-align: center;
 }
+header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 #things-to-do {
   position: absolute; top: 100%; right: 0; z-index: 1; box-sizing: border-box; width: min(24rem, 100%);
   padding: 0.5rem 1rem; background: #fff; border: 1px solid #ddd; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);

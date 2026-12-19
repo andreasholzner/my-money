@@ -248,11 +248,11 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 **In progress 🚧** — As the owner, I want what most likely needs doing shown as notifications inside the app, so the app never has to notify me outside it.
 
 **Acceptance criteria:**
-- Every screen's header has a notifications icon with the number of lines due; with none due it shows no number.
+- Every screen's header has a notifications icon with the number of lines due; with none due it shows no number and is greyed out.
 - Tapping it opens a panel with one line per kind of task, each with a count (or, for the backup, an age) and a link to the screen where it gets done, in a fixed order. A kind with nothing to do has no line; with nothing to do at all, the panel says so in one sentence.
-- Every line can be dismissed and is then no longer counted. It then stays away on every device until the app has been idle and stopped; on the next use it is back if still due. A dismissed line stays away for the rest of that use even if its count changes.
+- Every line can be dismissed and is then no longer counted. It then stays away on every device until the app has been idle and stopped; on the next use it is back if still due. A dismissed line stays away for the rest of that use even if its count changes. Dismissing the last line closes the panel.
 
-**Notes:** The kinds come from other stories: an overdue backup (US-12), missing statements (US-30), unreconciled statements (US-34), transactions to review (US-40), open transfers (US-48). The first version has only the backup's line. Dismissing is held only while the app runs, so nothing about it is stored. Notifications rather than a list on the start screen, which is the overview of US-70 (owner, 2026-12-18).
+**Notes:** The kinds come from other stories: an overdue backup (US-12), missing statements (US-30), unreconciled statements (US-34), transactions to review (US-40), open transfers (US-48). The first version has only the backup's line. Dismissing is held only while the app runs, so nothing about it is stored. Notifications rather than a list on the start screen, which is the overview of US-70 (owner, 2026-12-18). The icon greyed out with nothing due, so it does not look too important, and the panel closing after the last line is dismissed (owner, 2026-12-19).
 
 The notifications icon goes into the header that the overview (US-70) brings with the single-page app.
 

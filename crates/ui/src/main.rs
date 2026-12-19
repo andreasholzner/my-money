@@ -141,7 +141,8 @@ fn Frame() -> Element {
             }
             Link { class: "home", to: Route::OverviewScreen {}, "MyMoney" }
             button {
-                class: "notifications",
+                // Greyed out with nothing due, so it does not draw the eye.
+                class: if due > 0 { "notifications" } else { "notifications idle" },
                 r#type: "button",
                 aria_label: texts.things_to_do,
                 aria_expanded: panel_open(),
@@ -185,10 +186,16 @@ fn Frame() -> Element {
                                             aria_label: texts.dismiss,
                                             onclick: {
                                                 let kind = line.kind();
+                                                let last = lines.len() == 1;
                                                 move |_| async move {
-                                                let _ = api::dismiss(kind).await;
-                                                things_to_do.restart();
-                                            }},
+                                                    // The last line gone, the panel has
+                                                    // nothing more to show: it closes.
+                                                    if api::dismiss(kind).await.is_ok() && last {
+                                                        panel_open.set(false);
+                                                    }
+                                                    things_to_do.restart();
+                                                }
+                                            },
                                             "×"
                                         }
                                     }
