@@ -601,6 +601,8 @@ This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.
 
 **Notes:** Asked for after US-70 (owner, 2026-12-18).
 
+A closed account that still holds money in a currency no open account is in leaves that money out of the net worth until the closed accounts are shown; that is wanted (owner, 2026-12-19).
+
 ## Securities
 
 ### US-54 — Convert KMyMoney securities
