@@ -11,7 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Redirect, Response},
-    routing::{delete, get, post},
+    routing::{get, post},
 };
 use my_money_types::Settings;
 use serde::Deserialize;
@@ -24,6 +24,7 @@ use crate::accounts;
 use crate::auth::{self, Auth};
 use crate::backup;
 use crate::conversion;
+use crate::filed;
 use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
@@ -53,7 +54,11 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             post(statements::upload).layer(DefaultBodyLimit::max(statements::BODY_LIMIT)),
         )
         .route(my_money_types::TO_FILE_PATH, get(to_file::list))
-        .route(my_money_types::DOCUMENT_ROUTE, delete(to_file::delete))
+        .route(my_money_types::ARCHIVE_PATH, get(filed::list))
+        .route(
+            my_money_types::DOCUMENT_ROUTE,
+            get(filed::document).delete(to_file::delete),
+        )
         .route(my_money_types::DOCUMENT_PDF_ROUTE, get(to_file::pdf))
         .route(my_money_types::FILING_ROUTE, post(to_file::file))
         .route(
@@ -86,6 +91,8 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(auth::SETTINGS_PATH, get(spa_page))
         .route(auth::UPLOAD_PATH, get(spa_page))
         .route(auth::TO_FILE_PATH, get(spa_page))
+        .route(auth::ARCHIVE_PATH, get(spa_page))
+        .route(auth::ARCHIVED_DOCUMENT_ROUTE, get(spa_page))
         .nest_service("/assets", hashed_files(spa_dir.join("assets")))
         .with_state(spa_dir)
         .layer(middleware::from_fn_with_state(auth, auth::gate))
@@ -161,20 +168,28 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them. The app's screens too, see
 /// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 6] = [
+const SWITCHABLE_SCREENS: [&str; 7] = [
     "/",
     auth::LOGIN_PATH,
     auth::SETUP_PATH,
     auth::SETTINGS_PATH,
     auth::UPLOAD_PATH,
     auth::TO_FILE_PATH,
+    auth::ARCHIVE_PATH,
 ];
 
-/// Whether `path` is a screen of the single-page app other than its start:
-/// an account's transactions, `/accounts/<id>`, possibly from a row on,
-/// `?at=<row>`.
+/// Whether `path` is a screen of the single-page app with an id in it: an
+/// account's transactions, `/accounts/<id>`, possibly from a row on,
+/// `?at=<row>`; the archive, at an account's documents if given,
+/// `/archive?account=<id>`; a document of the archive, `/archive/<id>`.
 fn is_an_app_screen(path: &str) -> bool {
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    if let Some(account) = path.strip_prefix("/archive?account=") {
+        return account.is_empty() || digits(account);
+    }
+    if let Some(document) = path.strip_prefix("/archive/") {
+        return digits(document);
+    }
     let Some(rest) = path.strip_prefix("/accounts/") else {
         return false;
     };
@@ -1412,6 +1427,10 @@ mod tests {
             "/to-file",
             "/accounts/12",
             "/accounts/12?at=345",
+            "/archive",
+            "/archive?account=",
+            "/archive?account=12",
+            "/archive/34",
         ] {
             let response = switch_language(&app, "nb", back).await;
             assert_eq!(response.headers()[header::LOCATION], back);
@@ -1433,6 +1452,9 @@ mod tests {
             "/accounts/",
             "/accounts/12/../../x",
             "/accounts/12?at=//example.com",
+            "/archive/",
+            "/archive?account=//example.com",
+            "/archive/34/../x",
         ] {
             let response = switch_language(&app, "de", back).await;
             assert_eq!(response.status(), StatusCode::SEE_OTHER, "{back}");
@@ -1833,6 +1855,9 @@ mod tests {
             "/settings",
             "/upload",
             "/to-file",
+            "/archive",
+            "/archive?account=7",
+            "/archive/3",
         ] {
             let response = get(&app, path, Some(&session)).await;
             assert_eq!(response.status(), StatusCode::OK, "{path}");

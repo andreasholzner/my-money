@@ -63,6 +63,24 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 .document-to-file .delete { background: none; border: 1px solid #b3261e; color: #b3261e; }
 .document-to-file [role="alert"] { color: #b3261e; }
 .account-number, .account-iban { color: #555; margin: 0 0 0.25rem; }
+.account-archive { margin: 0 0 0.5rem; }
+
+/* US-20: the archive, each account's documents folded away under it; a
+   document opened shows its PDF beside how it is filed where there is room,
+   and only the link on the phone, whose browsers show no PDF in a page. */
+.archive-bank h2 { margin: 1.5rem 0 0.25rem; }
+.archive-account summary { display: flex; gap: 0.5rem; padding: 0.6rem 0; border-bottom: 1px solid #eee; cursor: pointer; }
+.archive-account summary .name { flex: 1; }
+.archive-account summary .count { color: #555; }
+.archive-account.closed summary, .archive-account.no-account summary { color: #777; }
+.archive-documents li a { display: block; padding: 0.6rem 0 0.6rem 1rem; border-bottom: 1px solid #eee; }
+.archived-document p { margin: 0.25rem 0; }
+.archived-document .filed-by, .archived-document .uploaded { color: #555; }
+.archived-document .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0.75rem 0; }
+.archived-document .pdf { width: 100%; height: 80vh; border: 1px solid #ddd; }
+@media (max-width: 40rem) {
+  .archived-document .pdf { display: none; }
+}
 
 ul { list-style: none; padding: 0; margin: 0; }
 .net-worth li { font-size: 1.2rem; font-weight: bold; }

@@ -179,6 +179,23 @@ pub fn bank_document() -> Vec<u8> {
     .unwrap()
 }
 
+/// The bank document, with `n` put in its text: another one.
+pub fn another_bank_document(n: u8) -> Vec<u8> {
+    let mut bytes = bank_document();
+    let at = bytes.windows(10).position(|w| w == b"Renteendri").unwrap();
+    bytes[at] = b'0' + n;
+    bytes
+}
+
+/// The id of the document kept with the bytes `of`.
+pub async fn id_of(app: &App, of: &[u8]) -> i64 {
+    sqlx::query_scalar("SELECT id FROM document WHERE sha256 = ?")
+        .bind(<sha2::Sha256 as sha2::Digest>::digest(of).to_vec())
+        .fetch_one(app.ledger.pool())
+        .await
+        .unwrap()
+}
+
 /// The sample `name`, with `to` put in place of `from` in its text: the
 /// same statement, changed where it says what it is. The samples keep
 /// their text uncompressed, so the bytes stay where they were.

@@ -67,6 +67,12 @@ pub const SETTINGS_PATH: &str = "/settings";
 pub const UPLOAD_PATH: &str = "/upload";
 /// The list of documents to file (US-19), a screen of the single-page app.
 pub const TO_FILE_PATH: &str = "/to-file";
+/// The statement archive (US-20), a screen of the single-page app, also
+/// opened at an account's documents, `?account=<id>`.
+pub const ARCHIVE_PATH: &str = "/archive";
+/// A document of the archive (US-20), a screen of the single-page app: the
+/// route, as the server declares it.
+pub const ARCHIVED_DOCUMENT_ROUTE: &str = "/archive/{id}";
 /// Where a new API key is made, which ends the old one.
 pub const API_KEY_PATH: &str = "/settings/api-key";
 

@@ -132,6 +132,9 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     }
                 },
             }
+            p { class: "account-archive",
+                Link { to: Route::ArchiveScreen { account: summary.id.to_string() }, {texts.documents_in_archive} }
+            }
         }
         div { class: "tools",
             label { class: "search",

@@ -120,6 +120,14 @@ pub async fn document(ledger: &Ledger, id: i64) -> sqlx::Result<Option<Document>
         .await
 }
 
+/// Every document filed by the app or by hand, as recorded: whether it is
+/// still filed depends on the accounts (see [`Document::place`]).
+pub async fn filed(ledger: &Ledger) -> sqlx::Result<Vec<Document>> {
+    sqlx::query_as("SELECT * FROM document WHERE filing IS NOT NULL")
+        .fetch_all(ledger.pool())
+        .await
+}
+
 /// Every document that waits in the list to file, oldest upload first.
 pub async fn to_file(ledger: &Ledger) -> sqlx::Result<Vec<Document>> {
     let accounts = accounts(ledger).await?;
@@ -136,11 +144,13 @@ pub async fn to_file(ledger: &Ledger) -> sqlx::Result<Vec<Document>> {
 /// An account of the ledger, as filing sees it.
 #[derive(Debug, sqlx::FromRow)]
 pub struct Account {
+    pub id: i64,
     pub name: String,
     pub bank: Option<String>,
     pub number: Option<String>,
     pub iban: Option<String>,
     pub depot: bool,
+    pub closed: bool,
 }
 
 impl Account {
@@ -155,7 +165,7 @@ impl Account {
 
 /// The ledger's accounts, in the order they were made.
 pub async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
-    sqlx::query_as("SELECT name, bank, number, iban, depot FROM account ORDER BY id")
+    sqlx::query_as("SELECT id, name, bank, number, iban, depot, closed FROM account ORDER BY id")
         .fetch_all(ledger.pool())
         .await
 }

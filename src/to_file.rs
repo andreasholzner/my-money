@@ -4,7 +4,7 @@
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use my_money_types::{AccountChoice, DocumentToFile, FileAs, FilingProblem, Kind, Period, ToFile};
@@ -25,14 +25,26 @@ pub async fn list(State(ledger): State<Ledger>) -> Response {
 }
 
 /// GET [`my_money_types::DOCUMENT_PDF_ROUTE`]: the document's PDF, to show
-/// in the browser.
+/// in the browser (US-19, US-20).
 pub async fn pdf(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response {
     let opened = async {
         let Some(document) = archive::document(&ledger, id).await? else {
             return anyhow::Ok(None);
         };
         let file = tokio::fs::File::open(ledger.archive_dir().join(&document.path)).await?;
-        Ok(Some(crate::backup::stream(file, "application/pdf").await?))
+        let mut response = crate::backup::stream(file, "application/pdf").await?;
+        // Shown in the browser; saved, or opened by the phone's own viewer,
+        // under its name in the archive rather than the address's last part.
+        let name = document.path.rsplit('/').next().unwrap_or_default();
+        let name: String = name
+            .chars()
+            .filter(|c| c.is_ascii_graphic() && *c != '"' && *c != '\\')
+            .collect();
+        response.headers_mut().insert(
+            header::CONTENT_DISPOSITION,
+            HeaderValue::from_str(&format!("inline; filename=\"{name}\""))?,
+        );
+        Ok(Some(response))
     };
     match opened.await {
         Ok(Some(response)) => response,
@@ -483,14 +495,6 @@ mod tests {
         app.ledger.close().await.unwrap();
     }
 
-    async fn id_of(app: &App, sha_of: &[u8]) -> i64 {
-        sqlx::query_scalar("SELECT id FROM document WHERE sha256 = ?")
-            .bind(<sha2::Sha256 as sha2::Digest>::digest(sha_of).to_vec())
-            .fetch_one(app.ledger.pool())
-            .await
-            .unwrap()
-    }
-
     #[tokio::test]
     async fn a_document_in_the_list_can_be_deleted_but_not_one_filed() {
         let app = app(&history(without_dkb())).await;
@@ -536,14 +540,6 @@ mod tests {
     async fn file(app: &App, id: i64, how: serde_json::Value) -> (StatusCode, String) {
         let response = request(app, "POST", &my_money_types::filing_path(id), Some(&how)).await;
         (response.status(), text(response).await)
-    }
-
-    /// The bank document, with `n` put in its text: another one.
-    fn another_bank_document(n: u8) -> Vec<u8> {
-        let mut bytes = bank_document();
-        let at = bytes.windows(10).position(|w| w == b"Renteendri").unwrap();
-        bytes[at] = b'0' + n;
-        bytes
     }
 
     #[tokio::test]

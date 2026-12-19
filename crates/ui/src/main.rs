@@ -9,6 +9,7 @@ use wasm_bindgen::{JsCast, closure::Closure};
 
 mod account;
 mod api;
+mod archive;
 mod overview;
 mod settings;
 mod texts;
@@ -16,6 +17,7 @@ mod to_file;
 mod upload;
 
 use account::AccountScreen;
+use archive::{ArchiveScreen, DocumentScreen};
 use overview::OverviewScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
@@ -48,6 +50,13 @@ enum Route {
         /// The documents to file (US-19).
         #[route("/to-file")]
         ToFileScreen {},
+        /// The statement archive (US-20); at an account's documents, if
+        /// given, where its page leads.
+        #[route("/archive?:account")]
+        ArchiveScreen { account: String },
+        /// A document of the archive (US-20).
+        #[route("/archive/:id")]
+        DocumentScreen { id: i64 },
 }
 
 fn main() {
@@ -173,6 +182,7 @@ fn Frame() -> Element {
                 // on the form would keep Dioxus from sending it.
                 nav { id: "menu",
                     Link { to: Route::UploadScreen {}, onclick: move |_| menu_open.set(false), {texts.upload} }
+                    Link { to: Route::ArchiveScreen { account: String::new() }, onclick: move |_| menu_open.set(false), {texts.archive} }
                     Link { to: Route::SettingsScreen {}, onclick: move |_| menu_open.set(false), {texts.settings} }
                     form { method: "post", action: "/language", class: "language",
                         input { r#type: "hidden", name: "language", value: other.code() }

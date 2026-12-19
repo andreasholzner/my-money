@@ -4,10 +4,10 @@
 
 use gloo_net::http::Request;
 use my_money_types::{
-    DEVICE_PATH, Device, FileAs, FilingProblem, OVERVIEW_PATH, Overview, SETTINGS_PATH,
-    STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo,
-    ThingsToDoQuery, ToFile, TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version,
-    dismiss_path, document_path, filing_path, transactions_path,
+    ARCHIVE_PATH, Archive, ArchivedDocument, DEVICE_PATH, Device, FileAs, FilingProblem,
+    OVERVIEW_PATH, Overview, SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH,
+    TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, TransactionPage, TransactionQuery,
+    UPLOAD_FIELD, Upload, Version, dismiss_path, document_path, filing_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -87,6 +87,16 @@ pub async fn transactions(
     } else {
         get(&format!("{path}?{query}")).await
     }
+}
+
+/// The statement archive (US-20).
+pub async fn archive() -> Result<Archive, Failed> {
+    get(ARCHIVE_PATH).await
+}
+
+/// A filed document of the archive (US-20).
+pub async fn archived_document(id: i64) -> Result<ArchivedDocument, Failed> {
+    get(&document_path(id)).await
 }
 
 /// The documents to file (US-19).

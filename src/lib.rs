@@ -9,6 +9,7 @@ pub mod backup;
 pub mod config;
 pub mod conversion;
 pub mod convert;
+pub mod filed;
 pub mod history;
 pub mod http;
 pub mod kmymoney;

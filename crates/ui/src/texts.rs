@@ -136,6 +136,24 @@ pub struct Texts {
     pub no_account_now: &'static str,
     /// The period of a first statement, which has no start: until its end.
     pub until: &'static str,
+    /// The statement archive (US-20) and the menu's way there.
+    pub archive: &'static str,
+    pub archive_empty: &'static str,
+    /// How many documents an account has in the archive.
+    pub documents: fn(usize) -> String,
+    /// A bank's documents that concern no account.
+    pub no_account_documents: &'static str,
+    /// The archive opened at an account that has no documents in it.
+    pub no_documents_for_account: &'static str,
+    /// An account's page, leading to its documents.
+    pub documents_in_archive: &'static str,
+    /// A document opened: where it is filed, and who filed it.
+    pub filed_under: &'static str,
+    pub recognized_by_app: &'static str,
+    pub filed_by_hand: &'static str,
+    /// Followed by the name of the file as it was uploaded.
+    pub uploaded_as: &'static str,
+    pub back_to_archive: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -260,6 +278,20 @@ const GERMAN: Texts = Texts {
     filing_failed: "Konnte nicht abgelegt werden.",
     no_account_now: "ohne Konto",
     until: "bis",
+    archive: "Archiv",
+    archive_empty: "Das Archiv ist leer.",
+    documents: |documents| match documents {
+        1 => "1 Dokument".to_string(),
+        n => format!("{n} Dokumente"),
+    },
+    no_account_documents: "Ohne Konto",
+    no_documents_for_account: "Dieses Konto hat keine Dokumente im Archiv.",
+    documents_in_archive: "Dokumente im Archiv",
+    filed_under: "Abgelegt unter",
+    recognized_by_app: "Von der App erkannt und abgelegt.",
+    filed_by_hand: "Von Hand abgelegt.",
+    uploaded_as: "Hochgeladen als",
+    back_to_archive: "Zum Archiv",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -384,6 +416,20 @@ const NORWEGIAN: Texts = Texts {
     filing_failed: "Kunne ikke arkiveres.",
     no_account_now: "uten konto",
     until: "til",
+    archive: "Arkiv",
+    archive_empty: "Arkivet er tomt.",
+    documents: |documents| match documents {
+        1 => "1 dokument".to_string(),
+        n => format!("{n} dokumenter"),
+    },
+    no_account_documents: "Uten konto",
+    no_documents_for_account: "Denne kontoen har ingen dokumenter i arkivet.",
+    documents_in_archive: "Dokumenter i arkivet",
+    filed_under: "Arkivert under",
+    recognized_by_app: "Gjenkjent og arkivert av appen.",
+    filed_by_hand: "Arkivert for hånd.",
+    uploaded_as: "Lastet opp som",
+    back_to_archive: "Til arkivet",
 };
 
 fn files_de(files: u32) -> String {
@@ -482,6 +528,19 @@ impl Texts {
             Kind::BankDocument(date) => language.format_date(date),
         };
         format!("{} · {account} · {when}", filing.bank)
+    }
+
+    /// A document as the archive lists it (US-20): "Kontoauszug
+    /// 01.01.2025–31.01.2025", "Bankdokument 20.02.2025".
+    pub fn entry(&self, language: Language, kind: &Kind) -> String {
+        match kind {
+            Kind::Statement(period) => {
+                format!("{} {}", self.statement, self.period(language, period))
+            }
+            Kind::BankDocument(date) => {
+                format!("{} {}", self.bank_document, language.format_date(date))
+            }
+        }
     }
 
     /// A statement's period: "01.01.2025–31.01.2025", or for a first
@@ -739,5 +798,35 @@ mod tests {
             norwegian.thing_to_do(&ThingToDo::ToFile { documents: 7 }),
             "7 dokumenter å arkivere"
         );
+    }
+
+    #[test]
+    fn a_document_of_the_archive_says_what_it_is_and_when_it_is_of() {
+        let statement = Kind::Statement(Period {
+            start: Some("2025-01-01".into()),
+            end: "2025-01-31".into(),
+        });
+        let german = texts(Language::German);
+        assert_eq!(
+            german.entry(Language::German, &statement),
+            "Kontoauszug 01.01.2025–31.01.2025"
+        );
+        assert_eq!(
+            german.entry(Language::German, &Kind::BankDocument("2025-02-20".into())),
+            "Bankdokument 20.02.2025"
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.entry(
+                Language::Norwegian,
+                &Kind::Statement(Period {
+                    start: None,
+                    end: "2025-01-31".into()
+                })
+            ),
+            "Kontoutskrift til 31.01.2025"
+        );
+        assert_eq!((german.documents)(1), "1 Dokument");
+        assert_eq!((norwegian.documents)(12), "12 dokumenter");
     }
 }

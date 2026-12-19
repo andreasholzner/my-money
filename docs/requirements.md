@@ -60,7 +60,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-17](#us-17--upload-statements-in-a-batch)                | ✅    | Upload statements in a batch                | [Statements](#statements)         |
 | [US-18](#us-18--recognize-uploaded-documents)                | ✅    | Recognize uploaded documents                | [Statements](#statements)         |
 | [US-19](#us-19--ask-when-recognition-fails)                  | ✅    | Ask when recognition fails                  | [Statements](#statements)         |
-| [US-20](#us-20--statement-archive)                           | 📋    | Statement archive                           | [Statements](#statements)         |
+| [US-20](#us-20--statement-archive)                           | 🚧    | Statement archive                           | [Statements](#statements)         |
 | [US-21](#us-21--file-bank-documents)                         | 📋    | File bank documents                         | [Statements](#statements)         |
 | [US-22](#us-22--refile-a-document)                           | 📋    | Refile a document                           | [Statements](#statements)         |
 | [US-23](#us-23--import-dnb-current-account-statements)       | 📋    | Import DNB current account statements       | [Statements](#statements)         |
@@ -427,7 +427,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-20 — Statement archive
 
-**Planned 📋** — As the owner, I want every uploaded statement kept and filed by bank, account and period, and openable as PDF, so I no longer keep my own archive.
+**In progress 🚧** — As the owner, I want every uploaded statement kept and filed by bank, account and period, and openable as PDF, so I no longer keep my own archive.
 
 **Acceptance criteria:**
 - The menu leads to the statement archive, grouped by bank and then by account, closed accounts included. Bank documents that concern no account are under their bank.

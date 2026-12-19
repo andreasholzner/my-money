@@ -31,14 +31,18 @@ pub const STATEMENTS_PATH: &str = "/api/statements";
 pub const UPLOAD_FIELD: &str = "file";
 /// Where the documents to file come from (US-19), as a [`ToFile`].
 pub const TO_FILE_PATH: &str = "/api/documents/to-file";
-/// A document of the list to file, which a `DELETE` removes (US-19): the
-/// route, as the server declares it, its `{id}` the document's.
+/// A document: a `GET` answers with an [`ArchivedDocument`] if it is filed
+/// (US-20); a `DELETE` removes one of the list to file (US-19). The route,
+/// as the server declares it, its `{id}` the document's.
 pub const DOCUMENT_ROUTE: &str = "/api/documents/{id}";
 /// A document as its PDF, to open in the browser (US-19).
 pub const DOCUMENT_PDF_ROUTE: &str = "/api/documents/{id}/pdf";
 /// Where a document of the list to file is filed: a `POST` of a [`FileAs`],
 /// answered `204`, or `422` with a [`FilingProblem`].
 pub const FILING_ROUTE: &str = "/api/documents/{id}/filing";
+
+/// The statement archive (US-20), as an [`Archive`].
+pub const ARCHIVE_PATH: &str = "/api/archive";
 
 /// [`DOCUMENT_ROUTE`] for one document.
 pub fn document_path(id: i64) -> String {
@@ -717,6 +721,58 @@ pub enum FilingProblem {
     /// The form does not fit the document: no such account, one with a
     /// number already, no bank, a date that is none.
     Invalid,
+}
+
+/// The statement archive (US-20): every filed document, by bank, then by
+/// account.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Archive {
+    /// By name.
+    pub banks: Vec<ArchiveBank>,
+}
+
+/// A bank's documents in the archive.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArchiveBank {
+    pub name: String,
+    /// The accounts at the bank with documents, closed ones included, by
+    /// name.
+    pub accounts: Vec<ArchiveAccount>,
+    /// The bank's documents that concern no account, newest first.
+    pub documents: Vec<ArchiveEntry>,
+}
+
+/// An account's documents in the archive.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArchiveAccount {
+    pub id: i64,
+    pub name: String,
+    pub closed: bool,
+    /// Newest first.
+    pub documents: Vec<ArchiveEntry>,
+}
+
+/// A document as the archive lists it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArchiveEntry {
+    pub id: i64,
+    pub kind: Kind,
+}
+
+/// A filed document, opened in the archive (US-20).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArchivedDocument {
+    pub id: i64,
+    /// The file's name, as the device had it.
+    pub file: String,
+    /// In UTC as RFC 3339 to the second.
+    pub uploaded_at: String,
+    pub filing: Filing,
+    /// The account's id, if it is filed under one.
+    pub account_id: Option<i64>,
+    /// Whether the app recognized it and read its filing from it; else the
+    /// owner filed it by hand.
+    pub recognized: bool,
 }
 
 /// The days a statement covers, `YYYY-MM-DD`, both included.

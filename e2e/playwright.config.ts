@@ -14,7 +14,8 @@ export default defineConfig({
   // them, one project after the other: the uploads, which leave documents to
   // file (US-19) among the things to do; the filing, which files or deletes
   // all of them, making and numbering accounts; and the "dismissing" (the
-  // things to do, the API key).
+  // things to do, the API key). The archive (US-20) is looked at once the
+  // filing is done.
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",
@@ -27,7 +28,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: /phone|upload|to-file|dismissing/,
+      testIgnore: /phone|upload|to-file|dismissing|archive/,
     },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /phone/ },
     {
@@ -41,6 +42,12 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /to-file/,
       dependencies: ["uploading"],
+    },
+    {
+      name: "archive",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /archive/,
+      dependencies: ["filing"],
     },
     {
       name: "dismissing",
