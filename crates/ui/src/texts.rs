@@ -1,7 +1,7 @@
 //! Every text the SPA shows, in German and in Norwegian (US-7). Bank texts,
 //! payees and account names are shown as they are, never translated.
 
-use my_money_types::{GroupKind, Language, ThingToDo};
+use my_money_types::{GroupKind, Language, ThingToDo, Upstream, Version};
 
 pub struct Texts {
     pub overview: &'static str,
@@ -48,6 +48,25 @@ pub struct Texts {
     /// Followed by the moment it was confirmed.
     pub backup_confirmed: &'static str,
     pub log_out_everywhere: &'static str,
+    /// The line when the server runs another version: tapping it reloads
+    /// (US-77).
+    pub new_version: &'static str,
+    /// The deploy's line: how many commits are not deployed (US-78).
+    pub not_deployed: fn(u64) -> String,
+    pub version: &'static str,
+    /// Followed by the app's version in the browser (US-77).
+    pub app_version: &'static str,
+    /// Followed by the version the server runs (US-78).
+    pub deployed_version: &'static str,
+    /// A version, short, before its date.
+    pub of: &'static str,
+    pub unknown_version: &'static str,
+    /// How the deployed version compares to the default branch (US-78).
+    pub upstream_same: &'static str,
+    pub upstream_newer: &'static str,
+    pub upstream_behind: fn(u64) -> String,
+    pub upstream_not_on_github: &'static str,
+    pub upstream_unknown: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -103,6 +122,24 @@ const GERMAN: Texts = Texts {
     make_api_key: "Neuen API-Schlüssel erstellen",
     backup_confirmed: "Letzte Sicherung bestätigt am",
     log_out_everywhere: "Auf allen Geräten abmelden",
+    new_version: "Neue Version da: neu laden",
+    not_deployed: |commits| match commits {
+        1 => "1 Commit nicht deployt".to_string(),
+        n => format!("{n} Commits nicht deployt"),
+    },
+    version: "Version",
+    app_version: "Diese App:",
+    deployed_version: "Auf dem Server:",
+    of: "vom",
+    unknown_version: "unbekannt",
+    upstream_same: "Gleich wie der Standard-Branch auf GitHub.",
+    upstream_newer: "Neuer als der Standard-Branch auf GitHub.",
+    upstream_behind: |commits| match commits {
+        1 => "1 Commit hinter dem Standard-Branch auf GitHub.".to_string(),
+        n => format!("{n} Commits hinter dem Standard-Branch auf GitHub."),
+    },
+    upstream_not_on_github: "Der Commit ist nicht auf GitHub.",
+    upstream_unknown: "GitHub konnte nicht gefragt werden.",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -158,6 +195,24 @@ const NORWEGIAN: Texts = Texts {
     make_api_key: "Lag ny API-nøkkel",
     backup_confirmed: "Siste sikkerhetskopi bekreftet",
     log_out_everywhere: "Logg ut på alle enheter",
+    new_version: "Ny versjon tilgjengelig: last inn på nytt",
+    not_deployed: |commits| match commits {
+        1 => "1 commit ikke deployet".to_string(),
+        n => format!("{n} commits ikke deployet"),
+    },
+    version: "Versjon",
+    app_version: "Denne appen:",
+    deployed_version: "På serveren:",
+    of: "fra",
+    unknown_version: "ukjent",
+    upstream_same: "Samme som standardgrenen på GitHub.",
+    upstream_newer: "Nyere enn standardgrenen på GitHub.",
+    upstream_behind: |commits| match commits {
+        1 => "1 commit bak standardgrenen på GitHub.".to_string(),
+        n => format!("{n} commits bak standardgrenen på GitHub."),
+    },
+    upstream_not_on_github: "Commiten er ikke på GitHub.",
+    upstream_unknown: "Kunne ikke spørre GitHub.",
 };
 
 pub fn texts(language: Language) -> &'static Texts {
@@ -175,6 +230,33 @@ impl Texts {
             ThingToDo::Backup {
                 days_ago: Some(days),
             } => (self.backup_days_ago)(*days),
+            ThingToDo::Reload => self.new_version.to_string(),
+            ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
+        }
+    }
+
+    /// A version as the settings show it, in `language`: "0123abc vom
+    /// 19.12.2026 um 17:19 UTC", or that it is not known.
+    pub fn version_of(&self, language: Language, version: Option<&Version>) -> String {
+        match version {
+            Some(version) => format!(
+                "{} {} {}",
+                version.short(),
+                self.of,
+                language.format_moment(&version.date)
+            ),
+            None => self.unknown_version.to_string(),
+        }
+    }
+
+    /// How the deployed version compares to the default branch.
+    pub fn upstream(&self, upstream: Upstream) -> String {
+        match upstream {
+            Upstream::Same => self.upstream_same.to_string(),
+            Upstream::Newer => self.upstream_newer.to_string(),
+            Upstream::Behind { commits } => (self.upstream_behind)(commits),
+            Upstream::NotOnGitHub => self.upstream_not_on_github.to_string(),
+            Upstream::Unknown => self.upstream_unknown.to_string(),
         }
     }
 
@@ -208,6 +290,88 @@ mod tests {
         assert_eq!(
             norwegian.thing_to_do(&none),
             "Ingen sikkerhetskopi bekreftet ennå"
+        );
+    }
+
+    #[test]
+    fn the_version_lines_say_to_reload_and_how_many_commits_are_not_deployed() {
+        let german = texts(Language::German);
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::Reload),
+            "Neue Version da: neu laden"
+        );
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::Deploy { commits: 1 }),
+            "1 Commit nicht deployt"
+        );
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::Deploy { commits: 12 }),
+            "12 Commits nicht deployt"
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::Reload),
+            "Ny versjon tilgjengelig: last inn på nytt"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::Deploy { commits: 3 }),
+            "3 commits ikke deployet"
+        );
+    }
+
+    #[test]
+    fn a_version_is_its_short_commit_and_the_commits_date() {
+        let version = Version {
+            commit: "0123456789abcdef0123456789abcdef01234567".into(),
+            date: "2026-12-19T17:19:59Z".into(),
+        };
+        let german = texts(Language::German);
+        assert_eq!(
+            german.version_of(Language::German, Some(&version)),
+            "0123456 vom 19.12.2026 um 17:19 UTC"
+        );
+        assert_eq!(german.version_of(Language::German, None), "unbekannt");
+        assert_eq!(
+            texts(Language::Norwegian).version_of(Language::Norwegian, Some(&version)),
+            "0123456 fra 19.12.2026 kl. 17:19 UTC"
+        );
+    }
+
+    #[test]
+    fn the_comparison_with_github_says_same_newer_behind_by_how_many_or_unknown() {
+        let german = texts(Language::German);
+        assert_eq!(
+            german.upstream(Upstream::Same),
+            "Gleich wie der Standard-Branch auf GitHub."
+        );
+        assert_eq!(
+            german.upstream(Upstream::Newer),
+            "Neuer als der Standard-Branch auf GitHub."
+        );
+        assert_eq!(
+            german.upstream(Upstream::Behind { commits: 1 }),
+            "1 Commit hinter dem Standard-Branch auf GitHub."
+        );
+        assert_eq!(
+            german.upstream(Upstream::Behind { commits: 4 }),
+            "4 Commits hinter dem Standard-Branch auf GitHub."
+        );
+        assert_eq!(
+            german.upstream(Upstream::NotOnGitHub),
+            "Der Commit ist nicht auf GitHub."
+        );
+        assert_eq!(
+            german.upstream(Upstream::Unknown),
+            "GitHub konnte nicht gefragt werden."
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.upstream(Upstream::Behind { commits: 2 }),
+            "2 commits bak standardgrenen på GitHub."
+        );
+        assert_eq!(
+            norwegian.upstream(Upstream::Unknown),
+            "Kunne ikke spørre GitHub."
         );
     }
 }

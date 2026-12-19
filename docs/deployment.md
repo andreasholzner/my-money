@@ -25,7 +25,13 @@ it.
 | `MY_MONEY_BIND_ADDR` | `127.0.0.1:3000` | Where to listen, as `IP:port`. Loopback unless set; the container sets `0.0.0.0:3000`. Anything else refuses the boot. |
 | `MY_MONEY_SPA_DIR`   | `./target/dx/my-money-ui/release/web/public` | The app's built bundle: `index.html` and `assets/`. The image sets `/app/spa`. |
 | `MY_MONEY_PASSWORD`  | none             | The one password that opens the app (US-2). Required: without it, or with a blank one, the app refuses to start. |
+| `MY_MONEY_GITHUB_API` | `https://api.github.com` | Where the deployed version is compared to the default branch (US-78). The end-to-end tests point it at a closed port. |
 | `RUST_LOG`           | `my_money=info`  | The usual `tracing-subscriber` filter.                                                                          |
+
+Two variables are read when building, not when running: `MY_MONEY_COMMIT` (the full hash) and
+`MY_MONEY_COMMIT_DATE` (UTC, `2026-12-19T17:19:59Z`), the version the server and the app show in
+the settings and compare (US-77, US-78). `scripts/deploy.sh` and `scripts/e2e.sh` set them from
+git; a build without them knows no version, and then neither reminds of a reload nor asks GitHub.
 
 ### Tests
 

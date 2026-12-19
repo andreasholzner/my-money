@@ -29,11 +29,12 @@ use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
 use crate::things_to_do::{self, Reminders};
 use crate::totp::Secret;
+use crate::versions::Versions;
 
 /// Every route, behind the login's gate (US-2). The backup's routes (US-8)
 /// and the conversion's (US-13) have no page: they are for the owner's
 /// programs on the notebook.
-pub fn router(ledger: Ledger, auth: Auth, spa_dir: PathBuf) -> Router {
+pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) -> Router {
     Router::new()
         .route(my_money_types::DEVICE_PATH, get(accounts::device))
         .route(my_money_types::OVERVIEW_PATH, get(accounts::overview))
@@ -54,11 +55,12 @@ pub fn router(ledger: Ledger, auth: Auth, spa_dir: PathBuf) -> Router {
         // this run of the server.
         .route(my_money_types::THINGS_TO_DO_PATH, get(things_to_do::list))
         .route(my_money_types::DISMISS_ROUTE, post(things_to_do::dismiss))
-        .with_state(Reminders::new(ledger))
+        .with_state(Reminders::new(ledger, versions.clone()))
+        .route(my_money_types::SETTINGS_PATH, get(settings))
+        .with_state((auth.clone(), versions))
         .route(auth::LOGIN_PATH, get(login_screen).post(log_in))
         .route(auth::SETUP_PATH, get(setup_screen).post(set_up))
         .route(auth::LOG_OUT_EVERYWHERE_PATH, post(log_out_everywhere))
-        .route(my_money_types::SETTINGS_PATH, get(settings))
         .route(auth::API_KEY_PATH, post(make_api_key))
         .with_state(auth.clone())
         .route(auth::LANGUAGE_PATH, post(switch_language))
@@ -452,8 +454,9 @@ fn setup_page(language: Language, secret: &Secret, failed: bool) -> String {
 }
 
 /// GET [`my_money_types::SETTINGS_PATH`]: when the API key was made, never
-/// the key (US-8), and when the last backup was confirmed (US-12).
-async fn settings(State(auth): State<Auth>) -> Response {
+/// the key (US-8), when the last backup was confirmed (US-12), and the
+/// version the server runs with how it compares to GitHub (US-78).
+async fn settings(State((auth, versions)): State<(Auth, Versions)>) -> Response {
     let read = async {
         let moment = |moment: Option<time::OffsetDateTime>| {
             moment
@@ -463,6 +466,8 @@ async fn settings(State(auth): State<Auth>) -> Response {
         anyhow::Ok(Settings {
             api_key_made_at: moment(auth.api_key_made_at().await?)?,
             backup_confirmed_at: moment(backup::last_confirmed(auth.ledger()).await?)?,
+            deployed: versions.deployed().cloned(),
+            upstream: versions.upstream().await,
         })
     };
     match read.await {
@@ -544,6 +549,42 @@ mod tests {
     }
 
     async fn app_with(configure: impl FnOnce(Auth) -> Auth) -> (Router, Ledger, tempfile::TempDir) {
+        app_of(configure, Versions::unversioned()).await
+    }
+
+    /// GitHub, as far as these tests need it: the same answer for every
+    /// commit.
+    struct GitHubAnswers(Upstream);
+
+    impl Compare for GitHubAnswers {
+        fn compare(&self, _commit: &str) -> anyhow::Result<Upstream> {
+            Ok(self.0)
+        }
+    }
+
+    const DEPLOYED: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    fn deployed() -> Version {
+        Version {
+            commit: DEPLOYED.into(),
+            date: "2026-12-19T17:19:59Z".into(),
+        }
+    }
+
+    /// The app as deployed from [`DEPLOYED`], which GitHub compares as
+    /// `upstream`.
+    async fn deployed_app(upstream: Upstream) -> (Router, Ledger, tempfile::TempDir) {
+        app_of(
+            |auth| auth,
+            Versions::new(Some(deployed()), GitHubAnswers(upstream)),
+        )
+        .await
+    }
+
+    async fn app_of(
+        configure: impl FnOnce(Auth) -> Auth,
+        versions: Versions,
+    ) -> (Router, Ledger, tempfile::TempDir) {
         let data = tempfile::tempdir().unwrap();
         let ledger = Ledger::open(data.path()).await.unwrap();
         let auth = Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap())
@@ -553,7 +594,7 @@ mod tests {
         std::fs::write(spa_dir.join("index.html"), APP_PAGE).unwrap();
         std::fs::write(spa_dir.join("assets/app-dxh1234.js"), "// the app").unwrap();
         (
-            router(ledger.clone(), configure(auth), spa_dir),
+            router(ledger.clone(), configure(auth), versions, spa_dir),
             ledger,
             data,
         )
@@ -1801,10 +1842,15 @@ mod tests {
 
     // US-11, US-12: the things to do.
 
-    use my_money_types::{ThingToDo, ThingsToDo};
+    use crate::versions::Compare;
+    use my_money_types::{ThingToDo, ThingsToDo, Upstream, Version};
 
     async fn things_to_do(app: &Router, session: &str) -> Vec<ThingToDo> {
-        let response = get(app, "/api/things-to-do", Some(session)).await;
+        things_to_do_at(app, "/api/things-to-do", session).await
+    }
+
+    async fn things_to_do_at(app: &Router, path: &str, session: &str) -> Vec<ThingToDo> {
+        let response = get(app, path, Some(session)).await;
         assert_eq!(response.status(), StatusCode::OK);
         serde_json::from_slice::<ThingsToDo>(&body_bytes(response).await)
             .unwrap()
@@ -1885,7 +1931,12 @@ mod tests {
         // Idle, the machine stops; the next use starts the server anew on
         // the same ledger, and the line is back while still due.
         let auth = Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap());
-        let restarted = router(ledger.clone(), auth, data.path().join("spa"));
+        let restarted = router(
+            ledger.clone(),
+            auth,
+            Versions::unversioned(),
+            data.path().join("spa"),
+        );
         assert_eq!(
             things_to_do(&restarted, &session).await,
             [ThingToDo::Backup { days_ago: None }]
@@ -1920,6 +1971,8 @@ mod tests {
             Settings {
                 api_key_made_at: None,
                 backup_confirmed_at: None,
+                deployed: None,
+                upstream: Upstream::Unknown,
             }
         );
 
@@ -1935,6 +1988,97 @@ mod tests {
         }
         let response = get(&app, "/api/settings", Some(&session)).await;
         assert!(!body_text(response).await.contains(&key));
+        ledger.close().await.unwrap();
+    }
+
+    // US-77, US-78: the versions.
+
+    const BACKUP_DUE: ThingToDo = ThingToDo::Backup { days_ago: None };
+
+    #[tokio::test]
+    async fn an_app_built_from_another_commit_than_the_server_is_told_a_new_version_is_there() {
+        let (app, ledger, _data) = deployed_app(Upstream::Same).await;
+        let session = full_session(&app).await;
+
+        let older = "/api/things-to-do?app=fedcba9876543210fedcba9876543210fedcba98";
+        assert_eq!(
+            things_to_do_at(&app, older, &session).await,
+            [ThingToDo::Reload, BACKUP_DUE]
+        );
+        let same = format!("/api/things-to-do?app={DEPLOYED}");
+        assert_eq!(things_to_do_at(&app, &same, &session).await, [BACKUP_DUE]);
+        // An app that does not know its version: a reload would not change it.
+        assert_eq!(things_to_do(&app, &session).await, [BACKUP_DUE]);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_server_not_told_its_version_tells_no_app_to_reload() {
+        let (app, ledger, _data) = app().await;
+        let session = full_session(&app).await;
+
+        let path = format!("/api/things-to-do?app={DEPLOYED}");
+        assert_eq!(things_to_do_at(&app, &path, &session).await, [BACKUP_DUE]);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn commits_not_deployed_are_among_the_things_to_do_with_their_number() {
+        let (app, ledger, _data) = deployed_app(Upstream::Behind { commits: 3 }).await;
+        let session = full_session(&app).await;
+
+        assert_eq!(
+            things_to_do(&app, &session).await,
+            [BACKUP_DUE, ThingToDo::Deploy { commits: 3 }]
+        );
+        assert_eq!(
+            dismiss(&app, "deploy", &session).await.status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(things_to_do(&app, &session).await, [BACKUP_DUE]);
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_deployed_version_up_to_date_newer_or_not_compared_needs_no_deploy() {
+        for upstream in [Upstream::Same, Upstream::Newer, Upstream::Unknown] {
+            let (app, ledger, _data) = deployed_app(upstream).await;
+            let session = full_session(&app).await;
+
+            assert_eq!(
+                things_to_do(&app, &session).await,
+                [BACKUP_DUE],
+                "{upstream:?}"
+            );
+            ledger.close().await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn the_settings_show_the_deployed_version_and_how_it_compares_to_github() {
+        let (app, ledger, _data) = deployed_app(Upstream::Behind { commits: 3 }).await;
+        let session = full_session(&app).await;
+
+        let shown = settings(&app, &session).await;
+
+        assert_eq!(shown.deployed, Some(deployed()));
+        assert_eq!(shown.upstream, Upstream::Behind { commits: 3 });
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_reload_line_is_not_dismissed_so_every_old_app_still_sees_it() {
+        let (app, ledger, _data) = deployed_app(Upstream::Same).await;
+        let session = full_session(&app).await;
+
+        let response = dismiss(&app, "reload", &session).await;
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let older = "/api/things-to-do?app=fedcba9876543210fedcba9876543210fedcba98";
+        assert_eq!(
+            things_to_do_at(&app, older, &session).await,
+            [ThingToDo::Reload, BACKUP_DUE]
+        );
         ledger.close().await.unwrap();
     }
 }

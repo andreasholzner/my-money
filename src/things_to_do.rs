@@ -11,44 +11,54 @@ use std::sync::{Arc, Mutex};
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{TaskKind, ThingToDo, ThingsToDo};
+use my_money_types::{TaskKind, ThingToDo, ThingsToDo, ThingsToDoQuery};
 use time::{Duration, OffsetDateTime};
 
 use crate::backup;
 use crate::ledger::Ledger;
+use crate::versions::Versions;
 
 /// How old the last confirmed backup may be before the things to do remind
 /// of it (US-12).
 const BACKUP_DUE_AFTER: Duration = Duration::days(90);
 
-/// The things to do of this run of the server: the ledger they are worked
-/// out from, and the kinds dismissed since it started. Clones share them.
+/// The things to do of this run of the server: the ledger and the versions
+/// they are worked out from, and the kinds dismissed since it started.
+/// Clones share them.
 #[derive(Clone)]
 pub struct Reminders {
     ledger: Ledger,
+    versions: Versions,
     dismissed: Arc<Mutex<BTreeSet<TaskKind>>>,
 }
 
 impl Reminders {
     /// The things to do of a server just started: nothing dismissed.
-    pub fn new(ledger: Ledger) -> Reminders {
+    pub fn new(ledger: Ledger, versions: Versions) -> Reminders {
         Reminders {
             ledger,
+            versions,
             dismissed: Arc::default(),
         }
     }
 
-    /// Every line due and not dismissed, in the order of [`TaskKind`].
-    async fn lines(&self) -> anyhow::Result<Vec<ThingToDo>> {
+    /// Every line due and not dismissed for an app built from `app`, in the
+    /// order of [`TaskKind`].
+    async fn lines(&self, app: Option<&str>) -> anyhow::Result<Vec<ThingToDo>> {
         let now = OffsetDateTime::now_utc();
-        let due = backup_line(backup::last_confirmed(&self.ledger).await?, now);
+        let due = [
+            self.versions.reload_line(app),
+            backup_line(backup::last_confirmed(&self.ledger).await?, now),
+            self.versions.deploy_line().await,
+        ];
         let dismissed = self.dismissed.lock().expect("never poisoned");
         let mut lines: Vec<ThingToDo> = due
             .into_iter()
+            .flatten()
             .filter(|line| !dismissed.contains(&line.kind()))
             .collect();
         lines.sort_by_key(ThingToDo::kind);
@@ -69,8 +79,11 @@ pub fn backup_line(confirmed_at: Option<OffsetDateTime>, now: OffsetDateTime) ->
 }
 
 /// GET [`my_money_types::THINGS_TO_DO_PATH`].
-pub async fn list(State(reminders): State<Reminders>) -> Response {
-    match reminders.lines().await {
+pub async fn list(
+    State(reminders): State<Reminders>,
+    Query(query): Query<ThingsToDoQuery>,
+) -> Response {
+    match reminders.lines(query.app.as_deref()).await {
         Ok(lines) => Json(ThingsToDo { lines }).into_response(),
         Err(error) => {
             tracing::error!("Working out the things to do failed: {error:#}");
@@ -81,11 +94,14 @@ pub async fn list(State(reminders): State<Reminders>) -> Response {
 
 /// POST [`my_money_types::DISMISS_ROUTE`]: the kind's line stays away, on
 /// every device, until the server stops, however its count changes
-/// meanwhile.
+/// meanwhile. A reload's line is not dismissed (US-77).
 pub async fn dismiss(State(reminders): State<Reminders>, Path(kind): Path<String>) -> Response {
     let Some(kind) = TaskKind::from_code(&kind) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    if !kind.dismissable() {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    }
     reminders
         .dismissed
         .lock()

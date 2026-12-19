@@ -17,3 +17,4 @@ pub mod mapping;
 pub mod recovery;
 pub mod things_to_do;
 pub mod totp;
+pub mod versions;

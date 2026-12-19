@@ -509,7 +509,12 @@ mod tests {
         let ledger = Ledger::open(data.path()).await.unwrap();
         let auth = Auth::new(ledger.clone(), Password::new("secret".into()).unwrap());
         let key = auth.make_api_key().await.unwrap().as_str().to_string();
-        let router = crate::http::router(ledger.clone(), auth, data.path().join("spa"));
+        let router = crate::http::router(
+            ledger.clone(),
+            auth,
+            crate::versions::Versions::unversioned(),
+            data.path().join("spa"),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });

@@ -35,7 +35,7 @@ enum Route {
         /// given, where a transfer leads from the other account.
         #[route("/accounts/:id?:at")]
         AccountScreen { id: i64, at: String },
-        /// The settings (US-8, US-12).
+        /// The settings (US-8, US-12, US-77, US-78).
         #[route("/settings")]
         SettingsScreen {},
 }
@@ -165,7 +165,7 @@ fn Frame() -> Element {
                     Link { to: Route::SettingsScreen {}, onclick: move |_| menu_open.set(false), {texts.settings} }
                     form { method: "post", action: "/language", class: "language",
                         input { r#type: "hidden", name: "language", value: other.code() }
-                        input { r#type: "hidden", name: "back", value: here }
+                        input { r#type: "hidden", name: "back", value: here.clone() }
                         button { r#type: "submit", lang: other.code(), {other.name()} }
                     }
                 }
@@ -179,24 +179,43 @@ fn Frame() -> Element {
                             ul {
                                 for line in lines.iter() {
                                     li { key: "{line.kind().code()}",
-                                        Link { to: where_done(line.kind()), {texts.thing_to_do(line)} }
-                                        button {
-                                            class: "dismiss",
-                                            r#type: "button",
-                                            aria_label: texts.dismiss,
-                                            onclick: {
-                                                let kind = line.kind();
-                                                let last = lines.len() == 1;
-                                                move |_| async move {
-                                                    // The last line gone, the panel has
-                                                    // nothing more to show: it closes.
-                                                    if api::dismiss(kind).await.is_ok() && last {
-                                                        panel_open.set(false);
-                                                    }
-                                                    things_to_do.restart();
+                                        match where_done(line.kind()) {
+                                            Some(route) => rsx! { Link { to: route, {texts.thing_to_do(line)} } },
+                                            // A new version: the app is fetched from the server
+                                            // anew, nothing caches it (US-77).
+                                            None => rsx! {
+                                                a {
+                                                    href: "{here}",
+                                                    onclick: |event: MouseEvent| {
+                                                        event.prevent_default();
+                                                        if let Some(window) = web_sys::window() {
+                                                            let _ = window.location().reload();
+                                                        }
+                                                    },
+                                                    {texts.thing_to_do(line)}
                                                 }
                                             },
-                                            "×"
+                                        }
+                                        // Not a reload: every old app needs that line (US-77).
+                                        if line.kind().dismissable() {
+                                            button {
+                                                class: "dismiss",
+                                                r#type: "button",
+                                                aria_label: texts.dismiss,
+                                                onclick: {
+                                                    let kind = line.kind();
+                                                    let last = lines.len() == 1;
+                                                    move |_| async move {
+                                                        // The last line gone, the panel has
+                                                        // nothing more to show: it closes.
+                                                        if api::dismiss(kind).await.is_ok() && last {
+                                                            panel_open.set(false);
+                                                        }
+                                                        things_to_do.restart();
+                                                    }
+                                                },
+                                                "×"
+                                            }
                                         }
                                     }
                                 }
@@ -210,9 +229,11 @@ fn Frame() -> Element {
     }
 }
 
-/// The screen where a kind of task gets done.
-fn where_done(kind: TaskKind) -> Route {
+/// The screen where a kind of task gets done; none for a reload, which is
+/// done where the line is.
+fn where_done(kind: TaskKind) -> Option<Route> {
     match kind {
-        TaskKind::Backup => Route::SettingsScreen {},
+        TaskKind::Reload => None,
+        TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }
 }

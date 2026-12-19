@@ -22,6 +22,19 @@ pub const SPA_DIR_ENV_VAR: &str = "MY_MONEY_SPA_DIR";
 /// Where `dx build --release` puts the bundle, from the repository's root.
 pub const DEFAULT_SPA_DIR: &str = "./target/dx/my-money-ui/release/web/public";
 
+/// The repository on GitHub the app is deployed from (US-78): public, so
+/// asked without a token.
+pub const GITHUB_REPOSITORY: &str = "andreasholzner/my-money";
+
+/// GitHub's REST API (US-78): for tests, something else to ask in its place.
+pub const GITHUB_API_ENV_VAR: &str = "MY_MONEY_GITHUB_API";
+pub const DEFAULT_GITHUB_API: &str = "https://api.github.com";
+
+/// `MY_MONEY_GITHUB_API`, or GitHub's own.
+pub fn github_api() -> String {
+    std::env::var(GITHUB_API_ENV_VAR).unwrap_or_else(|_| DEFAULT_GITHUB_API.to_string())
+}
+
 /// `MY_MONEY_SPA_DIR`, or where `dx build --release` puts the bundle.
 pub fn spa_dir() -> PathBuf {
     std::env::var(SPA_DIR_ENV_VAR)

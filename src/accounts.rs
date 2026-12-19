@@ -419,7 +419,12 @@ mod tests {
         crate::conversion::put(&ledger, history).await.unwrap();
         let auth = crate::auth::Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap())
             .with_failure_delay(std::time::Duration::ZERO);
-        let app = crate::http::router(ledger.clone(), auth, data.path().join("spa"));
+        let app = crate::http::router(
+            ledger.clone(),
+            auth,
+            crate::versions::Versions::unversioned(),
+            data.path().join("spa"),
+        );
         let session = session(&app).await;
         (app, session, ledger, data)
     }

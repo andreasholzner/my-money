@@ -391,7 +391,12 @@ mod tests {
         let auth = Auth::new(ledger.clone(), Password::new("secret".into()).unwrap());
         let key = auth.make_api_key().await.unwrap().as_str().to_string();
         (
-            crate::http::router(ledger.clone(), auth, data.path().join("spa")),
+            crate::http::router(
+                ledger.clone(),
+                auth,
+                crate::versions::Versions::unversioned(),
+                data.path().join("spa"),
+            ),
             ledger,
             key,
             data,

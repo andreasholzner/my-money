@@ -58,4 +58,10 @@ if [[ -n "$volume" ]]; then
     echo "Snapshot of $volume created."
 fi
 
-exec fly deploy --app "$FLY_APP" --ha=false --remote-only
+# The commit deployed, which the app shows and compares (US-77, US-78).
+commit=$(git rev-parse HEAD)
+commit_date=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)
+
+exec fly deploy --app "$FLY_APP" --ha=false --remote-only \
+    --build-arg MY_MONEY_COMMIT="$commit" \
+    --build-arg MY_MONEY_COMMIT_DATE="$commit_date"

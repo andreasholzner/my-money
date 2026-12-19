@@ -1,4 +1,10 @@
-use my_money::{auth::Auth, config, http, ledger::Ledger};
+use my_money::{
+    auth::Auth,
+    config, http,
+    ledger::Ledger,
+    versions::{GitHub, Versions},
+};
+use my_money_types::Version;
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -22,6 +28,17 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
+    let deployed = Version::built();
+    match &deployed {
+        Some(version) => tracing::info!("my-money at {} of {}", version.short(), version.date),
+        None => tracing::info!("my-money built without its version"),
+    }
+    let versions = Versions::new(
+        deployed,
+        GitHub::new(&config::github_api(), config::GITHUB_REPOSITORY),
+    );
+    versions.compare_soon();
+
     // Bound only once the ledger is open and migrated: on Fly.io the TCP
     // check then means a finished boot, and a release that cannot boot fails
     // its deployment.
@@ -29,7 +46,12 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("my-money listening on http://{}", listener.local_addr()?);
     axum::serve(
         listener,
-        http::router(ledger.clone(), Auth::new(ledger.clone(), password), spa_dir),
+        http::router(
+            ledger.clone(),
+            Auth::new(ledger.clone(), password),
+            versions,
+            spa_dir,
+        ),
     )
     .with_graceful_shutdown(stop_signal())
     .await?;

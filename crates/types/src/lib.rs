@@ -16,7 +16,8 @@ pub const OVERVIEW_PATH: &str = "/api/overview";
 pub const TRANSACTIONS_ROUTE: &str = "/api/accounts/{account_id}/transactions";
 
 /// Where the things to do come from (US-11): the lines due and not
-/// dismissed, as a [`ThingsToDo`].
+/// dismissed, as a [`ThingsToDo`], for the app that asks, as a
+/// [`ThingsToDoQuery`] says.
 pub const THINGS_TO_DO_PATH: &str = "/api/things-to-do";
 /// Where a line of the things to do is dismissed, with a `POST`: the route,
 /// as the server declares it, its `{kind}` a [`TaskKind::code`].
@@ -142,29 +143,108 @@ impl Language {
     }
 }
 
+/// The version of the app a build was made from (US-77, US-78): the commit
+/// and its date, which the build is given in `MY_MONEY_COMMIT` and
+/// `MY_MONEY_COMMIT_DATE` (by `scripts/deploy.sh`). The server and the SPA
+/// are built together, so both know the same.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Version {
+    /// The commit's full hash.
+    pub commit: String,
+    /// When it was committed, in UTC as RFC 3339 to the second, for
+    /// [`Language::format_moment`].
+    pub date: String,
+}
+
+impl Version {
+    /// The version this was built from; `None` for a build that was not told,
+    /// as on the notebook.
+    pub fn built() -> Option<Version> {
+        match (
+            option_env!("MY_MONEY_COMMIT"),
+            option_env!("MY_MONEY_COMMIT_DATE"),
+        ) {
+            (Some(commit), Some(date)) if !commit.is_empty() => Some(Version {
+                commit: commit.to_string(),
+                date: date.to_string(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The commit's hash as git shortens it: its first seven characters.
+    pub fn short(&self) -> &str {
+        self.commit.get(..7).unwrap_or(&self.commit)
+    }
+}
+
+/// How the deployed version compares to the default branch on GitHub
+/// (US-78).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Upstream {
+    /// The deployed commit is the branch's newest.
+    Same,
+    /// The deployed commit has all of the branch's, and more.
+    Newer,
+    /// The branch has `commits` the deployed version lacks; a commit off the
+    /// branch counts so too.
+    Behind { commits: u64 },
+    /// GitHub does not have the deployed commit: it was never pushed.
+    NotOnGitHub,
+    /// GitHub could not be asked.
+    Unknown,
+}
+
+/// What the app tells the server as it asks for the things to do.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ThingsToDoQuery {
+    /// The commit the app in the browser was built from, if it knows it
+    /// (US-77).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
 /// A kind of task among the things to do (US-11), in the order the panel
 /// lists them. More come with the stories that bring them: missing
 /// statements, unreconciled statements, transactions to review, open
 /// transfers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum TaskKind {
+    /// The server runs a newer version than the app in the browser (US-77).
+    #[serde(rename = "reload")]
+    Reload,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
+    /// The default branch has commits not deployed (US-78).
+    #[serde(rename = "deploy")]
+    Deploy,
 }
 
 impl TaskKind {
     /// The kind as the dismiss route names it.
     pub fn code(self) -> &'static str {
         match self {
+            TaskKind::Reload => "reload",
             TaskKind::Backup => "backup",
+            TaskKind::Deploy => "deploy",
         }
+    }
+
+    /// Whether its line can be dismissed. Not a reload's: dismissing is for
+    /// every device, and each app still running an old version needs it
+    /// (US-77).
+    pub fn dismissable(self) -> bool {
+        self != TaskKind::Reload
     }
 
     /// The kind named `code`, if there is one.
     pub fn from_code(code: &str) -> Option<TaskKind> {
         match code {
+            "reload" => Some(TaskKind::Reload),
             "backup" => Some(TaskKind::Backup),
+            "deploy" => Some(TaskKind::Deploy),
             _ => None,
         }
     }
@@ -175,16 +255,24 @@ impl TaskKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ThingToDo {
+    /// The server runs another version than the app in the browser: a
+    /// reload brings it (US-77).
+    Reload,
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
+    /// The default branch on GitHub has `commits` the deployed version
+    /// lacks (US-78).
+    Deploy { commits: u64 },
 }
 
 impl ThingToDo {
     /// The kind of task the line is for: what dismissing it names.
     pub fn kind(&self) -> TaskKind {
         match self {
+            ThingToDo::Reload => TaskKind::Reload,
             ThingToDo::Backup { .. } => TaskKind::Backup,
+            ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
     }
 }
@@ -205,6 +293,10 @@ pub struct Settings {
     pub api_key_made_at: Option<String>,
     /// When the backup binary last confirmed a complete backup (US-12).
     pub backup_confirmed_at: Option<String>,
+    /// The version the server runs (US-78); `None` if it was not told.
+    pub deployed: Option<Version>,
+    /// How it compares to the default branch on GitHub (US-78).
+    pub upstream: Upstream,
 }
 
 /// What the SPA needs to know about the device before it shows anything.

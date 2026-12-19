@@ -5,7 +5,8 @@
 use gloo_net::http::Request;
 use my_money_types::{
     DEVICE_PATH, Device, OVERVIEW_PATH, Overview, SETTINGS_PATH, Settings, THINGS_TO_DO_PATH,
-    TaskKind, ThingsToDo, TransactionPage, TransactionQuery, dismiss_path, transactions_path,
+    TaskKind, ThingsToDo, ThingsToDoQuery, TransactionPage, TransactionQuery, Version,
+    dismiss_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -43,8 +44,18 @@ pub async fn overview() -> Result<Overview, Failed> {
     get(OVERVIEW_PATH).await
 }
 
+/// The things to do for this app: the server compares the version it was
+/// built from with its own (US-77).
 pub async fn things_to_do() -> Result<ThingsToDo, Failed> {
-    get(THINGS_TO_DO_PATH).await
+    let query = ThingsToDoQuery {
+        app: Version::built().map(|version| version.commit),
+    };
+    let query = serde_urlencoded::to_string(&query).map_err(|_| Failed)?;
+    if query.is_empty() {
+        get(THINGS_TO_DO_PATH).await
+    } else {
+        get(&format!("{THINGS_TO_DO_PATH}?{query}")).await
+    }
 }
 
 /// Dismisses `kind`'s line of the things to do, on every device.

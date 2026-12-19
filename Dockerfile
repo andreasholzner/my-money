@@ -34,6 +34,12 @@ RUN set -eu; \
     rm "${asset}".*; \
     dx --version
 
+# The commit being deployed and its date (US-77, US-78), from
+# `scripts/deploy.sh`: `.git` stays out of the build. Both builds below read
+# them, so the server and the app know the same version.
+ARG MY_MONEY_COMMIT
+ARG MY_MONEY_COMMIT_DATE
+
 WORKDIR /src
 COPY . .
 

@@ -29,6 +29,9 @@ export default async function globalSetup() {
       MY_MONEY_BIND_ADDR: `127.0.0.1:${PORT}`,
       MY_MONEY_PASSWORD: PASSWORD,
       MY_MONEY_SPA_DIR: path.join(REPO, "target/dx/my-money-ui/release/web/public"),
+      // Never the real GitHub: nothing listens on the discard port, so the
+      // deployed version compares as unknown and adds no line (US-78).
+      MY_MONEY_GITHUB_API: "http://127.0.0.1:9",
     },
     stdio: ["ignore", "inherit", "inherit"],
     detached: true,
