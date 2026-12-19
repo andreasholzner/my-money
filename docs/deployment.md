@@ -40,6 +40,34 @@ server and drives the app in a headless Chromium against the real server, on a l
 filled with made-up accounts (Playwright, in `e2e/`; needs Node). The first run installs
 Playwright and its browser.
 
+### The check on the real statements (US-18, US-19)
+
+The recognizer is tested on samples made from the owner's statements, with names, addresses,
+account numbers and amounts replaced (`testdata/statements/`). Whether it reads the real ones is
+checked on the notebook, where they are, by a test that `cargo test` leaves out unless asked:
+
+```sh
+MY_MONEY_STATEMENTS=<DNB folder>:<N26 folder>:<DKB folder> \
+MY_MONEY_KMYMONEY=data/Penger.kmy MY_MONEY_MAPPING=data/categories.toml \
+    cargo test --lib real_statements -- --ignored --nocapture
+```
+
+`MY_MONEY_STATEMENTS` names the folders of the statements, separated by `:`; every PDF in them
+and below is read. The KMyMoney file and the category mapping are those `my-money-convert` takes
+(see "Converting the history from KMyMoney" below). The test converts the history in memory into
+a ledger of its own in a temporary folder and uploads every statement to it, one by one. Nothing
+is sent to the deployed app, and nothing of it is kept.
+
+It prints how many statements were filed under each account, and passes only if every one of
+them:
+
+- is filed under an account, or is already there as another file of the same statement;
+- is neither refused nor left in the list to file;
+- has its opening balance read, which a new account made from it would start at (US-19).
+
+Otherwise it names each PDF that failed, and why. Run it after a change to the recognizer, and
+after adding a missing account number in KMyMoney.
+
 Note that `./data` also holds the KMyMoney file; the app only adds `ledger.db` and `archive/`
 beside it. Set `MY_MONEY_DATA_DIR` to keep a trial run apart.
 

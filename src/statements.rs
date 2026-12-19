@@ -465,7 +465,8 @@ mod tests {
     ///
     /// Every statement is filed under an account, or is already there as
     /// another file of the same statement; none is refused or left to file,
-    /// and of each the opening balance is read (US-19).
+    /// and of each the opening balance is read (US-19). How to run it is in
+    /// `docs/deployment.md`, "The check on the real statements".
     #[tokio::test]
     #[ignore = "needs the owner's real statements and KMyMoney file"]
     async fn real_statements_are_each_filed_under_an_account() {
