@@ -8,7 +8,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use std::collections::BTreeMap;
+use std::{cmp::Ordering, collections::BTreeMap};
 
 use my_money_types::{
     AccountSummary, Categorized, Device, Group, GroupKind, Money, OtherSide, Overview, SplitLine,
@@ -25,9 +25,10 @@ pub async fn device(language: Language) -> Json<Device> {
     })
 }
 
-/// GET [`my_money_types::OVERVIEW_PATH`].
-pub async fn overview(State(ledger): State<Ledger>) -> Response {
-    match read_overview(&ledger).await {
+/// GET [`my_money_types::OVERVIEW_PATH`], its names ordered as the device's
+/// language orders them.
+pub async fn overview(State(ledger): State<Ledger>, language: Language) -> Response {
+    match read_overview(&ledger, language).await {
         Ok(overview) => Json(overview).into_response(),
         Err(error) => {
             tracing::error!("Reading the overview failed: {error:#}");
@@ -36,23 +37,22 @@ pub async fn overview(State(ledger): State<Ledger>) -> Response {
     }
 }
 
-/// Every account but the depots, with its balance: the banks' accounts by
-/// bank, then the loans, then those at no bank (US-75). The banks come in the
-/// order of how many transactions their accounts had in the last three
+/// Every account but the depots, with its balance: the accounts by bank, a
+/// loan under its bank too, then those at no bank (US-75). The banks come in
+/// the order of how many transactions their accounts had in the last three
 /// months, the most first, then by name; within a group the accounts come the
 /// same way, then by balance, the higher first, then by name. The net worth
 /// adds up all of them per currency, a loan's negative balance included.
-async fn read_overview(ledger: &Ledger) -> anyhow::Result<Overview> {
-    let rows: Vec<AccountRow> = sqlx::query_as(&format!(
+async fn read_overview(ledger: &Ledger, language: Language) -> anyhow::Result<Overview> {
+    let mut rows: Vec<OverviewRow> = sqlx::query_as(&format!(
         "SELECT account.id, account.name, account.currency, account.bank, account.closed, \
-                account.loan, coalesce(sum(leg.amount), 0) AS balance, \
+                coalesce(sum(leg.amount), 0) AS balance, \
                 (SELECT count(DISTINCT recent_leg.txn_id) FROM leg AS recent_leg \
                  JOIN txn ON txn.id = recent_leg.txn_id \
-                 WHERE recent_leg.account_id = account.id AND {IN_LAST_THREE_MONTHS}) AS recent_count \
+                 WHERE recent_leg.account_id = account.id AND {IN_LAST_THREE_MONTHS}) AS recent \
          FROM account LEFT JOIN leg ON leg.account_id = account.id \
          WHERE NOT account.depot \
-         GROUP BY account.id \
-         ORDER BY recent_count DESC, balance DESC, account.name"
+         GROUP BY account.id"
     ))
     .fetch_all(ledger.pool())
     .await?;
@@ -61,8 +61,7 @@ async fn read_overview(ledger: &Ledger) -> anyhow::Result<Overview> {
         "SELECT account.bank, count(DISTINCT leg.txn_id) \
          FROM account JOIN leg ON leg.account_id = account.id \
          JOIN txn ON txn.id = leg.txn_id \
-         WHERE account.bank IS NOT NULL AND NOT account.loan AND NOT account.depot \
-           AND {IN_LAST_THREE_MONTHS} \
+         WHERE account.bank IS NOT NULL AND NOT account.depot AND {IN_LAST_THREE_MONTHS} \
          GROUP BY account.bank"
     ))
     .fetch_all(ledger.pool())
@@ -70,30 +69,26 @@ async fn read_overview(ledger: &Ledger) -> anyhow::Result<Overview> {
     .into_iter()
     .collect();
 
+    let collator = language.collator();
+    rows.sort_by(|a, b| {
+        (b.recent.cmp(&a.recent))
+            .then(b.balance.cmp(&a.balance))
+            .then_with(|| collator.compare(&a.name, &b.name))
+    });
     let mut groups: Vec<Group> = Vec::new();
     let mut net_worth: BTreeMap<String, i64> = BTreeMap::new();
-    for AccountRow {
-        id,
-        name,
-        currency,
-        bank,
-        closed,
-        loan,
-        balance,
-    } in rows
-    {
-        let kind = match (loan, bank) {
-            (true, _) => GroupKind::Loans,
-            (false, Some(bank)) => GroupKind::Bank(bank),
-            (false, None) => GroupKind::NoBank,
+    for row in rows {
+        let kind = match row.bank {
+            Some(bank) => GroupKind::Bank(bank),
+            None => GroupKind::NoBank,
         };
-        *net_worth.entry(currency.clone()).or_default() += balance;
+        *net_worth.entry(row.currency.clone()).or_default() += row.balance;
         let account = AccountSummary {
-            id,
-            name,
-            currency,
-            closed,
-            balance,
+            id: row.id,
+            name: row.name,
+            currency: row.currency,
+            closed: row.closed,
+            balance: row.balance,
         };
         match groups.iter_mut().find(|group| group.kind == kind) {
             Some(group) => group.accounts.push(account),
@@ -103,10 +98,14 @@ async fn read_overview(ledger: &Ledger) -> anyhow::Result<Overview> {
             }),
         }
     }
-    groups.sort_by_key(|group| match &group.kind {
-        GroupKind::Bank(bank) => (0, -banks.get(bank).copied().unwrap_or(0), bank.clone()),
-        GroupKind::Loans => (1, 0, String::new()),
-        GroupKind::NoBank => (2, 0, String::new()),
+    groups.sort_by(|a, b| match (&a.kind, &b.kind) {
+        (GroupKind::Bank(a), GroupKind::Bank(b)) => {
+            let recent = |bank| banks.get(bank).copied().unwrap_or(0);
+            (recent(b).cmp(&recent(a))).then_with(|| collator.compare(a, b))
+        }
+        (GroupKind::Bank(_), GroupKind::NoBank) => Ordering::Less,
+        (GroupKind::NoBank, GroupKind::Bank(_)) => Ordering::Greater,
+        (GroupKind::NoBank, GroupKind::NoBank) => Ordering::Equal,
     });
     Ok(Overview {
         groups,
@@ -115,6 +114,19 @@ async fn read_overview(ledger: &Ledger) -> anyhow::Result<Overview> {
             .map(|(currency, amount)| Money { currency, amount })
             .collect(),
     })
+}
+
+/// An account of the overview, with how many transactions it had in the
+/// last three months.
+#[derive(sqlx::FromRow)]
+struct OverviewRow {
+    id: i64,
+    name: String,
+    currency: String,
+    bank: Option<String>,
+    closed: bool,
+    balance: i64,
+    recent: i64,
 }
 
 /// The condition on `txn` that it lies within the last three months, by
@@ -365,17 +377,6 @@ async fn read_page(
     }))
 }
 
-#[derive(sqlx::FromRow)]
-struct AccountRow {
-    id: i64,
-    name: String,
-    currency: String,
-    bank: Option<String>,
-    closed: bool,
-    loan: bool,
-    balance: i64,
-}
-
 /// A part of a transaction in a category, named in the device's language.
 #[derive(sqlx::FromRow)]
 struct SplitRow {
@@ -563,7 +564,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_overview_shows_every_account_with_its_balance_grouped_by_bank_loans_apart() {
+    async fn the_overview_shows_every_account_with_its_balance_grouped_by_bank() {
         let history = History {
             accounts: accounts(),
             categories: categories(),
@@ -608,15 +609,12 @@ mod tests {
                     vec![
                         ("DNB sparekonto", "NOK", false, 50_000_00),
                         ("DNB brukskonto", "NOK", false, 749_50),
+                        ("Huslån", "NOK", false, -1_990_000_00),
                     ]
                 ),
                 (
                     GroupKind::Bank("N26".into()),
                     vec![("N26 Konto", "EUR", false, 300_00)]
-                ),
-                (
-                    GroupKind::Loans,
-                    vec![("Huslån", "NOK", false, -1_990_000_00)]
                 ),
                 (
                     GroupKind::NoBank,
@@ -687,16 +685,19 @@ mod tests {
             ],
             categories: categories(),
             transactions: vec![
-                // A-Bank: busy long ago, idle lately, so it counts nothing.
+                // A-Bank: busy long ago, idle lately but for one loan payment,
+                // which counts for the bank.
                 transaction("2020-01-01", vec![leg(0, 1_00)]),
                 transaction("2020-01-02", vec![leg(0, 1_00)]),
                 transaction("2020-01-03", vec![leg(0, 1_00)]),
                 transaction(&days_ago(100), vec![leg(0, 1_00)]),
+                transaction("2020-01-01", vec![leg(9, -1_000_00)]),
+                transaction(&days_ago(20), vec![leg(9, 10_00)]),
                 // B-Bank: three lately, as many as D-Bank, so the name puts it first.
                 transaction(&days_ago(10), vec![leg(1, 1_00)]),
                 transaction(&days_ago(11), vec![leg(1, 1_00)]),
                 transaction(&days_ago(12), vec![leg(1, 1_00)]),
-                // C-Bank: one lately, so it follows D-Bank despite its name.
+                // C-Bank: one lately, as many as A-Bank, so it comes after it.
                 transaction(&days_ago(10), vec![leg(2, 1_00)]),
                 // D-Bank: three lately.
                 transaction(&days_ago(5), vec![leg(6, 1_00)]),
@@ -712,8 +713,7 @@ mod tests {
                 transaction("2020-01-01", vec![leg(11, 100_00)]),
                 // At no bank: Kasse used within the three months, Bargeld not.
                 transaction(&days_ago(80), vec![leg(8, 1_00)]),
-                // The loans: equal counts, the higher (less negative) balance first.
-                transaction("2020-01-01", vec![leg(9, -1_000_00)]),
+                // A loan is ordered like any account of its bank.
                 transaction("2020-01-01", vec![leg(10, -2_000_00)]),
             ],
             ..History::default()
@@ -725,7 +725,10 @@ mod tests {
         assert_eq!(
             group_and_account_names(&overview),
             vec![
-                (GroupKind::Bank("B-Bank".into()), vec!["B-Bank Konto"]),
+                (
+                    GroupKind::Bank("B-Bank".into()),
+                    vec!["B-Bank Konto", "Billån"]
+                ),
                 (
                     GroupKind::Bank("D-Bank".into()),
                     vec![
@@ -736,11 +739,71 @@ mod tests {
                         "D-Bank Klein"
                     ]
                 ),
+                (
+                    GroupKind::Bank("A-Bank".into()),
+                    vec!["Huslån", "A-Bank alt"]
+                ),
                 (GroupKind::Bank("C-Bank".into()), vec!["C-Bank Konto"]),
-                (GroupKind::Bank("A-Bank".into()), vec!["A-Bank alt"]),
-                (GroupKind::Loans, vec!["Huslån", "Billån"]),
                 (GroupKind::NoBank, vec!["Kasse", "Bargeld"]),
             ]
+        );
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn names_come_in_the_alphabetical_order_of_the_language_regardless_of_case() {
+        let history = History {
+            accounts: vec![
+                account("Ølkasse", "NOK", None),
+                account("Zinsen", "EUR", None),
+                account("Ärzte", "EUR", None),
+                account("bargeld", "EUR", None),
+                account("Østkonto", "NOK", Some("Øst Bank")),
+                account("Vestkonto", "NOK", Some("Vest Bank")),
+            ],
+            categories: categories(),
+            ..History::default()
+        };
+        let (app, session, ledger, _data) = app(&history).await;
+
+        let german: Overview = get_json(&app, "/api/overview", &session).await;
+        let norwegian: Overview = get_json(
+            &app,
+            "/api/overview",
+            &format!("my_money_language=nb; {session}"),
+        )
+        .await;
+
+        let banks = |overview: &Overview| -> Vec<GroupKind> {
+            overview.groups.iter().map(|g| g.kind.clone()).collect()
+        };
+        let at_no_bank = |overview: &Overview| -> Vec<String> {
+            let group = overview.groups.last().unwrap();
+            group.accounts.iter().map(|a| a.name.clone()).collect()
+        };
+        assert_eq!(
+            banks(&german),
+            vec![
+                GroupKind::Bank("Øst Bank".into()),
+                GroupKind::Bank("Vest Bank".into()),
+                GroupKind::NoBank
+            ]
+        );
+        assert_eq!(
+            at_no_bank(&german),
+            vec!["Ärzte", "bargeld", "Ølkasse", "Zinsen"]
+        );
+        assert_eq!(
+            banks(&norwegian),
+            vec![
+                GroupKind::Bank("Vest Bank".into()),
+                GroupKind::Bank("Øst Bank".into()),
+                GroupKind::NoBank
+            ]
+        );
+        assert_eq!(
+            at_no_bank(&norwegian),
+            vec!["bargeld", "Zinsen", "Ärzte", "Ølkasse"]
         );
         ledger.close().await.unwrap();
     }

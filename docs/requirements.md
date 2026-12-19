@@ -562,7 +562,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 **Done ✅** — As the owner, I want the start screen to be an overview of my finances, so I see where I stand whenever I open the app.
 
 **Acceptance criteria:**
-- The start screen shows every open account with its current balance in its currency, grouped by bank; the house loan is in a group of its own.
+- The start screen shows every open account with its current balance in its currency, grouped by bank; the house loan is in a group of its own (until US-75 lists it under its bank).
 - A total per currency shows the net worth in it: accounts count positive, loans negative. Depots are left out until US-61 adds them.
 - Closed accounts are left out; one tap shows them too.
 - Each account leads to its transactions (US-16).
@@ -585,9 +585,11 @@ This is the first screen of the single-page app ([ADR-0006](adr/0006-dioxus-spa.
 - The banks are ordered by the number of transactions in their accounts within the last three months, the most first.
 - Within a bank, the accounts are ordered the same way; with equal counts the higher balance comes first, and with equal balances the name decides, alphabetically.
 - Banks with equal counts are ordered by name.
-- The loans come after the banks, and the accounts at no bank come last; within both, the accounts are ordered as within a bank.
+- A loan is listed under its bank, like any other account there, instead of in a group of its own.
+- The accounts at no bank come last, ordered as within a bank.
+- Names are ordered alphabetically in the language the app is shown in, regardless of case: in Norwegian æ, ø and å come after z, in German ä goes with a.
 
-**Notes:** Asked for after US-70 (owner, 2026-12-18). Banks are not compared by balance, since their accounts can be in different currencies. The accounts at no bank go last, after the loans (owner, 2026-12-18).
+**Notes:** Asked for after US-70 (owner, 2026-12-18). Banks are not compared by balance, since their accounts can be in different currencies; within a bank, accounts in different currencies are compared by their balances' amounts alone, which is acceptable (owner, 2026-12-18). The accounts at no bank go last (owner, 2026-12-18). The loans move under their banks (owner, 2026-12-18).
 
 ### US-76 — Net worth only in currencies in use
 

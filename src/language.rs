@@ -109,6 +109,17 @@ impl Language {
         self.shared().format_decimal(units, scale)
     }
 
+    /// Orders names alphabetically as the language does, regardless of case:
+    /// in Norwegian æ, ø and å come after z, in German ä goes with a.
+    pub fn collator(self) -> icu_collator::CollatorBorrowed<'static> {
+        let locale = match self {
+            Language::German => icu_locale_core::locale!("de"),
+            Language::Norwegian => icu_locale_core::locale!("nb"),
+        };
+        icu_collator::Collator::try_new((&locale).into(), Default::default())
+            .expect("the collation data of both languages is compiled in")
+    }
+
     /// The same language as the SPA knows it.
     pub fn shared(self) -> my_money_types::Language {
         match self {

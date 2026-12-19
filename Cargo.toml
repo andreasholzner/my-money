@@ -57,6 +57,11 @@ thiserror          = "2"
 tracing            = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+# The overview (US-75): names in alphabetical order as the device's language
+# has it, regardless of case.
+icu_collator    = "2"
+icu_locale_core = "2"
+
 [dev-dependencies]
 tower    = { version = "0.5", features = ["util"] } # ServiceExt::oneshot
 

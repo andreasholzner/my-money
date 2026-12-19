@@ -1,28 +1,28 @@
 // US-70: the start screen is an overview of every open account, grouped by
-// bank, the house loan apart, with the net worth in each currency.
+// bank, with the net worth in each currency.
 import { expect, test } from "@playwright/test";
 
 // US-75: the ledger's transactions are years old, so the banks come by name
-// and the accounts by balance, the loans after the banks, no bank last.
-test("the start screen shows every open account with its balance, grouped by bank, the loan apart", async ({
+// and the accounts by balance, the house loan under its bank, no bank last.
+test("the start screen shows every open account with its balance, grouped by bank", async ({
   page,
 }) => {
   await page.goto("/");
 
   await expect(page.locator("h1")).toHaveText("Übersicht");
-  await expect(page.locator("section.group h2")).toHaveText(["DNB", "N26", "Kredite", "Ohne Bank"]);
+  await expect(page.locator("section.group h2")).toHaveText(["DNB", "N26", "Ohne Bank"]);
   await expect(page.locator(".accounts li .name")).toHaveText([
     "DNB brukskonto",
     "DNB sparekonto",
-    "N26 Konto",
     "Huslån",
+    "N26 Konto",
     "Bargeld",
   ]);
   await expect(page.locator(".accounts li .amount")).toHaveText([
     "43.450,00 NOK",
     "10.000,00 NOK",
-    "500,00 EUR",
     "-2.000.000,00 NOK",
+    "500,00 EUR",
     "20,00 EUR",
   ]);
   // The depot is left out until US-61 adds it.

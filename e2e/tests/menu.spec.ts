@@ -41,7 +41,7 @@ test("the menu switches to Norwegian, which the overview then speaks, and is clo
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "nb");
   await expect(page.locator("h1")).toHaveText("Oversikt");
-  await expect(page.locator("section.group h2")).toHaveText(["DNB", "N26", "Lån", "Uten bank"]);
+  await expect(page.locator("section.group h2")).toHaveText(["DNB", "N26", "Uten bank"]);
   await expect(page.locator(".net-worth h2")).toHaveText("Formue");
   await expect(page.locator(".net-worth li")).toHaveText(["520,00 EUR", "−1 946 550,00 NOK"]);
   const menuButton = page.getByRole("button", { name: "Meny" });

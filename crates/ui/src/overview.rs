@@ -1,5 +1,5 @@
 //! The start screen (US-70): every open account with its balance, grouped by
-//! bank, the loans apart, and the net worth in each currency.
+//! bank, a loan under its bank (US-75), and the net worth in each currency.
 
 use dioxus::prelude::*;
 use my_money_types::Overview;

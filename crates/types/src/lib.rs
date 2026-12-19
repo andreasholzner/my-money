@@ -122,8 +122,8 @@ pub struct Device {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Overview {
     /// The banks, those with the most transactions in the last three months
-    /// first and by name among equals, then the loans, then the accounts
-    /// without a bank (US-75). A group has at least one account.
+    /// first and by name among equals, then the accounts without a bank
+    /// (US-75). A group has at least one account.
     pub groups: Vec<Group>,
     /// The net worth in each currency, in alphabetical order: every
     /// account's balance added up, a loan's being negative. Depots are left
@@ -143,12 +143,10 @@ pub struct Group {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "name", rename_all = "snake_case")]
 pub enum GroupKind {
-    /// The accounts at one bank.
+    /// The accounts at one bank, its loans included.
     Bank(String),
     /// The accounts at no bank.
     NoBank,
-    /// The loans, such as the house loan, at whichever bank.
-    Loans,
 }
 
 /// One account with its current balance: the sum of all its transactions.

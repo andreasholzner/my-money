@@ -9,7 +9,6 @@ pub struct Texts {
     pub menu: &'static str,
     pub net_worth: &'static str,
     pub no_bank: &'static str,
-    pub loans: &'static str,
     pub show_closed: &'static str,
     pub hide_closed: &'static str,
     pub closed: &'static str,
@@ -40,7 +39,6 @@ const GERMAN: Texts = Texts {
     menu: "Menü",
     net_worth: "Vermögen",
     no_bank: "Ohne Bank",
-    loans: "Kredite",
     show_closed: "Aufgelöste Konten zeigen",
     hide_closed: "Aufgelöste Konten ausblenden",
     closed: "aufgelöst",
@@ -84,7 +82,6 @@ const NORWEGIAN: Texts = Texts {
     menu: "Meny",
     net_worth: "Formue",
     no_bank: "Uten bank",
-    loans: "Lån",
     show_closed: "Vis avsluttede kontoer",
     hide_closed: "Skjul avsluttede kontoer",
     closed: "avsluttet",
@@ -135,7 +132,6 @@ impl Texts {
         match kind {
             GroupKind::Bank(bank) => bank.clone(),
             GroupKind::NoBank => self.no_bank.to_string(),
-            GroupKind::Loans => self.loans.to_string(),
         }
     }
 }
