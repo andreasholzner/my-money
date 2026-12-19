@@ -24,6 +24,11 @@ pub const THINGS_TO_DO_PATH: &str = "/api/things-to-do";
 pub const DISMISS_ROUTE: &str = "/api/things-to-do/{kind}/dismiss";
 /// Where the settings screen's data comes from (US-8, US-12).
 pub const SETTINGS_PATH: &str = "/api/settings";
+/// Where statements are uploaded (US-17): a `POST` of `multipart/form-data`
+/// with a field [`UPLOAD_FIELD`] per file, answered with an [`Upload`].
+pub const STATEMENTS_PATH: &str = "/api/statements";
+/// The name of the field each uploaded file is in.
+pub const UPLOAD_FIELD: &str = "file";
 
 /// [`DISMISS_ROUTE`] for one kind of task.
 pub fn dismiss_path(kind: TaskKind) -> String {
@@ -366,6 +371,9 @@ pub struct AccountSummary {
     pub currency: String,
     pub closed: bool,
     pub balance: i64,
+    /// Its number, or its IBAN if it has no other (US-18), as on its page.
+    #[serde(default)]
+    pub number: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -528,6 +536,69 @@ fn same_words(a: &str, b: &str) -> bool {
         .eq(b.split_whitespace().map(str::to_lowercase))
 }
 
+/// What became of a batch of uploaded files (US-17): one line per file, in
+/// the order they were sent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Upload {
+    pub lines: Vec<UploadLine>,
+}
+
+/// One uploaded file, and what became of it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UploadLine {
+    /// The file's name, as the device had it.
+    pub file: String,
+    pub outcome: Outcome,
+}
+
+/// What became of one uploaded file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Recognized and filed in the statement archive (US-18).
+    Filed(Filing),
+    /// The same file, or a statement of the same account and period, is in
+    /// the archive already: this one, uploaded as `file`, is not kept.
+    AlreadyThere { filing: Filing, file: String },
+    /// Not kept, for this reason.
+    Refused(Refusal),
+}
+
+/// Why an uploaded file was not kept.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    NotPdf,
+    NotRecognized,
+    /// A statement of `bank` whose `number` belongs to no account.
+    NoAccount {
+        bank: String,
+        number: String,
+    },
+    /// It could not be stored, for a fault of the app's: worth sending again.
+    NotStored,
+}
+
+/// Where a statement is filed: its bank, account and period.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Filing {
+    pub bank: String,
+    /// The account's name; `None` if no account has its number any more.
+    pub account: Option<String>,
+    /// As the statement prints it.
+    pub number: String,
+    pub period: Period,
+}
+
+/// The days a statement covers, `YYYY-MM-DD`, both included.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Period {
+    /// `None` for an account's first statement, which names no previous
+    /// balance.
+    pub start: Option<String>,
+    pub end: String,
+}
+
 #[cfg(test)]
 // Amounts in cents, written as whole units and hundredths: 1_234_50.
 #[allow(clippy::inconsistent_digit_grouping)]
@@ -554,6 +625,7 @@ mod tests {
             currency: currency.into(),
             closed,
             balance: 0,
+            number: None,
         }
     }
 

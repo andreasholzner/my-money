@@ -103,7 +103,7 @@ _Norwegian_: bankdokument
 _Avoid_: Letter, attachment, file
 
 **Statement archive**:
-The collection of all statements as PDFs, kept together with the ledger and filed by bank, account and period when a statement is imported. Replaces the folder hierarchy the user used to maintain by hand.
+The collection of all statements as PDFs, kept together with the ledger and filed by bank, account and period as soon as a statement is uploaded. Replaces the folder hierarchy the user used to maintain by hand.
 _German_: Kontoauszugsarchiv
 _Norwegian_: kontoutskriftsarkiv
 _Avoid_: Download folder

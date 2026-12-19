@@ -12,11 +12,13 @@ mod api;
 mod overview;
 mod settings;
 mod texts;
+mod upload;
 
 use account::AccountScreen;
 use overview::OverviewScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
+use upload::UploadScreen;
 
 const APP_CSS: Asset = asset!("/assets/app.css");
 
@@ -38,6 +40,9 @@ enum Route {
         /// The settings (US-8, US-12, US-77, US-78).
         #[route("/settings")]
         SettingsScreen {},
+        /// Uploading statements (US-17).
+        #[route("/upload")]
+        UploadScreen {},
 }
 
 fn main() {
@@ -162,6 +167,7 @@ fn Frame() -> Element {
                 // language switch loads the screen anew, closed; a handler
                 // on the form would keep Dioxus from sending it.
                 nav { id: "menu",
+                    Link { to: Route::UploadScreen {}, onclick: move |_| menu_open.set(false), {texts.upload} }
                     Link { to: Route::SettingsScreen {}, onclick: move |_| menu_open.set(false), {texts.settings} }
                     form { method: "post", action: "/language", class: "language",
                         input { r#type: "hidden", name: "language", value: other.code() }

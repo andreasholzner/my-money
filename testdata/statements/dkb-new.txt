@@ -1,0 +1,28 @@
+Deutsche Kreditbank AG
+Kontoauszug 6/2023
+Girokonto 1012345678, DE22 1203 0000 1012 3456 78, DKB-Cash
+ 5. Oktober 2023
+Seite 1 von 1
+Herrn
+Max Mustermann
+Musterstraße 1
+12345 Musterstadt
+ Internes Zeichen:
+170 44 00
+Datum Erläuterung Betrag Soll EUR Betrag Haben EUR
+  Kontostand am 04.07.2023, Auszug Nr.    5               1.000,00
+02.10.2023Kartenzahlung FW
+BEISPIEL.COM/HTTPSBEISPIEL./CA/US 
+2023-09-30T00:23 Debitk.35 2099-12 Original 31,73 USD 
+1 Euro=1,05555560 USD Einsatzentgelt 0,66 EUR 
+Zahl.System VISA Debit
+               -30,00
+  Kontostand am 04.10.2023 um 18:05 Uhr               970,00
+Ihr Dispositionskredit EUR: 1.000,00
+Gesamtumsatzsummen Summe Soll EUR Anzahl Summe Haben EUR Anzahl
+ . -30,00 1 0,00 0
+Deutsche Kreditbank AG 
+Taubenstraße 7 - 9 
+10117 Berlin 
+ BIC: BYLADEM1001 
+USt-ID-Nr.: DE137178746

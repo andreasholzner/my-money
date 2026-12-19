@@ -1,7 +1,7 @@
 //! Every text the SPA shows, in German and in Norwegian (US-7). Bank texts,
 //! payees and account names are shown as they are, never translated.
 
-use my_money_types::{GroupKind, Language, ThingToDo, Upstream, Version};
+use my_money_types::{Filing, GroupKind, Language, Outcome, Refusal, ThingToDo, Upstream, Version};
 
 pub struct Texts {
     pub overview: &'static str,
@@ -67,6 +67,28 @@ pub struct Texts {
     pub upstream_behind: fn(u64) -> String,
     pub upstream_not_on_github: &'static str,
     pub upstream_unknown: &'static str,
+    /// The account's number on its page, before it (US-18).
+    pub account_number: &'static str,
+    /// The upload screen and the menu's way there (US-17).
+    pub upload: &'static str,
+    pub upload_explained: &'static str,
+    pub choose_files: &'static str,
+    pub uploading: &'static str,
+    pub upload_failed: &'static str,
+    pub filed: &'static str,
+    /// Followed by the name of the file already in the archive.
+    pub already_there_as: &'static str,
+    pub refused: &'static str,
+    pub not_pdf: &'static str,
+    pub not_recognized: &'static str,
+    /// The refusal of a statement whose number no account has: the number
+    /// and the bank.
+    pub no_account: fn(&str, &str) -> String,
+    pub not_stored: &'static str,
+    /// Where a statement is filed when no account has its number any more.
+    pub no_account_now: &'static str,
+    /// The period of a first statement, which has no start: until its end.
+    pub until: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -140,6 +162,21 @@ const GERMAN: Texts = Texts {
     },
     upstream_not_on_github: "Der Commit ist nicht auf GitHub.",
     upstream_unknown: "GitHub konnte nicht gefragt werden.",
+    account_number: "Kontonummer",
+    upload: "Kontoauszüge hochladen",
+    upload_explained: "Mehrere PDFs auf einmal auswählen: Jeder Kontoauszug wird erkannt und unter seinem Konto abgelegt.",
+    choose_files: "PDFs auswählen",
+    uploading: "Wird hochgeladen …",
+    upload_failed: "Das Hochladen ist fehlgeschlagen.",
+    filed: "Abgelegt",
+    already_there_as: "Schon vorhanden als",
+    refused: "Abgelehnt",
+    not_pdf: "keine PDF",
+    not_recognized: "nicht erkannt",
+    no_account: |number, bank| format!("kein Konto mit der Nummer {number} bei {bank}"),
+    not_stored: "nicht gespeichert, bitte noch einmal hochladen",
+    no_account_now: "ohne Konto",
+    until: "bis",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -213,6 +250,21 @@ const NORWEGIAN: Texts = Texts {
     },
     upstream_not_on_github: "Commiten er ikke på GitHub.",
     upstream_unknown: "Kunne ikke spørre GitHub.",
+    account_number: "Kontonummer",
+    upload: "Last opp kontoutskrifter",
+    upload_explained: "Velg flere PDF-er på en gang: hver kontoutskrift blir gjenkjent og arkivert under sin konto.",
+    choose_files: "Velg PDF-er",
+    uploading: "Laster opp …",
+    upload_failed: "Opplastingen mislyktes.",
+    filed: "Arkivert",
+    already_there_as: "Finnes allerede som",
+    refused: "Avvist",
+    not_pdf: "ikke en PDF",
+    not_recognized: "ikke gjenkjent",
+    no_account: |number, bank| format!("ingen konto med nummer {number} i {bank}"),
+    not_stored: "ikke lagret, last opp på nytt",
+    no_account_now: "uten konto",
+    until: "til",
 };
 
 pub fn texts(language: Language) -> &'static Texts {
@@ -247,6 +299,39 @@ impl Texts {
             ),
             None => self.unknown_version.to_string(),
         }
+    }
+
+    /// What became of an uploaded file (US-17): "Abgelegt: DNB · DNB
+    /// brukskonto · 01.01.2025–31.01.2025", or why it was refused.
+    pub fn outcome(&self, language: Language, outcome: &Outcome) -> String {
+        match outcome {
+            Outcome::Filed(filing) => format!("{}: {}", self.filed, self.filing(language, filing)),
+            Outcome::AlreadyThere { filing, file } => format!(
+                "{} {file}: {}",
+                self.already_there_as,
+                self.filing(language, filing)
+            ),
+            Outcome::Refused(refusal) => {
+                let reason = match refusal {
+                    Refusal::NotPdf => self.not_pdf.to_string(),
+                    Refusal::NotRecognized => self.not_recognized.to_string(),
+                    Refusal::NoAccount { bank, number } => (self.no_account)(number, bank),
+                    Refusal::NotStored => self.not_stored.to_string(),
+                };
+                format!("{}: {reason}", self.refused)
+            }
+        }
+    }
+
+    /// Bank, account and period of a statement.
+    fn filing(&self, language: Language, filing: &Filing) -> String {
+        let account = filing.account.as_deref().unwrap_or(self.no_account_now);
+        let end = language.format_date(&filing.period.end);
+        let period = match &filing.period.start {
+            Some(start) => format!("{}–{end}", language.format_date(start)),
+            None => format!("{} {end}", self.until),
+        };
+        format!("{} · {account} · {period}", filing.bank)
     }
 
     /// How the deployed version compares to the default branch.
@@ -372,6 +457,48 @@ mod tests {
         assert_eq!(
             norwegian.upstream(Upstream::Unknown),
             "Kunne ikke spørre GitHub."
+        );
+    }
+
+    #[test]
+    fn an_upload_line_says_where_the_file_is_filed_or_why_not() {
+        let filing = |start: Option<&str>, account: Option<&str>| Filing {
+            bank: "DNB".into(),
+            account: account.map(Into::into),
+            number: "1234.56.78903".into(),
+            period: my_money_types::Period {
+                start: start.map(Into::into),
+                end: "2025-01-31".into(),
+            },
+        };
+        let german = texts(Language::German);
+        assert_eq!(
+            german.outcome(
+                Language::German,
+                &Outcome::Filed(filing(Some("2025-01-01"), Some("DNB brukskonto")))
+            ),
+            "Abgelegt: DNB · DNB brukskonto · 01.01.2025–31.01.2025"
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.outcome(
+                Language::Norwegian,
+                &Outcome::AlreadyThere {
+                    filing: filing(None, None),
+                    file: "januar.pdf".into()
+                }
+            ),
+            "Finnes allerede som januar.pdf: DNB · uten konto · til 31.01.2025"
+        );
+        assert_eq!(
+            german.outcome(
+                Language::German,
+                &Outcome::Refused(Refusal::NoAccount {
+                    bank: "DKB".into(),
+                    number: "1012345678".into()
+                })
+            ),
+            "Abgelehnt: kein Konto mit der Nummer 1012345678 bei DKB"
         );
     }
 }

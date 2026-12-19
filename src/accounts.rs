@@ -89,6 +89,7 @@ async fn read_overview(ledger: &Ledger, language: Language) -> anyhow::Result<Ov
             currency: row.currency,
             closed: row.closed,
             balance: row.balance,
+            number: None,
         };
         match groups.iter_mut().find(|group| group.kind == kind) {
             Some(group) => group.accounts.push(account),
@@ -241,15 +242,16 @@ async fn read_page(
     query: &TransactionQuery,
     language: Language,
 ) -> anyhow::Result<Option<TransactionPage>> {
-    let account: Option<(i64, String, String, bool, i64)> = sqlx::query_as(
+    let account: Option<(i64, String, String, bool, i64, Option<String>)> = sqlx::query_as(
         "SELECT account.id, account.name, account.currency, account.closed, \
-                coalesce((SELECT sum(amount) FROM leg WHERE leg.account_id = account.id), 0) \
+                coalesce((SELECT sum(amount) FROM leg WHERE leg.account_id = account.id), 0), \
+                account.number \
          FROM account WHERE account.id = ? AND NOT account.depot",
     )
     .bind(account_id)
     .fetch_optional(ledger.pool())
     .await?;
-    let Some((id, name, currency, closed, balance)) = account else {
+    let Some((id, name, currency, closed, balance, number)) = account else {
         return Ok(None);
     };
     let years: Vec<String> = sqlx::query_scalar(
@@ -370,6 +372,7 @@ async fn read_page(
             currency,
             closed,
             balance,
+            number,
         },
         years: years.iter().filter_map(|year| year.parse().ok()).collect(),
         rows,
@@ -490,6 +493,7 @@ mod tests {
             closed: false,
             depot: false,
             loan: false,
+            number: None,
         }
     }
 
@@ -1160,6 +1164,31 @@ mod tests {
             there.rows[0].statement_text.as_deref(),
             Some("Overføring fra N26")
         );
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_accounts_page_shows_its_number_from_kmymoney() {
+        let mut history = daily_purchases(1);
+        history.accounts[0].number = Some("1234.56.78903".into());
+        let (app, session, ledger, _data) = app(&history).await;
+        let with_number = account_id(&app, &session, &history.accounts[0].name).await;
+        let without = account_id(&app, &session, &history.accounts[1].name).await;
+
+        let page: TransactionPage = get_json(
+            &app,
+            &format!("/api/accounts/{with_number}/transactions"),
+            &session,
+        )
+        .await;
+        assert_eq!(page.account.number.as_deref(), Some("1234.56.78903"));
+        let page: TransactionPage = get_json(
+            &app,
+            &format!("/api/accounts/{without}/transactions"),
+            &session,
+        )
+        .await;
+        assert_eq!(page.account.number, None);
         ledger.close().await.unwrap();
     }
 

@@ -1,0 +1,43 @@
+// US-17, US-18: several statements chosen at once on the upload screen, each
+// recognized and filed under the account with its number, or refused, one
+// line per file. The phone's own file picker is checked by the owner.
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { ACCOUNTS } from "../fixture";
+import { REPO } from "../server";
+
+const sample = (name: string) => path.join(REPO, "testdata", "statements", `${name}.pdf`);
+const letter = path.join(REPO, "testdata", "documents", "letter.pdf");
+
+test("the menu leads to the upload screen, where a batch gets a line per file", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("link", { name: "Kontoauszüge hochladen" }).click();
+  await expect(page).toHaveURL(/\/upload$/);
+  await expect(page.locator("h1")).toHaveText("Kontoauszüge hochladen");
+
+  await page
+    .getByLabel("PDFs auswählen")
+    .setInputFiles([sample("dnb-current"), sample("n26"), sample("dnb-savings"), letter]);
+
+  const lines = page.locator(".upload-lines li");
+  await expect(lines).toHaveText([
+    "dnb-current.pdfAbgelegt: DNB · DNB brukskonto · 01.01.2025–31.01.2025",
+    "n26.pdfAbgelegt: N26 · N26 Konto · 01.01.2025–31.01.2025",
+    "dnb-savings.pdfAbgelehnt: kein Konto mit der Nummer 1234.60.11112 bei DNB",
+    "letter.pdfAbgelehnt: nicht erkannt",
+  ]);
+  await expect(lines.nth(0)).toHaveClass("filed");
+  await expect(lines.nth(2)).toHaveClass("refused");
+
+  // The same statement again: already there, under the name it came as.
+  await page.getByLabel("PDFs auswählen").setInputFiles([sample("dnb-current")]);
+  await expect(lines).toHaveText([
+    "dnb-current.pdfSchon vorhanden als dnb-current.pdf: DNB · DNB brukskonto · 01.01.2025–31.01.2025",
+  ]);
+});
+
+test("an account's page shows its number", async ({ page }) => {
+  await page.goto(`/accounts/${ACCOUNTS.dnbCurrent}`);
+  await expect(page.locator(".account-number")).toHaveText("Kontonummer: 1234.56.78903");
+});

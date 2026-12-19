@@ -30,6 +30,8 @@ pub struct Account {
     pub closed: bool,
     /// KMyMoney's loan: money owed, such as the house loan.
     pub loan: bool,
+    /// The account's number, or else its IBAN.
+    pub number: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,10 +245,14 @@ fn account(node: roxmltree::Node, institutions: &HashMap<&str, &str>) -> anyhow:
             other => bail!("the account {id} is of a type unknown here, {other}"),
         }
     };
-    let closed = node
-        .descendants()
-        .filter(|d| d.has_tag_name("PAIR"))
-        .any(|p| p.attribute("key") == Some("mm-closed") && p.attribute("value") == Some("yes"));
+    let pair = |key: &str| {
+        node.descendants()
+            .filter(|d| d.has_tag_name("PAIR"))
+            .find(|p| p.attribute("key") == Some(key))
+            .and_then(|p| p.attribute("value"))
+    };
+    let closed = pair("mm-closed") == Some("yes");
+    let number = non_empty(node.attribute("number")).or_else(|| non_empty(pair("iban")));
     let institution = match non_empty(node.attribute("institution")) {
         None => None,
         Some(institution) => Some(
@@ -265,6 +271,7 @@ fn account(node: roxmltree::Node, institutions: &HashMap<&str, &str>) -> anyhow:
         institution,
         closed,
         loan: !id.starts_with("AStd::") && attribute(node, "type")? == "5",
+        number,
     })
 }
 

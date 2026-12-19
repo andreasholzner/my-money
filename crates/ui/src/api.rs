@@ -4,9 +4,9 @@
 
 use gloo_net::http::Request;
 use my_money_types::{
-    DEVICE_PATH, Device, OVERVIEW_PATH, Overview, SETTINGS_PATH, Settings, THINGS_TO_DO_PATH,
-    TaskKind, ThingsToDo, ThingsToDoQuery, TransactionPage, TransactionQuery, Version,
-    dismiss_path, transactions_path,
+    DEVICE_PATH, Device, OVERVIEW_PATH, Overview, SETTINGS_PATH, STATEMENTS_PATH, Settings,
+    THINGS_TO_DO_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, TransactionPage, TransactionQuery,
+    UPLOAD_FIELD, Upload, Version, dismiss_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -82,4 +82,21 @@ pub async fn transactions(
     } else {
         get(&format!("{path}?{query}")).await
     }
+}
+
+/// Uploads `files` as one batch (US-17).
+pub async fn upload(files: &web_sys::FileList) -> Result<Upload, Failed> {
+    let form = web_sys::FormData::new().map_err(|_| Failed)?;
+    for file in (0..files.length()).filter_map(|i| files.get(i)) {
+        form.append_with_blob_and_filename(UPLOAD_FIELD, &file, &file.name())
+            .map_err(|_| Failed)?;
+    }
+    let response = Request::post(STATEMENTS_PATH)
+        .body(form)
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)?;
+    response.json().await.map_err(|_| Failed)
 }

@@ -27,6 +27,7 @@ use crate::conversion;
 use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
+use crate::statements;
 use crate::things_to_do::{self, Reminders};
 use crate::totp::Secret;
 use crate::versions::Versions;
@@ -46,6 +47,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(backup::DOCUMENTS_PATH, get(backup::documents))
         .route(backup::DOCUMENT_ROUTE, get(backup::document))
         .route(backup::CONFIRMED_PATH, post(backup::confirm))
+        .route(
+            my_money_types::STATEMENTS_PATH,
+            post(statements::upload).layer(DefaultBodyLimit::max(statements::BODY_LIMIT)),
+        )
         .route(
             conversion::PATH,
             post(conversion::replace).layer(DefaultBodyLimit::max(conversion::BODY_LIMIT)),
@@ -74,6 +79,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route("/", get(spa_page))
         .route("/accounts/{account_id}", get(spa_page))
         .route(auth::SETTINGS_PATH, get(spa_page))
+        .route(auth::UPLOAD_PATH, get(spa_page))
         .nest_service("/assets", hashed_files(spa_dir.join("assets")))
         .with_state(spa_dir)
         .layer(middleware::from_fn_with_state(auth, auth::gate))
@@ -149,8 +155,13 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them. The app's screens too, see
 /// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 4] =
-    ["/", auth::LOGIN_PATH, auth::SETUP_PATH, auth::SETTINGS_PATH];
+const SWITCHABLE_SCREENS: [&str; 5] = [
+    "/",
+    auth::LOGIN_PATH,
+    auth::SETUP_PATH,
+    auth::SETTINGS_PATH,
+    auth::UPLOAD_PATH,
+];
 
 /// Whether `path` is a screen of the single-page app other than its start:
 /// an account's transactions, `/accounts/<id>`, possibly from a row on,
@@ -1390,6 +1401,7 @@ mod tests {
             "/",
             "/second-factor",
             "/settings",
+            "/upload",
             "/accounts/12",
             "/accounts/12?at=345",
         ] {

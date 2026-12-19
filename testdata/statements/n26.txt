@@ -1,0 +1,36 @@
+MAX MUSTERMANN
+Musterstraße 1, 12345 Musterstadt
+IBAN: DE11100110012600000001 • BIC: NTSBDEB1XXX
+ Erstellt am
+03.02.2025
+Nr. 01/2025 
+1 / 2
+Beschreibung Verbuchungsdatum Betrag
+Beispiel Verein e. V.
+Lastschriften
+IBAN: DE22100100100000012345 • BIC: PBNKDEFFXXX
+885285 - Beitrag 2025
+Wertstellung 02.01.2025
+ 02.01.2025 -50,00€
+Max Mustermann
+Gutschriften
+IBAN: DE33100110012600000099 • BIC: NTSBDEB1XXX
+Umbuchung
+Wertstellung 13.01.2025
+ 13.01.2025 +100,00€
+Kontoauszug Nr. 01/2025
+01.01.2025 bis 31.01.2025
+MAX MUSTERMANN
+Musterstraße 1, 12345 Musterstadt
+IBAN: DE11100110012600000001 • BIC: NTSBDEB1XXX
+ Erstellt am
+03.02.2025
+Nr. 01/2025 
+2 / 2
+Beschreibung
+Dein alter Kontostand +1.000,00€
+Ausgehende Transaktionen -50,00€
+Einkommende Transaktionen +100,00€
+Dein neuer Kontostand +1.050,00€
+Zusammenfassung Nr. 01/2025
+01.01.2025 bis 31.01.2025

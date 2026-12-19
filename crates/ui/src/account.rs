@@ -119,6 +119,9 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                 "{texts.balance}: "
                 span { class: "amount", {language.format_money(summary.balance, &summary.currency)} }
             }
+            if let Some(number) = &summary.number {
+                p { class: "account-number", "{texts.account_number}: {number}" }
+            }
         }
         div { class: "tools",
             label { class: "search",

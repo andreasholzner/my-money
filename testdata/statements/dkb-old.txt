@@ -1,0 +1,29 @@
+DEUTSCHE KREDITBANK AG
+TAUBENSTRASSE 7-9
+10117 BERLIN
+ IBAN: DE22120300001012345678
+BIC: BYLADEM1001
+USt-ID: DE137178746
+ Seite 1 von 1
+Deutsche Kreditbank, Taubenstr. 7-9, 10117 Berlin
+Max Mustermann
+Musterstraße 1
+12345 Musterstadt
+DKB-Cash
+ IHR DISPOKREDIT EUR 1.000,00
+Kontoauszug Nummer 001 / 2023 vom 31.12.2022 bis 24.01.2023
+Kontonummer 1012345678 / IBAN DE22 1203 0000 1012 3456 78
+Bu.Tag Gutschrift in EURBelastung in EURWert Wir haben für Sie gebucht
+24.01. 24.01. Basislastschrift
+Beispiel Mobilfunk GmbH
+EREF+1234567890MREF+MA00000000CRED+DE00ZZZ0
+0000000000SVWZ+Kundennummer 1234567890
+ 20,00
+ALTER KONTOSTAND
+NEUER KONTOSTAND
+ 1.000,00 H
+980,00 H
+ EUR
+EUR
+Der angegebene Kontostand berücksichtigt nicht die Wertstellung der einzelnen Buchungen. Dies bedeutet,
+dass der genannte Betrag nicht dem für die Zinsrechnung maßgeblichen Kontostand entsprechen muss.

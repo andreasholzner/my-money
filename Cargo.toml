@@ -12,8 +12,10 @@ edition = "2024"
 [dependencies]
 my-money-types = { path = "crates/types" }
 
-axum  = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+# `multipart`: a batch of statements in one upload (US-17).
+axum  = { version = "0.8", features = ["multipart"] }
+# `sync`: one statement filed at a time (US-17).
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 
 # The ledger: one SQLite file on the volume (ADR-0007), timestamps as RFC-3339 TEXT.
 sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
@@ -48,6 +50,9 @@ flate2    = "1.1"
 roxmltree = "0.21"
 toml      = "1.2"
 ureq      = { version = "3.6", features = ["json"] }
+
+# Statements uploaded as PDFs (US-18): their text, read to recognize them.
+pdf-extract = "0.10"
 
 # The SPA's built bundle (US-70), served from its folder.
 tower-http = { version = "0.6", features = ["fs", "set-header"] }

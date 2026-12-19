@@ -38,6 +38,16 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 
 .settings form { margin: 1rem 0; }
 
+/* US-17: the files to upload are chosen with the device's own picker; each
+   file's line below says what became of it. */
+.choose-files { display: flex; flex-direction: column; gap: 0.5rem; margin: 1rem 0; font-weight: bold; }
+.choose-files input { font-weight: normal; }
+.upload-lines li { display: flex; flex-direction: column; padding: 0.5rem 0; border-bottom: 1px solid #eee; }
+.upload-lines .file { font-weight: bold; }
+.upload-lines .refused .outcome { color: #b3261e; }
+.upload-lines .already-there .outcome { color: #777; }
+.account-number { color: #555; margin-top: 0; }
+
 ul { list-style: none; padding: 0; margin: 0; }
 .net-worth li { font-size: 1.2rem; font-weight: bold; }
 .accounts li a { display: flex; justify-content: space-between; gap: 1rem; padding: 0.6rem 0; border-bottom: 1px solid #eee; text-decoration: none; color: inherit; }

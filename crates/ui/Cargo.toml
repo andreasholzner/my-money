@@ -20,4 +20,5 @@ serde_urlencoded = "0.7"
 # Back to the login screen when the session has ended; the screen's width,
 # for the transaction's line (US-74).
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["Window", "Location", "MediaQueryList", "EventTarget"] }
+# The files chosen for upload (US-17), sent as a form.
+web-sys = { version = "0.3", features = ["Window", "Location", "MediaQueryList", "EventTarget", "Document", "Element", "HtmlInputElement", "File", "FileList", "Blob", "FormData"] }

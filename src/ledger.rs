@@ -24,6 +24,9 @@ pub struct Ledger {
     db_path: PathBuf,
     archive_dir: PathBuf,
     created_at: OffsetDateTime,
+    /// Held while a document is filed (US-17), so that two uploads at once
+    /// cannot both file the same statement.
+    filing: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Ledger {
@@ -54,6 +57,7 @@ impl Ledger {
             db_path,
             archive_dir,
             created_at,
+            filing: Default::default(),
         })
     }
 
@@ -63,6 +67,11 @@ impl Ledger {
 
     pub fn archive_dir(&self) -> &Path {
         &self.archive_dir
+    }
+
+    /// The lock held while a document is filed.
+    pub(crate) fn filing(&self) -> &tokio::sync::Mutex<()> {
+        &self.filing
     }
 
     pub(crate) fn pool(&self) -> &SqlitePool {

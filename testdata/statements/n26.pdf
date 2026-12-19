@@ -1,0 +1,69 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 1168 >>
+stream
+BT /F1 9 Tf 11 TL 40 800 Td
+(MAX MUSTERMANN) Tj T*
+(Musterstraﬂe 1, 12345 Musterstadt) Tj T*
+(IBAN: DE11100110012600000001 ï BIC: NTSBDEB1XXX) Tj T*
+( Erstellt am) Tj T*
+(03.02.2025) Tj T*
+(Nr. 01/2025 ) Tj T*
+(1 / 2) Tj T*
+(Beschreibung Verbuchungsdatum Betrag) Tj T*
+(Beispiel Verein e. V.) Tj T*
+(Lastschriften) Tj T*
+(IBAN: DE22100100100000012345 ï BIC: PBNKDEFFXXX) Tj T*
+(885285 - Beitrag 2025) Tj T*
+(Wertstellung 02.01.2025) Tj T*
+( 02.01.2025 -50,00Ä) Tj T*
+(Max Mustermann) Tj T*
+(Gutschriften) Tj T*
+(IBAN: DE33100110012600000099 ï BIC: NTSBDEB1XXX) Tj T*
+(Umbuchung) Tj T*
+(Wertstellung 13.01.2025) Tj T*
+( 13.01.2025 +100,00Ä) Tj T*
+(Kontoauszug Nr. 01/2025) Tj T*
+(01.01.2025 bis 31.01.2025) Tj T*
+(MAX MUSTERMANN) Tj T*
+(Musterstraﬂe 1, 12345 Musterstadt) Tj T*
+(IBAN: DE11100110012600000001 ï BIC: NTSBDEB1XXX) Tj T*
+( Erstellt am) Tj T*
+(03.02.2025) Tj T*
+(Nr. 01/2025 ) Tj T*
+(2 / 2) Tj T*
+(Beschreibung) Tj T*
+(Dein alter Kontostand +1.000,00Ä) Tj T*
+(Ausgehende Transaktionen -50,00Ä) Tj T*
+(Einkommende Transaktionen +100,00Ä) Tj T*
+(Dein neuer Kontostand +1.050,00Ä) Tj T*
+(Zusammenfassung Nr. 01/2025) Tj T*
+(01.01.2025 bis 31.01.2025) Tj T*
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000338 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1557
+%%EOF

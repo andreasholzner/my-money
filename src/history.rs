@@ -45,6 +45,10 @@ pub struct Account {
     /// Money owed, such as the house loan: its balance is negative.
     #[serde(default)]
     pub loan: bool,
+    /// The account's number, or its IBAN if it has no other, as KMyMoney
+    /// has it: the statements of the account are found by it (US-18).
+    #[serde(default)]
+    pub number: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
