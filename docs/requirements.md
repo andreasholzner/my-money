@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 1    | US-11, US-12 | Foundation: the app's frame over the converted history, so the data can be browsed before anything new is built. The notifications go into the header of the single-page app. |
+| 1    | US-11, US-12, then US-77 and US-78 | Foundation: the app's frame over the converted history, so the data can be browsed before anything new is built. The notifications go into the header of the single-page app. The version checks come last: they need the things to do and the settings screen in the app. |
 | 2    | US-17–US-49, then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
@@ -118,6 +118,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | ✅    | Wider transaction rows on the desktop       | [History](#history)               |
 | [US-75](#us-75--overview-ordered-by-recent-activity)         | ✅    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
 | [US-76](#us-76--net-worth-only-in-currencies-in-use)         | ✅    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
+| [US-77](#us-77--reload-into-a-new-deployment)                | 📋    | Reload into a new deployment                | [Platform](#platform)             |
+| [US-78](#us-78--remind-of-commits-not-deployed)              | 📋    | Remind of commits not deployed              | [Platform](#platform)             |
 
 ### Maintaining this file
 
@@ -281,6 +283,28 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - The menu opens and closes with a tap or click, and closes when one of its entries is chosen.
 
 **Notes:** Asked for after US-70 (owner, 2026-12-18).
+
+### US-77 — Reload into a new deployment
+
+**Planned 📋** — As the owner, I want to be told when the app open on my screen is older than the one deployed, so a tab or the app on the phone's home screen doesn't keep running an old version after a deploy.
+
+**Acceptance criteria:**
+- The settings screen shows the version of the app in the browser: its commit, short, and the commit's date.
+- When the server runs a different version than the app in the browser, the things to do have a line saying that a new version is there; tapping it reloads the app, which then runs the server's version.
+- An app opened before a deploy shows the line at the latest when it next asks the server for the things to do.
+
+**Notes:** Asked for together with US-78 (owner, 2026-12-19). A reload is enough: the app is fetched from the server again, nothing caches it. Builds on the things to do (US-11) and the settings screen in the single-page app (US-12).
+
+### US-78 — Remind of commits not deployed
+
+**Planned 📋** — As the owner, I want to see whether the deployed version is behind the default branch on GitHub, so I don't forget to deploy what I have pushed.
+
+**Acceptance criteria:**
+- The settings screen shows the deployed version (its commit, short, and the commit's date) and how it compares to the default branch on GitHub: the same, newer, or behind by how many commits. When GitHub can't be asked, it says so instead.
+- When the default branch has commits the deployed version lacks, the things to do have a line saying how many, leading to the settings screen. A deployed version that is the same as the default branch or newer than it gives no line, nor does a failed comparison.
+- A version deployed from a commit that is not on the default branch counts as behind by the commits of the default branch it lacks.
+
+**Notes:** Asked for after US-75 (owner, 2026-12-19). Deploying stays manual from the notebook, not from GitHub Actions, at least for now (owner, 2026-12-19). The repository is public, so GitHub is asked without a token (owner, 2026-12-19); its limit of 60 requests an hour per address is why the answer is kept while the app runs rather than fetched on every screen. A reload does not help here, only a deploy. Builds on the things to do (US-11) and the settings screen in the single-page app (US-12).
 
 ## History
 
