@@ -11,8 +11,8 @@ use axum::{
 use std::{cmp::Ordering, collections::BTreeMap};
 
 use my_money_types::{
-    AccountSummary, Categorized, Device, Group, GroupKind, Money, OtherSide, Overview, SplitLine,
-    TransactionPage, TransactionQuery, TransactionRow,
+    AccountSummary, Categorized, Device, Facts, Group, GroupKind, Money, OtherSide, Overview,
+    SplitLine, TransactionPage, TransactionQuery, TransactionRow,
 };
 
 use crate::language::Language;
@@ -170,9 +170,37 @@ struct Leg {
     amount: i64,
     statement_text: Option<String>,
     balance: i64,
+    date_of_use: Option<String>,
+    value_date: Option<String>,
+    iban: Option<String>,
+    bic: Option<String>,
+    reference: Option<String>,
+    original_amount: Option<i64>,
+    original_currency: Option<String>,
+    exchange_rate: Option<String>,
+    card_fee: Option<i64>,
+    archive_reference: Option<String>,
 }
 
 impl Leg {
+    /// What the statement prints of it besides (US-23).
+    fn facts(&self) -> Facts {
+        Facts {
+            date_of_use: self.date_of_use.clone(),
+            value_date: self.value_date.clone(),
+            iban: self.iban.clone(),
+            bic: self.bic.clone(),
+            reference: self.reference.clone(),
+            original: self
+                .original_amount
+                .zip(self.original_currency.clone())
+                .map(|(amount, currency)| Money { currency, amount }),
+            exchange_rate: self.exchange_rate.clone(),
+            card_fee: self.card_fee,
+            archive_reference: self.archive_reference.clone(),
+        }
+    }
+
     fn matches(&self, search: &Search) -> bool {
         let holds = |text: &Option<String>| {
             text.as_ref()
@@ -277,7 +305,9 @@ async fn read_page(
     // compares as it should.
     let legs: Vec<Leg> = sqlx::query_as(
         "SELECT leg.id, txn.id AS txn_id, txn.date, payee.name AS payee, leg.amount, \
-                leg.statement_text, \
+                leg.statement_text, leg.date_of_use, leg.value_date, leg.iban, leg.bic, \
+                leg.reference, leg.original_amount, leg.original_currency, \
+                leg.exchange_rate, leg.card_fee, leg.archive_reference, \
                 sum(leg.amount) OVER (ORDER BY txn.date, txn.id, leg.id) AS balance \
          FROM leg JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.account_id = ? \
@@ -372,6 +402,7 @@ async fn read_page(
                 transfer,
                 statement_text: leg.statement_text.clone(),
                 splits,
+                facts: leg.facts(),
             }
         })
         .collect();

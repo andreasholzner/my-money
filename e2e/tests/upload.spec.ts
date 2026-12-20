@@ -1,6 +1,7 @@
 // US-17, US-18, US-19, US-21: several statements and a bank document chosen
 // at once on the upload screen, each recognized and filed under the account
-// with its number, or kept to file, one line per file. The phone's own file picker is checked by
+// with its number, or kept to file, one line per file; a statement filed is
+// imported (US-23). The phone's own file picker is checked by
 // the owner. What is kept to file is filed in to-file.spec.ts.
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -30,7 +31,7 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
 
   const lines = page.locator(".upload-lines li");
   await expect(lines).toHaveText([
-    "dnb-current.pdfAbgelegt: DNB · DNB brukskonto · 01.01.2025–31.01.2025",
+    "dnb-current.pdfAbgelegt: DNB · DNB brukskonto · 01.01.2025–31.01.2025 · 18 Buchungen importiert",
     "n26.pdfAbgelegt: N26 · N26 Konto · 01.01.2025–31.01.2025",
     "dnb-savings.pdfZum Ablegen: DNB · 1234.60.11112 · 01.01.2025–31.12.2025, kein Konto mit dieser Nummer",
     "letter.pdfZum Ablegen: nicht erkannt",
@@ -45,6 +46,24 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
   await page.getByLabel("PDFs auswählen").setInputFiles([sample("dnb-current")]);
   await expect(lines).toHaveText([
     "dnb-current.pdfSchon vorhanden als dnb-current.pdf: DNB · DNB brukskonto · 01.01.2025–31.01.2025",
+  ]);
+
+  // US-23: the statement's transactions are on its account, with their
+  // statement text, and what the statement prints of them besides in their
+  // details.
+  await page.goto(`/accounts/${ACCOUNTS.dnbCurrent}`);
+  const card = page.locator(".transactions li.row").filter({ hasText: "Ticketingpayments" });
+  await expect(card.locator(".text")).toHaveText(
+    "Visa · Eur 20,22 Ticketingpayments · Valutakurs: 12,1454",
+  );
+  await expect(card.locator(".amount")).toHaveText("-245,58");
+  await card.locator(".line").click();
+  await expect(card.locator(".details dd")).toContainText([
+    "22.01.2025",
+    "23.01.2025",
+    "20,22 EUR",
+    "12,1454",
+    "785113779",
   ]);
 });
 

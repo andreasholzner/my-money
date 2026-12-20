@@ -54,6 +54,7 @@ impl Reminders {
         let due = [
             self.versions.reload_line(app),
             to_file_line(archive::to_file(&self.ledger).await?.len()),
+            not_imported_line(crate::import::not_imported_count(&self.ledger).await?),
             backup_line(backup::last_confirmed(&self.ledger).await?, now),
             self.versions.deploy_line().await,
         ];
@@ -73,6 +74,12 @@ fn to_file_line(documents: usize) -> Option<ThingToDo> {
     (documents > 0).then_some(ThingToDo::ToFile {
         documents: documents as u64,
     })
+}
+
+/// The line of the statements filed but not imported (US-23): due while
+/// any is.
+fn not_imported_line(statements: u64) -> Option<ThingToDo> {
+    (statements > 0).then_some(ThingToDo::NotImported { statements })
 }
 
 /// The backup's line (US-12): due when the last confirmed backup is more than

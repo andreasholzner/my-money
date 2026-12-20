@@ -117,6 +117,9 @@ async fn set(
         })
         .await?;
     }
+    // Statements follow their numbers, their imported transactions with
+    // them (US-23).
+    crate::import::catch_up_locked(ledger).await?;
     Ok(Ok(()))
 }
 

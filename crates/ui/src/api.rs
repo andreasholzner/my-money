@@ -5,10 +5,10 @@
 use gloo_net::http::Request;
 use my_money_types::{
     ARCHIVE_PATH, AccountNumber, Archive, ArchivedDocument, DEVICE_PATH, Device, FileAs,
-    FilingProblem, NumberProblem, OVERVIEW_PATH, Overview, SETTINGS_PATH, STATEMENTS_PATH,
-    Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile,
-    TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version, account_number_path,
-    dismiss_path, document_path, filing_path, transactions_path,
+    FilingProblem, NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview,
+    SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind,
+    ThingsToDo, ThingsToDoQuery, ToFile, TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload,
+    Version, account_number_path, dismiss_path, document_path, filing_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -103,6 +103,11 @@ pub async fn archived_document(id: i64) -> Result<ArchivedDocument, Failed> {
 /// The documents to file (US-19).
 pub async fn to_file() -> Result<ToFile, Failed> {
     get(TO_FILE_PATH).await
+}
+
+/// The statements filed but not imported (US-23).
+pub async fn not_imported() -> Result<NotImported, Failed> {
+    get(NOT_IMPORTED_PATH).await
 }
 
 /// Files the document `id` as `how` says; the server's reason if it would

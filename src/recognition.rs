@@ -248,7 +248,7 @@ fn currency_and_amount<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<M
 
 /// An amount printed the German or Norwegian way, "-1.234,56" or
 /// "+1.000,00", in cents (øre).
-fn amount(text: &str) -> Option<i64> {
+pub(crate) fn amount(text: &str) -> Option<i64> {
     let text = text.trim();
     let (negative, digits) = match text
         .strip_prefix('-')

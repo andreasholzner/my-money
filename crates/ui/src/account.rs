@@ -6,8 +6,8 @@
 
 use dioxus::prelude::*;
 use my_money_types::{
-    AccountNumber, AccountSummary, Categorized, Language, Line, NumberProblem, TransactionQuery,
-    TransactionRow,
+    AccountNumber, AccountSummary, Categorized, Facts, Language, Line, NumberProblem,
+    TransactionQuery, TransactionRow,
 };
 
 use crate::texts::Texts;
@@ -340,9 +340,18 @@ fn Row(
                     }
                 },
                 span { class: "date", {language.format_date(&row.date)} }
-                span { class: "payee", {row.payee.clone().unwrap_or_default()} }
+                // Without a payee (US-35), the phone's line names the
+                // transaction by its statement text; the wider line has a
+                // column of its own for that.
+                span { class: "payee",
+                    match (&row.payee, line) {
+                        (Some(payee), _) => payee.clone(),
+                        (None, Line::Narrow) => one_line(row.statement_text.as_deref()),
+                        (None, Line::Wide) => String::new(),
+                    }
+                }
                 if line == Line::Wide {
-                    span { class: "text", {row.statement_text_of_its_own().unwrap_or_default()} }
+                    span { class: "text", {one_line(row.statement_text_of_its_own())} }
                 }
                 span { class: "amount", {language.format_decimal(row.amount, 2)} }
                 span { class: "category", {category(&row, line, texts)} }
@@ -353,6 +362,14 @@ fn Row(
             }
         }
     }
+}
+
+/// A statement text of several lines on one line.
+fn one_line(text: Option<&str>) -> String {
+    text.unwrap_or_default()
+        .lines()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The row's category; for a split the number of its parts, on a wide line
@@ -378,6 +395,56 @@ fn category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
             }
         },
         (Categorized::None, None) => rsx! {},
+    }
+}
+
+/// What a statement prints of a transaction besides (US-23), each with its
+/// label, where present.
+fn facts_shown(
+    facts: &Facts,
+    currency: &str,
+    language: Language,
+    texts: &Texts,
+) -> Vec<(&'static str, String)> {
+    let mut shown = Vec::new();
+    let date = |date: &Option<String>| date.as_deref().map(|date| language.format_date(date));
+    if let Some(date) = date(&facts.date_of_use) {
+        shown.push((texts.date_of_use, date));
+    }
+    if let Some(date) = date(&facts.value_date) {
+        shown.push((texts.value_date, date));
+    }
+    if let Some(original) = &facts.original {
+        shown.push((
+            texts.original_amount,
+            language.format_money(original.amount, &original.currency),
+        ));
+    }
+    if let Some(rate) = facts.exchange_rate.as_deref() {
+        shown.push((texts.exchange_rate, decimal(rate, language)));
+    }
+    if let Some(fee) = facts.card_fee {
+        shown.push((texts.card_fee, language.format_money(fee, currency)));
+    }
+    for (label, value) in [
+        ("IBAN", &facts.iban),
+        ("BIC", &facts.bic),
+        (texts.reference, &facts.reference),
+        (texts.archive_reference, &facts.archive_reference),
+    ] {
+        if let Some(value) = value {
+            shown.push((label, value.clone()));
+        }
+    }
+    shown
+}
+
+/// A decimal number with a point, "12.1454", as the language writes it.
+fn decimal(number: &str, language: Language) -> String {
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    match format!("{whole}{fraction}").parse::<i64>() {
+        Ok(units) => language.format_decimal(units, fraction.len() as u32),
+        Err(_) => number.to_string(),
     }
 }
 
@@ -410,6 +477,12 @@ fn Details(row: TransactionRow, currency: String, line: Line, language: Language
                 dd { class: "other-side",
                     "{texts.other_side}: "
                     span { class: "amount", {language.format_money(other.amount, &other.currency)} }
+                }
+            }
+            if let Some(facts) = details.facts {
+                for (label, value) in facts_shown(facts, &currency, language, texts) {
+                    dt { {label} }
+                    dd { {value} }
                 }
             }
         }

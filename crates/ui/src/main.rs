@@ -10,6 +10,7 @@ use wasm_bindgen::{JsCast, closure::Closure};
 mod account;
 mod api;
 mod archive;
+mod not_imported;
 mod overview;
 mod settings;
 mod texts;
@@ -18,6 +19,7 @@ mod upload;
 
 use account::AccountScreen;
 use archive::{ArchiveScreen, DocumentScreen};
+use not_imported::NotImportedScreen;
 use overview::OverviewScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
@@ -50,6 +52,9 @@ enum Route {
         /// The documents to file (US-19).
         #[route("/to-file")]
         ToFileScreen {},
+        /// The statements filed but not imported (US-23).
+        #[route("/not-imported")]
+        NotImportedScreen {},
         /// The statement archive (US-20); at an account's documents, if
         /// given, where its page leads.
         #[route("/archive?:account")]
@@ -261,6 +266,7 @@ fn where_done(kind: TaskKind) -> Option<Route> {
     match kind {
         TaskKind::Reload => None,
         TaskKind::ToFile => Some(Route::ToFileScreen {}),
+        TaskKind::NotImported => Some(Route::NotImportedScreen {}),
         TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }
 }

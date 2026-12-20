@@ -67,6 +67,9 @@ pub const SETTINGS_PATH: &str = "/settings";
 pub const UPLOAD_PATH: &str = "/upload";
 /// The list of documents to file (US-19), a screen of the single-page app.
 pub const TO_FILE_PATH: &str = "/to-file";
+/// The statements filed but not imported (US-23), a screen of the
+/// single-page app.
+pub const NOT_IMPORTED_PATH: &str = "/not-imported";
 /// The statement archive (US-20), a screen of the single-page app, also
 /// opened at an account's documents, `?account=<id>`.
 pub const ARCHIVE_PATH: &str = "/archive";

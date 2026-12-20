@@ -185,7 +185,7 @@ async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result
     if filed && document.is_read_statement() {
         return Ok(Err(NotFiled::Filed));
     }
-    match how {
+    let outcome = match how {
         FileAs::ByHand {
             bank,
             account,
@@ -208,7 +208,13 @@ async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result
             new_account(ledger, &document, &accounts, name.trim()).await
         }
         _ => Ok(Err(FilingProblem::Invalid.into())),
+    }?;
+    // A statement filed under an account that takes its number is then
+    // imported like any (US-23).
+    if outcome.is_ok() {
+        crate::import::catch_up_locked(ledger).await?;
     }
+    Ok(outcome)
 }
 
 /// Files a statement whose number belongs to no account under a new account

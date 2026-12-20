@@ -1,6 +1,6 @@
 use my_money::{
     auth::Auth,
-    config, http,
+    config, http, import,
     ledger::Ledger,
     versions::{GitHub, Versions},
 };
@@ -19,6 +19,11 @@ async fn main() -> anyhow::Result<()> {
     let addr = config::bind_addr()?;
     let password = config::password()?;
     let ledger = Ledger::open(&config::data_dir()).await?;
+    // Statements filed before their importer came, or since the last
+    // conversion, are read from the archive now (US-23).
+    if let Err(error) = import::catch_up(&ledger).await {
+        tracing::error!("Reading the statements in the archive failed: {error:#}");
+    }
     let spa_dir = config::spa_dir();
     if !spa_dir.join("index.html").is_file() {
         tracing::warn!(

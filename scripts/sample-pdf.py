@@ -10,6 +10,13 @@ statement never goes into the repo. A form feed starts a new page.
     scripts/sample-pdf.py testdata/statements/dnb-current.txt
 
 writes testdata/statements/dnb-current.pdf. Needs nothing but Python.
+
+With `--layout`, the text keeps the columns of the statement (US-23): it is
+set in a font whose letters are all one width, so a letter's column in the
+text is its place across the page, as the importer reads amounts by the
+column they stand in.
+
+    scripts/sample-pdf.py --layout testdata/statements/dnb-current.txt
 """
 
 import sys
@@ -32,24 +39,27 @@ def encoded(line: str) -> bytes:
     return bytes(out)
 
 
-def page_content(lines: list[str]) -> bytes:
-    content = bytearray(b"BT /F1 9 Tf 11 TL 40 800 Td\n")
+def page_content(lines: list[str], layout: bool) -> bytes:
+    start = b"BT /F1 6.5 Tf 9 TL 20 800 Td\n" if layout else b"BT /F1 9 Tf 11 TL 40 800 Td\n"
+    content = bytearray(start)
     for line in lines:
         content += b"(" + encoded(line) + b") Tj T*\n"
     content += b"ET\n"
     return bytes(content)
 
 
-def pdf(pages: list[list[str]]) -> bytes:
+def pdf(pages: list[list[str]], layout: bool = False) -> bytes:
     # Objects: 1 catalog, 2 pages, 3 font, then a page and its content each.
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         None,
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /"
+        + (b"Courier" if layout else b"Helvetica")
+        + b" /Encoding /WinAnsiEncoding >>",
     ]
     kids = []
     for lines in pages:
-        content = page_content(lines)
+        content = page_content(lines, layout)
         page_number = len(objects) + 1
         kids.append(f"{page_number} 0 R".encode())
         objects.append(
@@ -75,11 +85,13 @@ def pdf(pages: list[list[str]]) -> bytes:
 
 
 def main() -> None:
-    for name in sys.argv[1:]:
+    names = sys.argv[1:]
+    layout = "--layout" in names
+    for name in [name for name in names if name != "--layout"]:
         source = Path(name)
         text = source.read_text(encoding="utf-8")
         pages = [page.strip("\n").split("\n") for page in text.split("\f")]
-        source.with_suffix(".pdf").write_bytes(pdf(pages))
+        source.with_suffix(".pdf").write_bytes(pdf(pages, layout))
 
 
 if __name__ == "__main__":

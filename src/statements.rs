@@ -1,7 +1,7 @@
 //! Uploading statements (US-17): a batch of PDFs in one request, each
 //! recognized (US-18, US-21) and filed in the statement archive under the
 //! account with its number, or kept in the list to file (US-19), with one
-//! line per file saying which.
+//! line per file saying which; a statement filed is imported (US-23).
 
 use axum::{
     Json,
@@ -13,6 +13,7 @@ use my_money_types::{Outcome, Place, Refusal, UPLOAD_FIELD, Upload, UploadLine};
 use sha2::{Digest, Sha256};
 
 use crate::archive::{self, Document, NewDocument};
+use crate::import::{self, Import};
 use crate::ledger::Ledger;
 use crate::recognition::{self, Recognized, Statement};
 
@@ -132,7 +133,15 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
         .fetch_one(ledger.pool())
         .await?;
     Ok(match stored.place(&archive::accounts(ledger).await?) {
-        Place::Filed(filing) => Outcome::Filed(filing),
+        // A statement is imported as soon as it is filed (US-23).
+        Place::Filed(filing) => match import::import_filed(ledger, &stored).await? {
+            Some(Import::Imported(transactions)) => Outcome::Imported {
+                filing,
+                transactions,
+            },
+            Some(Import::NotImported(problem)) => Outcome::NotImported { filing, problem },
+            Some(Import::NoImporter) | None => Outcome::Filed(filing),
+        },
         Place::ToFile(read) => Outcome::ToFile(read),
     })
 }
@@ -222,7 +231,11 @@ mod tests {
             lines,
             vec![UploadLine {
                 file: "januar.pdf".into(),
-                outcome: Outcome::Filed(dnb_current()),
+                // And imported (US-23).
+                outcome: Outcome::Imported {
+                    filing: dnb_current(),
+                    transactions: 18
+                },
             }]
         );
         assert_eq!(archive(&app).await.len(), 1);
@@ -267,7 +280,13 @@ mod tests {
                         kind: Kind::Statement(period("2023-07-05", "2023-10-04")),
                     }))
                 ),
-                line("januar.pdf", Outcome::Filed(dnb_current())),
+                line(
+                    "januar.pdf",
+                    Outcome::Imported {
+                        filing: dnb_current(),
+                        transactions: 18
+                    }
+                ),
             ]
         );
         // Each kept whole; nothing of the refused file is left behind.
@@ -452,7 +471,7 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .all(|line| matches!(line.outcome, Outcome::Filed(_))),
+                .all(|line| matches!(line.outcome, Outcome::Imported { .. })),
             "{lines:?}"
         );
         assert_eq!(archive(&app).await.len(), 50);
@@ -665,7 +684,8 @@ mod tests {
     ///
     /// Every statement is filed under an account, or is already there as
     /// another file of the same statement; none is refused or left to file,
-    /// and of each the opening balance is read (US-19). How to run it is in
+    /// and of each the opening balance is read (US-19); each an importer
+    /// reads, from 2025 on, is imported and adds up (US-23). How to run it is in
     /// `docs/deployment.md`, "The check on the real statements".
     /// The app over the accounts converted from the owner's KMyMoney file
     /// and category mapping, named in `MY_MONEY_KMYMONEY` and
@@ -699,6 +719,7 @@ mod tests {
         let mut filed: std::collections::BTreeMap<String, usize> = Default::default();
         let mut already_there = 0;
         let mut no_opening = Vec::new();
+        let (mut imported, mut not_imported) = (0, Vec::new());
         for pdf in &pdfs {
             let name = pdf.file_name().unwrap().to_string_lossy().to_string();
             let bytes = std::fs::read(pdf).unwrap();
@@ -706,9 +727,46 @@ mod tests {
             if recognition::recognize_statement(&bytes).is_some_and(|s| s.opening.is_none()) {
                 no_opening.push(pdf.display().to_string());
             }
+            // Of every statement an importer reads, from 2025 on: imported,
+            // and its opening balance plus its transactions gives its
+            // closing balance (US-23).
+            let after_cutover = recognition::recognize_statement(&bytes)
+                .is_some_and(|s| s.period.end.as_str() > crate::history::LAST_DAY);
+            let reading = crate::import::read(&bytes).filter(|_| after_cutover);
+            if let Some(reading) = &reading {
+                match &reading.result {
+                    Ok(read) => {
+                        let sum: i64 = read.transactions.iter().map(|t| t.amount).sum();
+                        if read.opening.amount + sum != read.closing.amount {
+                            not_imported.push(format!(
+                                "{}: {} + {sum} is not {}",
+                                pdf.display(),
+                                read.opening.amount,
+                                read.closing.amount
+                            ));
+                        }
+                    }
+                    Err(problem) => not_imported.push(format!("{}: {problem:?}", pdf.display())),
+                }
+            }
             let line = upload(&app, &[(&name, &bytes)]).await;
             match &line[0].outcome {
                 Outcome::Filed(filing) => {
+                    if reading.is_some() {
+                        not_imported.push(format!("{}: only filed", pdf.display()));
+                    }
+                    *filed.entry(filing.account.clone().unwrap()).or_default() += 1;
+                }
+                Outcome::Imported {
+                    filing,
+                    transactions,
+                } => {
+                    imported += 1;
+                    println!("{name}: {transactions} transactions imported");
+                    *filed.entry(filing.account.clone().unwrap()).or_default() += 1;
+                }
+                Outcome::NotImported { filing, problem } => {
+                    not_imported.push(format!("{}: not imported, {problem:?}", pdf.display()));
                     *filed.entry(filing.account.clone().unwrap()).or_default() += 1;
                 }
                 Outcome::AlreadyThere { file, .. } => {
@@ -727,10 +785,11 @@ mod tests {
             println!("{count:4} filed under {account}");
         }
         println!(
-            "{already_there:4} already there; {} not filed",
+            "{already_there:4} already there; {} not filed; {imported} imported",
             refused.len()
         );
         assert_eq!(refused, Vec::<String>::new());
+        assert_eq!(not_imported, Vec::<String>::new());
         assert_eq!(no_opening, Vec::<String>::new());
         assert_eq!(filed.values().sum::<usize>() + already_there, pdfs.len());
         app.ledger.close().await.unwrap();
@@ -784,7 +843,9 @@ mod tests {
             let bytes = std::fs::read(pdf).unwrap();
             let line = upload(&app, &[(&name, &bytes)]).await;
             let place = match &line[0].outcome {
-                Outcome::Filed(filing) => Place::Filed(filing.clone()),
+                Outcome::Filed(filing)
+                | Outcome::Imported { filing, .. }
+                | Outcome::NotImported { filing, .. } => Place::Filed(filing.clone()),
                 Outcome::ToFile(read) => Place::ToFile(read.clone()),
                 Outcome::AlreadyThere { file, .. } => {
                     println!("{}: already there as {file}", pdf.display());

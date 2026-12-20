@@ -7,7 +7,9 @@
 //! the form used for filing, or sent back to the list to file (US-22).
 
 use dioxus::prelude::*;
-use my_money_types::{ArchiveEntry, ArchivedDocument, FilingProblem, document_pdf_path};
+use my_money_types::{
+    ArchiveEntry, ArchivedDocument, FilingProblem, StatementImport, document_pdf_path,
+};
 
 use crate::to_file::HandForm;
 use crate::{Route, api, use_language};
@@ -143,6 +145,9 @@ pub fn DocumentScreen(id: i64) -> Element {
                     p { class: "uploaded",
                         "{texts.uploaded_as} {document.file} · {language.format_moment(&document.uploaded_at)}"
                     }
+                    if let Some(import) = &document.import {
+                        StatementRead { import: import.clone() }
+                    }
                     p { class: "links",
                         a {
                             href: document_pdf_path(id),
@@ -170,6 +175,42 @@ pub fn DocumentScreen(id: i64) -> Element {
                 }
             }
         }
+    }
+}
+
+/// What an importer read of a statement (US-23): its number, balances and
+/// how many of its transactions are imported, or why none is.
+#[component]
+fn StatementRead(import: StatementImport) -> Element {
+    let (language, texts) = use_language();
+    match import {
+        StatementImport::Imported {
+            number,
+            opening,
+            closing,
+            transactions,
+            importer,
+        } => rsx! {
+            dl { class: "statement-read",
+                if let Some(number) = number {
+                    dt { {texts.statement_number} }
+                    dd { "{number}" }
+                }
+                dt { {texts.opening_balance} }
+                dd { class: "amount", {language.format_money(opening.amount, &opening.currency)} }
+                dt { {texts.closing_balance} }
+                dd { class: "amount", {language.format_money(closing.amount, &closing.currency)} }
+                dt { {texts.imported_transactions} }
+                dd { "{transactions}" }
+                dt { {texts.read_by} }
+                dd { "{importer}" }
+            }
+        },
+        StatementImport::NotImported { problem, importer } => rsx! {
+            p { class: "not-imported", role: "alert",
+                "{texts.not_imported}: {texts.import_problem(&problem)} ({importer})"
+            }
+        },
     }
 }
 

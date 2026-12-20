@@ -138,6 +138,10 @@ pub fn UploadScreen() -> Element {
                 if lines.iter().any(|line| matches!(line.outcome, Outcome::ToFile(_))) {
                     p { Link { to: Route::ToFileScreen {}, {texts.go_to_file} } }
                 }
+                // What was not imported is listed there (US-23).
+                if lines.iter().any(|line| matches!(line.outcome, Outcome::NotImported { .. })) {
+                    p { Link { to: Route::NotImportedScreen {}, {texts.go_to_not_imported} } }
+                }
             },
         }
     }
@@ -151,7 +155,8 @@ fn megabytes(bytes: f64) -> i64 {
 /// The class a file's line has, by what became of it.
 fn outcome_class(outcome: &Outcome) -> &'static str {
     match outcome {
-        Outcome::Filed(_) => "filed",
+        Outcome::Filed(_) | Outcome::Imported { .. } => "filed",
+        Outcome::NotImported { .. } => "not-imported",
         Outcome::ToFile(_) => "to-file",
         Outcome::AlreadyThere { .. } => "already-there",
         Outcome::Refused(_) => "refused",

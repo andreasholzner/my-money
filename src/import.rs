@@ -1,0 +1,289 @@
+//! Importing a recognized statement (US-23): its transactions, read from the
+//! PDF with the dates, amounts, statement texts and other facts it prints, and
+//! its number and balances. One importer per kind of statement; a kind
+//! without one is only filed.
+
+mod dnb;
+mod layout;
+mod store;
+
+pub(crate) use store::catch_up_locked;
+pub use store::{Import, catch_up, import_filed, import_of, not_imported, not_imported_count};
+
+use my_money_types::{Facts, ImportProblem, Money};
+
+/// What an importer read of a statement, or why it could not read all of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    /// The importer and its version, as recorded with the statement (US-28).
+    pub importer: &'static str,
+    pub result: Result<StatementRead, ImportProblem>,
+}
+
+/// A statement read in full.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatementRead {
+    /// The statement's number, as printed.
+    pub number: Option<i64>,
+    pub opening: Money,
+    pub closing: Money,
+    /// In the order printed.
+    pub transactions: Vec<PrintedTransaction>,
+}
+
+/// One transaction as the statement prints it: its facts.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PrintedTransaction {
+    /// `YYYY-MM-DD`.
+    pub booking_date: String,
+    /// In the account's currency, negative for money out.
+    pub amount: i64,
+    /// Every line of its description, in order.
+    pub statement_text: String,
+    /// The other dates it prints, and what the importer picks out of its
+    /// text where it can do so reliably.
+    pub facts: Facts,
+}
+
+/// Every importer there is, as recorded with a statement none of them reads
+/// (US-24–US-26 add theirs): it is read again once there are others.
+const IMPORTERS: &str = dnb::IMPORTER;
+
+/// What the importer of `pdf`'s kind of statement reads of it; `None` if
+/// there is no importer for it.
+pub fn read(pdf: &[u8]) -> Option<Reading> {
+    let rows = layout::rows(pdf)?;
+    dnb::read(&rows)
+}
+
+#[cfg(test)]
+// Amounts in cents, written as whole units and hundredths: 1_234_50.
+#[allow(clippy::inconsistent_digit_grouping, clippy::mistyped_literal_suffixes)]
+mod tests {
+    use super::*;
+    use crate::test_app::{changed, sample};
+
+    fn nok(amount: i64) -> Money {
+        Money {
+            currency: "NOK".into(),
+            amount,
+        }
+    }
+
+    fn read_in_full(pdf: &[u8]) -> StatementRead {
+        let reading = read(pdf).expect("an importer for it");
+        assert_eq!(reading.importer, "dnb-1");
+        reading.result.expect("read in full")
+    }
+
+    /// A line as the sample prints it, with all three dates and the archive
+    /// reference.
+    fn line(
+        use_: &str,
+        booking: &str,
+        amount: i64,
+        text: &str,
+        archive: &str,
+    ) -> PrintedTransaction {
+        PrintedTransaction {
+            booking_date: booking.into(),
+            amount,
+            statement_text: text.into(),
+            facts: Facts {
+                date_of_use: Some(use_.into()),
+                value_date: Some(booking.into()),
+                archive_reference: Some(archive.into()),
+                ..Facts::default()
+            },
+        }
+    }
+
+    #[test]
+    fn a_dnb_current_account_statement_is_read_with_its_number_and_balances() {
+        let read = read_in_full(&sample("dnb-current"));
+
+        assert_eq!(read.number, Some(1));
+        assert_eq!(read.opening, nok(12_345_67));
+        assert_eq!(read.closing, nok(33_952_25));
+        assert_eq!(read.transactions.len(), 18);
+    }
+
+    #[test]
+    fn money_out_and_money_in_are_told_apart_by_their_column() {
+        let read = read_in_full(&sample("dnb-current"));
+        let amounts: Vec<i64> = read.transactions.iter().map(|t| t.amount).collect();
+
+        assert_eq!(
+            amounts,
+            [
+                -43_00, -295_00, -100_00, -400_00, -898_00, -50_00, -70_12, -10_000_00, 898_00,
+                -245_58, 42_683_21, 529_00, -15_000_00, 11_500_00, -6_144_32, -209_70, -75_00,
+                -472_91,
+            ]
+        );
+        // Opening balance and transactions give the closing balance.
+        assert_eq!(12_345_67 + amounts.iter().sum::<i64>(), 33_952_25);
+    }
+
+    #[test]
+    fn every_kind_of_line_keeps_its_dates_its_whole_text_and_its_archive_reference() {
+        let read = read_in_full(&sample("dnb-current"));
+        let t = &read.transactions;
+
+        // A card payment, paid through Vipps.
+        assert_eq!(
+            t[0],
+            line(
+                "2025-01-01",
+                "2025-01-03",
+                -43_00,
+                "Visa\nVipps:troms Billett",
+                "785113770"
+            )
+        );
+        // The card's fee.
+        assert_eq!(
+            t[1].statement_text,
+            "Visa-kostnad\nÅrspris Kort Med Visa - 2025"
+        );
+        // A payment by Vipps, a transfer to another person.
+        assert_eq!(
+            t[5].statement_text,
+            "Overføring\nOla Hansen\nTpp: Vipps Mobilepay AS"
+        );
+        // A transfer between own accounts.
+        assert_eq!(
+            t[7],
+            line(
+                "2025-01-17",
+                "2025-01-17",
+                -10_000_00,
+                "Kontoregulering nr. 325\nOverføring Mellom Egne Konti",
+                "785113777"
+            )
+        );
+        // Salary.
+        assert_eq!(
+            t[10],
+            line(
+                "2025-01-24",
+                "2025-01-24",
+                42_683_21,
+                "Lønn\nEksempel Arbeid AS",
+                "785113780"
+            )
+        );
+        // A loan's instalment, over five lines.
+        assert_eq!(
+            t[14].statement_text,
+            "Lån\nLån 1234.09.08731\nAvdrag Kr 2.355,95\nRenter Kr 3.723,37\nOmk. Kr 65,00"
+        );
+        // A KID on a line of its own, further in.
+        assert_eq!(
+            t[17].statement_text,
+            "Giro nr. 329\nIshavskraft AS\nAvtalegiro\n323006101296777"
+        );
+    }
+
+    #[test]
+    fn a_description_goes_on_over_a_page_break() {
+        let read = read_in_full(&sample("dnb-current"));
+        let transfer = &read.transactions[13];
+
+        assert_eq!(
+            transfer.statement_text,
+            "Overførsel utland nr.7099647\nKari Nordmann\nEur 1.000,00"
+        );
+        assert_eq!(
+            transfer.facts.original,
+            Some(Money {
+                currency: "EUR".into(),
+                amount: 1_000_00
+            })
+        );
+    }
+
+    #[test]
+    fn a_card_payment_in_another_currency_keeps_its_amount_there_and_the_rate() {
+        let read = read_in_full(&sample("dnb-current"));
+        let payment = &read.transactions[9];
+
+        assert_eq!(
+            payment.statement_text,
+            "Visa\nEur 20,22 Ticketingpayments\nValutakurs: 12,1454"
+        );
+        assert_eq!(
+            payment.facts.original,
+            Some(Money {
+                currency: "EUR".into(),
+                amount: 20_22
+            })
+        );
+        assert_eq!(payment.facts.exchange_rate.as_deref(), Some("12.1454"));
+        // In the account's own currency there is no other amount.
+        assert_eq!(read.transactions[0].facts.original, None);
+    }
+
+    #[test]
+    fn only_a_card_payment_or_a_transfer_abroad_has_an_amount_in_another_currency() {
+        // A transfer's payee that looks like an amount in some currency.
+        let pdf = changed("dnb-current", "Ola Hansen", "Ola 123,00");
+
+        let read = read_in_full(&pdf);
+
+        assert_eq!(
+            read.transactions[5].statement_text.lines().nth(1),
+            Some("Ola 123,00")
+        );
+        assert_eq!(read.transactions[5].facts.original, None);
+    }
+
+    #[test]
+    fn a_reference_is_picked_out() {
+        let read = read_in_full(&sample("dnb-current"));
+
+        assert_eq!(
+            read.transactions[8].facts.reference.as_deref(),
+            Some("22553607")
+        );
+        assert_eq!(read.transactions[0].facts.reference, None);
+    }
+
+    #[test]
+    fn a_line_the_importer_does_not_understand_leaves_the_statement_unread() {
+        // The first card payment's booking date misprinted.
+        let pdf = changed("dnb-current", "03.01.25", "O3.01.25");
+
+        let reading = read(&pdf).unwrap();
+
+        match reading.result {
+            Err(ImportProblem::Line(line)) => assert!(line.starts_with("01.01.25 O3.01.25 Visa")),
+            other => panic!("read as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_layout_the_importer_does_not_know_leaves_the_statement_unread() {
+        let pdf = changed("dnb-current", "Ut av konto", "Ut av kunto");
+
+        assert_eq!(read(&pdf).unwrap().result, Err(ImportProblem::Layout));
+    }
+
+    #[test]
+    fn a_statement_without_transactions_is_read_with_none() {
+        let read = read_in_full(&sample("dnb-brukskonto-empty"));
+
+        assert_eq!(
+            (read.number, read.opening, read.closing, read.transactions),
+            (Some(9), nok(0), nok(0), vec![])
+        );
+    }
+
+    #[test]
+    fn statements_without_an_importer_are_not_read() {
+        for name in ["dnb-savings", "dnb-sparekonto", "n26", "dkb-new", "dkb-old"] {
+            assert_eq!(read(&sample(name)), None, "{name}");
+        }
+        assert_eq!(read(b"not a PDF"), None);
+    }
+}

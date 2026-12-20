@@ -53,6 +53,13 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 .upload-lines .refused .outcome { color: #b3261e; }
 .upload-lines .already-there .outcome { color: #777; }
 .upload-lines .to-file .outcome { color: #8a5a00; }
+.upload-lines .not-imported .outcome { color: #8a5a00; }
+.not-imported li { padding: 0.5rem 0; border-bottom: 1px solid #eee; }
+.not-imported .problem { margin: 0.25rem 0 0; color: #8a5a00; }
+.archived-document .not-imported { color: #8a5a00; }
+.statement-read { display: grid; grid-template-columns: max-content auto; gap: 0.25rem 1rem; }
+.statement-read dt { color: #555; }
+.statement-read dd { margin: 0; }
 
 /* US-19: each document to file is a card, with its form under it. */
 .document-to-file { margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid #ddd; border-radius: 0.5rem; }
@@ -134,6 +141,8 @@ body:has(.transactions) { max-width: 80rem; }
 .details { margin: 0; padding: 0.5rem 0 0.75rem 1rem; background: #f7f7f7; border-bottom: 1px solid #eee; }
 .details dt { font-weight: bold; margin-top: 0.25rem; }
 .details dd { margin: 0; }
+/* A statement text keeps its lines as the statement prints them (US-23). */
+.details .statement-text { white-space: pre-line; }
 .details .splits li { display: flex; justify-content: space-between; max-width: 24rem; }
 .more { padding: 1rem 0; text-align: center; }
 

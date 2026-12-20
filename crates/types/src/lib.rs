@@ -50,6 +50,8 @@ pub const FILING_ROUTE: &str = "/api/documents/{id}/filing";
 
 /// The statement archive (US-20), as an [`Archive`].
 pub const ARCHIVE_PATH: &str = "/api/archive";
+/// The statements filed but not imported (US-23), as a [`NotImported`].
+pub const NOT_IMPORTED_PATH: &str = "/api/statements/not-imported";
 
 /// [`DOCUMENT_ROUTE`] for one document.
 pub fn document_path(id: i64) -> String {
@@ -263,6 +265,10 @@ pub enum TaskKind {
     /// Documents the app could not file by itself wait in the list (US-19).
     #[serde(rename = "to-file")]
     ToFile,
+    /// Statements an importer could not read in full are filed only
+    /// (US-23).
+    #[serde(rename = "not-imported")]
+    NotImported,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
@@ -277,6 +283,7 @@ impl TaskKind {
         match self {
             TaskKind::Reload => "reload",
             TaskKind::ToFile => "to-file",
+            TaskKind::NotImported => "not-imported",
             TaskKind::Backup => "backup",
             TaskKind::Deploy => "deploy",
         }
@@ -294,6 +301,7 @@ impl TaskKind {
         match code {
             "reload" => Some(TaskKind::Reload),
             "to-file" => Some(TaskKind::ToFile),
+            "not-imported" => Some(TaskKind::NotImported),
             "backup" => Some(TaskKind::Backup),
             "deploy" => Some(TaskKind::Deploy),
             _ => None,
@@ -311,6 +319,8 @@ pub enum ThingToDo {
     Reload,
     /// This many documents wait in the list to file (US-19).
     ToFile { documents: u64 },
+    /// This many statements are filed but not imported (US-23).
+    NotImported { statements: u64 },
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
@@ -325,6 +335,7 @@ impl ThingToDo {
         match self {
             ThingToDo::Reload => TaskKind::Reload,
             ThingToDo::ToFile { .. } => TaskKind::ToFile,
+            ThingToDo::NotImported { .. } => TaskKind::NotImported,
             ThingToDo::Backup { .. } => TaskKind::Backup,
             ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
@@ -500,6 +511,39 @@ pub struct TransactionRow {
     /// The details, shown when the row is tapped.
     pub statement_text: Option<String>,
     pub splits: Vec<SplitLine>,
+    /// What an imported statement prints of it besides (US-23).
+    #[serde(default)]
+    pub facts: Facts,
+}
+
+/// What a statement prints of a transaction besides its booking date,
+/// amount and text (US-23), where present: none for the history from
+/// KMyMoney.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Facts {
+    /// `YYYY-MM-DD`: when the card was used.
+    pub date_of_use: Option<String>,
+    /// `YYYY-MM-DD`: from when interest counts.
+    pub value_date: Option<String>,
+    /// The other party's.
+    pub iban: Option<String>,
+    pub bic: Option<String>,
+    pub reference: Option<String>,
+    /// The amount in the currency it was paid in, where that is another.
+    pub original: Option<Money>,
+    /// As a decimal number with a point: "12.1454".
+    pub exchange_rate: Option<String>,
+    /// In the account's currency.
+    pub card_fee: Option<i64>,
+    /// The bank's own reference of the transaction.
+    pub archive_reference: Option<String>,
+}
+
+impl Facts {
+    /// Whether the statement printed nothing besides: as for the history.
+    pub fn is_empty(&self) -> bool {
+        *self == Facts::default()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -546,11 +590,16 @@ pub struct Details<'a> {
     /// the other account, and in the same currency the line's amount
     /// turned around.
     pub other_side: Option<&'a OtherSide>,
+    /// What the statement prints besides (US-23).
+    pub facts: Option<&'a Facts>,
 }
 
 impl Details<'_> {
     pub fn is_empty(&self) -> bool {
-        self.statement_text.is_none() && self.splits.is_empty() && self.other_side.is_none()
+        self.statement_text.is_none()
+            && self.splits.is_empty()
+            && self.other_side.is_none()
+            && self.facts.is_none()
     }
 }
 
@@ -593,6 +642,7 @@ impl TransactionRow {
                     && other.currency == currency
                     && other.amount == -self.amount)
             }),
+            facts: Some(&self.facts).filter(|facts| !facts.is_empty()),
         }
     }
 }
@@ -625,6 +675,15 @@ pub struct UploadLine {
 pub enum Outcome {
     /// Recognized and filed in the statement archive (US-18, US-21).
     Filed(Filing),
+    /// A statement filed and imported (US-23): it added this many
+    /// transactions.
+    Imported { filing: Filing, transactions: u64 },
+    /// A statement filed, but not imported: its importer could not read all
+    /// of it (US-23).
+    NotImported {
+        filing: Filing,
+        problem: ImportProblem,
+    },
     /// Kept whole, in the list of documents to file (US-19): what the app
     /// read of it, if it is a statement or bank document whose number
     /// belongs to no account.
@@ -643,6 +702,31 @@ pub enum Place {
     Filed(Filing),
     /// In the list, with what the app read of it, if anything.
     ToFile(Option<ReadDocument>),
+}
+
+/// Why an importer could not read a statement in full (US-23).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportProblem {
+    /// Its layout is not the one the importer knows.
+    Layout,
+    /// A line the importer does not understand, as printed.
+    Line(String),
+}
+
+/// The statements filed but not imported (US-23), oldest period first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NotImported {
+    pub statements: Vec<StatementNotImported>,
+}
+
+/// A statement filed but not imported, and why.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StatementNotImported {
+    /// The document's id, to open it in the archive.
+    pub id: i64,
+    pub filing: Filing,
+    pub problem: ImportProblem,
 }
 
 /// Why an uploaded file was not kept.
@@ -881,6 +965,30 @@ pub struct ArchivedDocument {
     /// Whether it can be refiled by hand or sent back to the list (US-22):
     /// any but a statement the app recognized, filed as it reads it.
     pub refilable: bool,
+    /// For a statement an importer read: what it read of it (US-23).
+    #[serde(default)]
+    pub import: Option<StatementImport>,
+}
+
+/// What an importer made of a statement (US-23).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatementImport {
+    /// Read in full: its number, as printed, its balances, and how many of
+    /// its transactions are in the ledger.
+    Imported {
+        number: Option<i64>,
+        opening: Money,
+        closing: Money,
+        transactions: u64,
+        /// The importer and its version that read it (US-28).
+        importer: String,
+    },
+    /// Not imported, and why.
+    NotImported {
+        problem: ImportProblem,
+        importer: String,
+    },
 }
 
 /// The days a statement covers, `YYYY-MM-DD`, both included.
@@ -978,7 +1086,29 @@ mod tests {
             transfer: None,
             statement_text: statement_text.map(Into::into),
             splits: vec![],
+            facts: Facts::default(),
         }
+    }
+
+    #[test]
+    fn what_a_statement_prints_besides_opens_the_details_on_either_line() {
+        let imported = TransactionRow {
+            facts: Facts {
+                archive_reference: Some("785113779".into()),
+                ..Facts::default()
+            },
+            ..row(Some("Rema 1000"), Some("Rema 1000"))
+        };
+        for line in [Line::Narrow, Line::Wide] {
+            assert_eq!(
+                imported.details("NOK", line).facts,
+                Some(&imported.facts),
+                "{line:?}"
+            );
+        }
+        // The history from KMyMoney has none.
+        let converted = row(Some("Rema 1000"), Some("Rema 1000"));
+        assert!(converted.details("NOK", Line::Wide).is_empty());
     }
 
     #[test]

@@ -47,6 +47,7 @@ async fn read_document(ledger: &Ledger, id: i64) -> anyhow::Result<Option<Archiv
         return Ok(None);
     };
     let accounts = archive::accounts(ledger).await?;
+    let import = crate::import::import_of(ledger, id).await?;
     Ok(document
         .filed_under(&accounts)
         .map(|(filing, account)| ArchivedDocument {
@@ -57,6 +58,7 @@ async fn read_document(ledger: &Ledger, id: i64) -> anyhow::Result<Option<Archiv
             account_id: account.map(|account| account.id),
             recognized: document.is_read(),
             refilable: !document.is_read_statement(),
+            import,
         }))
 }
 

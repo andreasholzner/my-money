@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-23–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-24–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -63,7 +63,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-20](#us-20--statement-archive)                           | ✅    | Statement archive                           | [Statements](#statements)         |
 | [US-21](#us-21--file-bank-documents)                         | ✅    | File bank documents                         | [Statements](#statements)         |
 | [US-22](#us-22--refile-a-document)                           | ✅    | Refile a document                           | [Statements](#statements)         |
-| [US-23](#us-23--import-dnb-current-account-statements)       | 📋    | Import DNB current account statements       | [Statements](#statements)         |
+| [US-23](#us-23--import-dnb-current-account-statements)       | ✅    | Import DNB current account statements       | [Statements](#statements)         |
 | [US-24](#us-24--import-dnb-savings-account-statements)       | 📋    | Import DNB savings account statements       | [Statements](#statements)         |
 | [US-25](#us-25--import-n26-statements)                       | 📋    | Import N26 statements                       | [Statements](#statements)         |
 | [US-26](#us-26--import-dkb-statements)                       | 📋    | Import DKB statements                       | [Statements](#statements)         |
@@ -467,7 +467,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-23 — Import DNB current account statements
 
-**Planned 📋** — As the owner, I want transactions imported from DNB current account statements, so I no longer type them in.
+**Done ✅** — As the owner, I want transactions imported from DNB current account statements, so I no longer type them in.
 
 **Acceptance criteria:** checked by automated tests on samples made from the owner's real statements, with names, addresses, account numbers and amounts replaced, covering every kind of line found in the owner's statements (card payment, Vipps, transfer, salary, interest, fees); the real statements never go into the repo. The first six criteria hold for every importer (US-23–US-26).
 - A recognized statement whose period ends on 1.1.2025 or later is imported as soon as it is filed, in the same upload; its result line says how many transactions it added. Statements already in the archive when the importer ships are read once from the archive. Statements ending before 1.1.2025, and statements filed by hand (US-19), are only filed.
@@ -479,7 +479,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - DNB current account statements are imported: the columns "Ut av konto" and "Inn på konto", the date of use ("Bruk"), booking date ("Bokføring") and value date ("Rentedato"), and descriptions over several lines.
 - Run locally over every DNB current account statement from 2025 on in the owner's folder, each one is imported, and its opening balance plus its transactions gives its closing balance; the result is not kept in the repo.
 
-**Notes:** Columns "Ut av konto" / "Inn på konto"; pdftotext works on them (finance.md). Imported on filing rather than by a step of its own (owner, 2026-12-20). All dates imported, in case they prove useful later; only the booking date in the list, since it always falls in the statement's period and keeps the balances per statement (owner, 2026-12-20). A statement read only in part is not imported at all, so no half-read statement is in the ledger; it is read again once its importer is fixed (US-28) (owner, 2026-12-20). The statements straddling the cutover give a correct balance with the history (owner, 2026-12-20).
+**Notes:** Columns "Ut av konto" / "Inn på konto"; pdftotext works on them (finance.md). Imported on filing rather than by a step of its own (owner, 2026-12-20). All dates imported, in case they prove useful later; only the booking date in the list, since it always falls in the statement's period and keeps the balances per statement (owner, 2026-12-20). A statement read only in part is not imported at all, so no half-read statement is in the ledger; it is read again once its importer is fixed (US-28) (owner, 2026-12-20). The statements straddling the cutover give a correct balance with the history (owner, 2026-12-20). The statements of the DNB ASK's money account (1260.45.16860), labelled Aksjesparekonto until February 2025 and Brukskonto from March 2025, are imported as a current account's too (owner, 2026-12-20).
 
 ### US-24 — Import DNB savings account statements
 

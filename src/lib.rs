@@ -13,6 +13,7 @@ pub mod convert;
 pub mod filed;
 pub mod history;
 pub mod http;
+pub mod import;
 pub mod kmymoney;
 pub mod language;
 pub mod ledger;

@@ -2,8 +2,8 @@
 //! payees and account names are shown as they are, never translated.
 
 use my_money_types::{
-    DocumentType, Filing, GroupKind, Kind, Language, Outcome, Period, Place, ReadDocument, Refusal,
-    ThingToDo, Upstream, Version,
+    DocumentType, Filing, GroupKind, ImportProblem, Kind, Language, Outcome, Period, Place,
+    ReadDocument, Refusal, ThingToDo, Upstream, Version,
 };
 
 pub struct Texts {
@@ -172,6 +172,36 @@ pub struct Texts {
     /// The account, named, that has the number already.
     pub number_taken: fn(&str) -> String,
     pub not_saved: &'static str,
+    /// A statement imported (US-23): how many transactions it added.
+    pub imported: fn(u64) -> String,
+    /// A statement filed but not imported, at the start of its line.
+    pub not_imported: &'static str,
+    /// Why a statement was not imported: its layout, or a line, followed by
+    /// the line.
+    pub import_layout: &'static str,
+    pub import_line: &'static str,
+    /// The line of the things to do: how many statements are not imported.
+    pub statements_not_imported: fn(u64) -> String,
+    /// The list of statements not imported, and the upload screen's way
+    /// there.
+    pub not_imported_title: &'static str,
+    pub not_imported_explained: &'static str,
+    pub nothing_not_imported: &'static str,
+    pub go_to_not_imported: &'static str,
+    /// What a statement prints of a transaction besides (US-23).
+    pub date_of_use: &'static str,
+    pub value_date: &'static str,
+    pub reference: &'static str,
+    pub original_amount: &'static str,
+    pub exchange_rate: &'static str,
+    pub card_fee: &'static str,
+    pub archive_reference: &'static str,
+    /// What an importer read of a statement, in the archive.
+    pub statement_number: &'static str,
+    pub opening_balance: &'static str,
+    pub closing_balance: &'static str,
+    pub imported_transactions: &'static str,
+    pub read_by: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -330,6 +360,33 @@ const GERMAN: Texts = Texts {
     cancel: "Abbrechen",
     number_taken: |account| format!("Das Konto {account} hat diese Nummer schon."),
     not_saved: "Konnte nicht gespeichert werden.",
+    imported: |transactions| match transactions {
+        1 => "1 Buchung importiert".to_string(),
+        n => format!("{n} Buchungen importiert"),
+    },
+    not_imported: "Abgelegt, nicht importiert",
+    import_layout: "Aufbau des Kontoauszugs unbekannt",
+    import_line: "Zeile nicht verstanden:",
+    statements_not_imported: |statements| match statements {
+        1 => "1 Kontoauszug nicht importiert".to_string(),
+        n => format!("{n} Kontoauszüge nicht importiert"),
+    },
+    not_imported_title: "Nicht importierte Kontoauszüge",
+    not_imported_explained: "Diese Kontoauszüge sind im Archiv abgelegt, aber ihre Buchungen konnte die App nicht vollständig lesen; deshalb ist keine davon importiert. Sie werden wieder gelesen, sobald die App sie lesen kann.",
+    nothing_not_imported: "Alle Kontoauszüge sind importiert.",
+    go_to_not_imported: "Zu den nicht importierten Kontoauszügen",
+    date_of_use: "Kartenzahlung am",
+    value_date: "Wertstellung",
+    reference: "Referenz",
+    original_amount: "Originalbetrag",
+    exchange_rate: "Wechselkurs",
+    card_fee: "Kartengebühr",
+    archive_reference: "Archivreferenz der Bank",
+    statement_number: "Auszugsnummer",
+    opening_balance: "Anfangssaldo",
+    closing_balance: "Endsaldo",
+    imported_transactions: "Importierte Buchungen",
+    read_by: "Gelesen von",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -488,6 +545,33 @@ const NORWEGIAN: Texts = Texts {
     cancel: "Avbryt",
     number_taken: |account| format!("Kontoen {account} har dette nummeret allerede."),
     not_saved: "Kunne ikke lagres.",
+    imported: |transactions| match transactions {
+        1 => "1 transaksjon importert".to_string(),
+        n => format!("{n} transaksjoner importert"),
+    },
+    not_imported: "Arkivert, ikke importert",
+    import_layout: "ukjent oppsett av kontoutskriften",
+    import_line: "linje ikke forstått:",
+    statements_not_imported: |statements| match statements {
+        1 => "1 kontoutskrift ikke importert".to_string(),
+        n => format!("{n} kontoutskrifter ikke importert"),
+    },
+    not_imported_title: "Kontoutskrifter som ikke er importert",
+    not_imported_explained: "Disse kontoutskriftene er arkivert, men appen kunne ikke lese alle transaksjonene deres; derfor er ingen av dem importert. De leses igjen så snart appen kan lese dem.",
+    nothing_not_imported: "Alle kontoutskrifter er importert.",
+    go_to_not_imported: "Til kontoutskriftene som ikke er importert",
+    date_of_use: "Brukt",
+    value_date: "Rentedato",
+    reference: "Referanse",
+    original_amount: "Opprinnelig beløp",
+    exchange_rate: "Valutakurs",
+    card_fee: "Kortgebyr",
+    archive_reference: "Bankens arkivreferanse",
+    statement_number: "Utskriftsnummer",
+    opening_balance: "Inngående saldo",
+    closing_balance: "Utgående saldo",
+    imported_transactions: "Importerte transaksjoner",
+    read_by: "Lest av",
 };
 
 fn files_de(files: u32) -> String {
@@ -521,6 +605,7 @@ impl Texts {
             } => (self.backup_days_ago)(*days),
             ThingToDo::Reload => self.new_version.to_string(),
             ThingToDo::ToFile { documents } => (self.documents_to_file)(*documents),
+            ThingToDo::NotImported { statements } => (self.statements_not_imported)(*statements),
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
         }
     }
@@ -545,6 +630,21 @@ impl Texts {
     pub fn outcome(&self, language: Language, outcome: &Outcome) -> String {
         match outcome {
             Outcome::Filed(filing) => format!("{}: {}", self.filed, self.filing(language, filing)),
+            Outcome::Imported {
+                filing,
+                transactions,
+            } => format!(
+                "{}: {} · {}",
+                self.filed,
+                self.filing(language, filing),
+                (self.imported)(*transactions)
+            ),
+            Outcome::NotImported { filing, problem } => format!(
+                "{}: {} · {}",
+                self.not_imported,
+                self.filing(language, filing),
+                self.import_problem(problem)
+            ),
             Outcome::ToFile(read) => format!("{}: {}", self.to_file, self.read(language, read)),
             Outcome::AlreadyThere { place, file } => {
                 let place = match place {
@@ -560,6 +660,14 @@ impl Texts {
                 };
                 format!("{}: {reason}", self.refused)
             }
+        }
+    }
+
+    /// Why a statement was not imported (US-23).
+    pub fn import_problem(&self, problem: &ImportProblem) -> String {
+        match problem {
+            ImportProblem::Layout => self.import_layout.to_string(),
+            ImportProblem::Line(line) => format!("{} {line}", self.import_line),
         }
     }
 
@@ -953,5 +1061,48 @@ mod tests {
         );
         assert_eq!((german.documents)(1), "1 Dokument");
         assert_eq!((norwegian.documents)(12), "12 dokumenter");
+    }
+
+    #[test]
+    fn an_imported_statements_line_says_how_many_transactions_it_added_or_why_none() {
+        let filing = Filing {
+            bank: "DNB".into(),
+            account: Some("DNB brukskonto".into()),
+            kind: Kind::Statement(Period {
+                start: Some("2025-01-01".into()),
+                end: "2025-01-31".into(),
+            }),
+        };
+        let german = texts(Language::German);
+        assert_eq!(
+            german.outcome(
+                Language::German,
+                &Outcome::Imported {
+                    filing: filing.clone(),
+                    transactions: 18
+                }
+            ),
+            "Abgelegt: DNB · DNB brukskonto · 01.01.2025–31.01.2025 · 18 Buchungen importiert"
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.outcome(
+                Language::Norwegian,
+                &Outcome::NotImported {
+                    filing,
+                    problem: ImportProblem::Line("01.01.25 O3.01.25 Visa".into())
+                }
+            ),
+            "Arkivert, ikke importert: DNB · DNB brukskonto · 01.01.2025–31.01.2025 · \
+             linje ikke forstått: 01.01.25 O3.01.25 Visa"
+        );
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::NotImported { statements: 2 }),
+            "2 Kontoauszüge nicht importiert"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::NotImported { statements: 1 }),
+            "1 kontoutskrift ikke importert"
+        );
     }
 }

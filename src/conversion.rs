@@ -60,6 +60,9 @@ async fn replace_checked(
     let differences = differences(&upload.figures, &stored);
     if differences.is_empty() {
         tx.commit().await?;
+        // The imported transactions went with the rest: the statements in
+        // the archive are read again (US-23).
+        crate::import::catch_up_locked(ledger).await?;
     } else {
         tx.rollback().await?;
     }
@@ -177,10 +180,20 @@ fn is_a_history_date(date: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes the ledger's whole content.
+/// Removes the ledger's whole content, the imported transactions too and
+/// what was read of their statements.
 async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     for table in [
-        "trade", "split", "leg", "txn", "payee", "price", "security", "category", "account",
+        "statement_import",
+        "trade",
+        "split",
+        "leg",
+        "txn",
+        "payee",
+        "price",
+        "security",
+        "category",
+        "account",
     ] {
         sqlx::query(&format!("DELETE FROM {table}"))
             .execute(&mut *tx)
