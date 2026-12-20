@@ -328,7 +328,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - Every category has a German and a Norwegian name; both are required.
 - Categories can be nested one level (category and subcategory).
 
-**Notes:** The first set comes from the mapping file of US-15 through the conversion; screens to change it follow in US-43 (owner, 2026-12-18).
+**Notes:** The first set comes from the mapping file of US-15 through the conversion; screens to change it follow in US-43 (owner, 2026-12-18). Nesting is lifted to any depth by US-43 (owner, 2026-12-20).
 
 ### US-15 — Map KMyMoney's categories
 
@@ -541,6 +541,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 **Acceptance criteria:** the owner runs the check and looks through its result; nothing of it is kept in the repo.
 - One command on the notebook reads the KMyMoney file and every DNB, N26 and DKB statement in the owner's folder, of any year, and compares them per account: transactions are paired by booking date and amount. It lists, by account and year, the transactions only on one side and the month ends where the balances differ.
 - For the transactions of January–March 2025 that pair up, the command takes KMyMoney's category over into the app with the API key; such a category is marked as taken from KMyMoney, as automatic decisions are marked, and changed like any other.
+- For every pair, of any year, the command also sends the statement text with KMyMoney's payee and category to the app, which learns from them (US-35, US-38, US-39); the history itself is not changed.
 - A difference where KMyMoney is wrong is fixed in KMyMoney, followed by converting again (US-13); one where an importer is wrong is fixed in the importer. The app never corrects the history itself.
 - Done when every difference is explained: for January–March 2025 by a fix, for the years before also as "KMyMoney is known to differ here, left as is".
 
@@ -624,37 +625,97 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want a clean payee name derived from the statement text, which is kept unchanged, so one shop is one payee whatever branch or card appears.
 
+**Acceptance criteria:** checked by automated tests on the samples of US-23–US-26.
+- Every imported transaction gets a payee, in three steps. The statement text is cleaned by rules for each bank: card numbers, dates and times, terminal and branch numbers and prefixes such as "Visa" or "Kartenzahlung" are dropped, and the place where it can be told apart. If an earlier transaction with the same cleaned text has a payee, the new one gets that payee. Otherwise the cleaned text becomes a new payee.
+- Earlier transactions are the pairs of statement text and KMyMoney payee from the check against KMyMoney (US-29), every imported transaction since, and every renaming and merging of payees (US-37).
+- The statement text stays as printed; the transaction list shows the payee, the details show both.
+- Transfers between the owner's own accounts get no payee (US-44–US-47).
+
+**Notes:** KMyMoney's memos are mostly typed by hand, not the bank's text: on the DNB current account they are mostly empty, on N26 and DKB short notes such as "Leonidio - Essen" or "Paypal"; only ING Diba 2020–2022 has the bank's text. So the payees of the history alone cannot be found again from a statement text, and the pairs of US-29 teach the app instead: about 1,200 for the DNB current account in 2023–2024 alone (owner, 2026-12-20).
+
 ### US-36 — Look through intermediaries
 
 **Planned 📋** — As the owner, I want the party behind Vipps or PayPal as the payee, so such payments can be categorized like any other.
+
+**Acceptance criteria:**
+- Where the statement text names the party behind Vipps or PayPal (DNB's "Vipps:<shop>", PayPal's "Ihr Einkauf bei <shop>"), the payee is derived from that part of the text, as in US-35.
+- Where it does not, the payee is the intermediary, marked as one. Its transactions are never categorized automatically and never get a proposal from the intermediary's history: they always go to the review list (US-40).
+- The payee of a single transaction can be set by hand to an existing payee or a new one. This is an interpretation and teaches nothing for the next transaction with the same text.
 
 ### US-37 — Rename and merge payees
 
 **Planned 📋** — As the owner, I want to rename a payee and merge two payees into one, so the payee list stays clean.
 
+**Acceptance criteria:**
+- A screen from the menu lists the payees with their number of transactions; it works on the phone too.
+- A payee can be renamed; its transactions, history from KMyMoney included, carry the new name.
+- A payee can be merged into another: its transactions, and the statement texts that led to it, go to the remaining payee, so later transactions with those texts get the remaining payee (US-35).
+- Generic payees taken over from KMyMoney, such as "Supermarked", are cleaned up this way.
+
 ### US-38 — Categorize unambiguous payees automatically
 
 **Planned 📋** — As the owner, I want a transaction categorized automatically when its payee has always had the same category, visibly marked, so I only look at the rest.
+
+**Acceptance criteria:**
+- An imported transaction is categorized automatically when its payee has at least two earlier transactions in the same direction (money out or money in) and all of them have the same category. Earlier transactions are the history from KMyMoney, the pairs of US-29 and everything categorized since; a change by the owner counts at once.
+- An automatic category is marked as such in the transaction list and the details, and stays marked until the owner changes it.
+- Transfers, intermediaries without a named party (US-36) and parts of a split are never categorized automatically.
 
 ### US-39 — Propose a category
 
 **Planned 📋** — As the owner, I want the most likely category proposed for a transaction whose payee is ambiguous, so confirming is one tap.
 
+**Acceptance criteria:**
+- A transaction whose payee has earlier transactions in the same direction, but with more than one category or only one, gets a proposal: the category used most often for that payee, the most recent one on a tie.
+- A transaction of a new payee gets no proposal and stays without category.
+- A proposal counts as not reviewed until the owner confirms it (US-40).
+
 ### US-40 — To-review list
 
 **Planned 📋** — As the owner, I want a list of transactions with a proposed or missing category, so I can work through them, also on the phone.
+
+**Acceptance criteria:**
+- The review list holds every transaction from 2025 on without a category or with a proposed one. Automatic categories are not on it; the transaction list can be filtered to show them.
+- The list is grouped by payee, the payee with the most transactions first. A group shows its proposal once; one tap confirms it for the whole group. Each transaction can also be opened and set on its own (US-41).
+- A transaction leaves the list once confirmed or set. The things to do have a line with the number of transactions to review, leading to the list.
+- A transaction proposed as a leg of a transfer is reviewed with the transfers (US-47), not here.
+- A payee whose last transaction was split shows "split last time" (US-42).
 
 ### US-41 — Set a category with taps
 
 **Planned 📋** — As the owner, I want to set or change a transaction's category with a few taps, so categorizing works well on the phone.
 
+**Acceptance criteria:**
+- Choosing a category offers first the categories used most for this payee, then those used most overall, then the whole tree; a search box searches the German and the Norwegian names alike.
+- A category can be set or changed on any transaction, history from KMyMoney included, from its details and from the review list, on the desktop and on the phone.
+- A category set or changed by the owner is no longer marked automatic or proposed.
+
 ### US-42 — Split a transaction
 
 **Planned 📋** — As the owner, I want to split a transaction into parts with their own categories, so a shopping trip with groceries and household goods is counted right.
 
+**Acceptance criteria:**
+- From a transaction's details, a split adds parts, each with an amount, a category and a note of its own. The last part always holds what is left, so the parts add up to the transaction's amount; parts may have opposite signs (interest in, fees out), and two parts may have the same category.
+- The payee stays the transaction's, one for all parts.
+- The statement's amount is never changed; undoing the split brings back a single category.
+- A split is never made or proposed automatically.
+
+**Notes:** Of KMyMoney's split transactions only 17 split between categories, all before 2019, each part with a note of its own and never with a payee of its own; all the others, and every one since 2019, are securities bought or sold with their load or fee. A part that goes to an own account, such as a fund bought with its load or a transfer with a fee deducted, comes with the transfers (US-44–US-49) and the securities of step 4, not here (owner, 2026-12-20).
+
 ### US-43 — Create and rename categories
 
 **Planned 📋** — As the owner, I want to create, rename and move categories, always with a German and a Norwegian name, so the category set can grow.
+
+**Acceptance criteria:**
+- A screen from the menu shows the category tree; it works on the phone too.
+- Categories nest to any depth. A category is created under any other or at the top, always with a German and a Norwegian name.
+- A category can be renamed in either language, and moved under another category or to the top, taking its subcategories along; never under itself or one of its own subcategories.
+- A category can be merged into another: all its transactions move over, history from KMyMoney included, and what the app learned for payees follows.
+- A category can be deleted; while transactions use it, a warning names how many will be left without a category, and they then go to the review list (US-40).
+- Reports count a category's transactions together with those of its subcategories, at every level (US-50, US-51).
+- Until the app is used for real, the mapping file (US-15) can keep KMyMoney's deeper levels.
+
+**Notes:** The one-level limit of US-14 is lifted: it had no reason recorded, and KMyMoney nests deeper, as in Wohnen › Nebenkosten › Strom (owner, 2026-12-20).
 
 ## Transfers
 
