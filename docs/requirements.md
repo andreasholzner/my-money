@@ -252,7 +252,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 - Tapping it opens a panel with one line per kind of task, each with a count (or, for the backup, an age) and a link to the screen where it gets done, in a fixed order. A kind with nothing to do has no line; with nothing to do at all, the panel says so in one sentence.
 - Every line can be dismissed and is then no longer counted. It then stays away on every device until the app has been idle and stopped; on the next use it is back if still due. A dismissed line stays away for the rest of that use even if its count changes. Dismissing the last line closes the panel.
 
-**Notes:** The kinds come from other stories: an overdue backup (US-12), missing statements (US-30), unreconciled statements (US-34), transactions to review (US-40), open transfers (US-48). The first version has only the backup's line. Dismissing is held only while the app runs, so nothing about it is stored. Notifications rather than a list on the start screen, which is the overview of US-70 (owner, 2026-12-18). The icon greyed out with nothing due, so it does not look too important, and the panel closing after the last line is dismissed (owner, 2026-12-19).
+**Notes:** The kinds come from other stories: an overdue backup (US-12), statements not imported (US-23), missing statements (US-30), statements to read again (US-28), unreconciled statements (US-34), transactions to review (US-40), open transfers (US-48). The first version has only the backup's line. Dismissing is held only while the app runs, so nothing about it is stored. Notifications rather than a list on the start screen, which is the overview of US-70 (owner, 2026-12-18). The icon greyed out with nothing due, so it does not look too important, and the panel closing after the last line is dismissed (owner, 2026-12-19).
 
 The notifications icon goes into the header that the overview (US-70) brings with the single-page app.
 
@@ -466,11 +466,25 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want transactions imported from DNB current account statements, so I no longer type them in.
 
-**Notes:** Columns "Ut av konto" / "Inn på konto"; pdftotext works on them (finance.md).
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real statements, with names, addresses, account numbers and amounts replaced, covering every kind of line found in the owner's statements (card payment, Vipps, transfer, salary, interest, fees); the real statements never go into the repo. The first six criteria hold for every importer (US-23–US-26).
+- A recognized statement whose period ends on 1.1.2025 or later is imported as soon as it is filed, in the same upload; its result line says how many transactions it added. Statements already in the archive when the importer ships are read once from the archive. Statements ending before 1.1.2025, and statements filed by hand (US-19), are only filed.
+- Each transaction gets every date the statement prints for it: the booking date, and where there is one the date of use and the value date. The transaction list shows the booking date; the transaction's details show the others where present.
+- The statement text is the transaction's whole description exactly as printed, every line in order. In addition, what the importer picks out reliably is kept as details of its own and shown in the transaction's details where present: the other party's IBAN and BIC, the reference, the original amount and currency, the exchange rate, the card fee and the bank's archive reference.
+- The statement keeps its number, its opening and closing balance, and which version of its importer read it (US-28).
+- A statement the importer cannot read in full (a layout it does not know, a line it does not understand) stays filed, but nothing of it is imported. Its result line says "filed, not imported" with the reason; the things to do have a line with the number of statements not imported, leading to their list.
+- From a statement whose period starts before 1.1.2025, only transactions booked on 1.1.2025 or later are imported; the earlier ones are already in the history from KMyMoney.
+- DNB current account statements are imported: the columns "Ut av konto" and "Inn på konto", the date of use ("Bruk"), booking date ("Bokføring") and value date ("Rentedato"), and descriptions over several lines.
+- Run locally over every DNB current account statement from 2025 on in the owner's folder, each one is imported, and its opening balance plus its transactions gives its closing balance; the result is not kept in the repo.
+
+**Notes:** Columns "Ut av konto" / "Inn på konto"; pdftotext works on them (finance.md). Imported on filing rather than by a step of its own (owner, 2026-12-20). All dates imported, in case they prove useful later; only the booking date in the list, since it always falls in the statement's period and keeps the balances per statement (owner, 2026-12-20). A statement read only in part is not imported at all, so no half-read statement is in the ledger; it is read again once its importer is fixed (US-28) (owner, 2026-12-20). The statements straddling the cutover give a correct balance with the history (owner, 2026-12-20).
 
 ### US-24 — Import DNB savings account statements
 
 **Planned 📋** — As the owner, I want transactions imported from DNB savings account statements, so savings are in the ledger without typing.
+
+**Acceptance criteria:** checked by automated tests on samples as in US-23, at least one each of Sparekonto, Sparekonto Pluss and Fastrenteinnskudd, and one with interest credited.
+- Statements of DNB savings accounts are imported as in US-23, whatever period they cover.
+- Run locally over every DNB savings account statement from 2025 on in the owner's folder, each one is imported, and its opening balance plus its transactions gives its closing balance.
 
 **Notes:** Statements cover longer periods.
 
@@ -478,21 +492,45 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want transactions imported from N26 statements, so my EUR account needs no typing.
 
+**Acceptance criteria:** checked by automated tests on samples as in US-23, covering every kind of line found in the owner's N26 statements (card payment, direct debit, incoming and outgoing transfer).
+- N26 statements are imported as in US-23: the booking date ("Verbuchungsdatum") and value date ("Wertstellung"); the other party, its IBAN and BIC, the kind of transaction and the reference from descriptions over several lines.
+- Run locally over every N26 statement from 2025 on in the owner's folder, each one is imported, and its opening balance plus its transactions gives its closing balance.
+
 **Notes:** Descriptions span several lines (payee, IBAN, reference).
 
 ### US-26 — Import DKB statements
 
 **Planned 📋** — As the owner, I want transactions imported from DKB statements, so the account I use between Germany and Norway needs no typing.
 
+**Acceptance criteria:** checked by automated tests on samples as in US-23, in both layouts (before and from October 2023), including a card payment in another currency and a statement that starts in 2024 and ends in 2025.
+- DKB statements are imported as in US-23, in both layouts: for a card payment in another currency, the original amount and currency, the exchange rate and the card fee are kept as details.
+- Run locally over every DKB statement from 2025 on in the owner's folder, each one is imported, and its opening balance plus its transactions gives its closing balance.
+
+**Notes:** The old layout is read too, though its statements are before the cutover: the check against KMyMoney (US-29) reads them.
+
 ### US-27 — Import a statement only once
 
 **Planned 📋** — As the owner, I want uploading the same statement again to change nothing, so batches can overlap safely.
+
+**Acceptance criteria:**
+- Uploading a batch that was uploaded before changes nothing in the ledger: each of its statements is already there (US-18).
+- A statement issued later than one already imported of the same account, whose period covers that one's whole period, replaces it: the older one's transactions leave the ledger and the newer one's are imported. Interpretations stay on every transaction still there (same booking date, amount and statement text); one that is gone while carrying an interpretation is shown, as in US-28. Which one is newer goes by the date printed on it, not by the order of upload.
+- The replaced statement stays in the archive, marked "replaced by" the newer one, which it links to; the continuity check (US-32) skips it. A statement uploaded after the one that replaces it is filed as replaced and not imported.
+- A statement whose period overlaps an imported one's only in part is filed but not imported, with the reason "overlaps statement …", among the statements not imported (US-23).
+
+**Notes:** A later statement covering an earlier one is taken as its correction, as DKB did with statement 6/2023 (US-18). A partial overlap is not resolved: until one occurs, it is not worth guessing which statement holds which transaction (owner, 2026-12-20).
 
 ### US-28 — Re-import after an importer fix
 
 **Planned 📋** — As the owner, I want to import a statement again after its importer was fixed, keeping my categories and other interpretations, so mistakes in facts can be corrected.
 
-**Notes:** How it works (owner, 2026-12-19): the app records which version of its recognizer and importer read each statement. After a deploy that changed one of them, the things to do have a line on the next use, such as "N26 importer improved: 43 statements to read again". One tap reads them all again from the archive. The result lists the statements that changed, with what changed (a transaction added or gone, an amount, text or period changed); the others leave the list silently. The facts become what the statement now says; the interpretations stay on every transaction still there, and one that is gone while carrying an interpretation is shown. Reading again covers recognition too, so a statement filed under a wrong period or account moves by itself (US-22).
+**Acceptance criteria:**
+- After a deploy that changed the recognizer or the importer that read some statements, the things to do have a line on the next use, such as "N26 importer improved: 43 statements to read again". The statements not imported (US-23) are among them once their importer changed.
+- One tap reads them all again from the archive. The result lists the statements that changed, with what changed: a transaction added or gone, an amount, date, text or period changed, a statement now imported or no longer. Statements that did not change leave the list silently.
+- The facts become what the statement now says. Interpretations stay on every transaction still there; one that is gone while carrying an interpretation is shown with it.
+- Reading again covers recognition too: a statement now recognized with another period or account moves there by itself (US-22).
+
+**Notes:** How it works (owner, 2026-12-19): the app records which version of its recognizer and importer read each statement. After a deploy that changed one of them, the things to do have a line on the next use. One tap reads them all again from the archive.
 
 **Decisions:** US-28 → [ADR-0008](adr/0008-facts-come-only-from-statements.md)
 
@@ -500,11 +538,25 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want the transactions imported from the January–March 2025 statements compared with KMyMoney, so I can trust the importers before retiring KMyMoney.
 
-**Notes:** KMyMoney was reconciled up to 31.03.2025.
+**Acceptance criteria:** the owner runs the check and looks through its result; nothing of it is kept in the repo.
+- One command on the notebook reads the KMyMoney file and every DNB, N26 and DKB statement in the owner's folder, of any year, and compares them per account: transactions are paired by booking date and amount. It lists, by account and year, the transactions only on one side and the month ends where the balances differ.
+- For the transactions of January–March 2025 that pair up, the command takes KMyMoney's category over into the app with the API key; such a category is marked as taken from KMyMoney, as automatic decisions are marked, and changed like any other.
+- A difference where KMyMoney is wrong is fixed in KMyMoney, followed by converting again (US-13); one where an importer is wrong is fixed in the importer. The app never corrects the history itself.
+- Done when every difference is explained: for January–March 2025 by a fix, for the years before also as "KMyMoney is known to differ here, left as is".
+
+**Notes:** KMyMoney was reconciled up to 31.03.2025. The statements before 2025 are compared too, though only filed in the app: in theory they match, and that gives more confidence in the importers (owner, 2026-12-20). KMyMoney's categories for January–March 2025 are taken over so that quarter is not categorized twice, a one-time exception to setting interpretations through the app's controls (owner, 2026-12-20).
 
 ### US-30 — Show missing statements
 
 **Planned 📋** — As the owner, I want the things to do to list statements I most likely have not uploaded yet, so gaps are noticed.
+
+**Acceptance criteria:**
+- A gap: between two statements of an account lies time that no statement covers, or a statement number is skipped. It is listed with the account and the period or number missing.
+- An overdue statement: for an open account, the last statement ended longer ago than the account's usual interval between statements, plus two weeks. An account with a single statement counts as monthly.
+- Only gaps and overdue statements from 1.1.2025 on count.
+- The things to do have a line with the number of statements probably missing, leading to their list.
+
+**Notes:** Each account's rhythm comes from its own statements, rather than being set per account: DNB current accounts and N26 are monthly, DKB irregular, savings accounts longer (owner, 2026-12-20).
 
 ### US-63 — Import statements from inactive banks
 

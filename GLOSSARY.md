@@ -49,7 +49,7 @@ _Norwegian_: vekslingskostnad
 _Avoid_: Fee, FX loss, spread
 
 **Fact**:
-What a statement says about a transaction or an account: date, amount, statement text, balance. Comes only from statements, or from KMyMoney for the time before the cutover, and is never changed by the user.
+What a statement says about a transaction or an account: dates (the booking date, and where printed the date of use and the value date), amount, statement text and the details printed with it, balance. Comes only from statements, or from KMyMoney for the time before the cutover, and is never changed by the user.
 _German_: Fakt
 _Norwegian_: faktum
 _Avoid_: Raw data, source data
