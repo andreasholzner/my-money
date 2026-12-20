@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-20–US-49, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-21–US-49, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -60,7 +60,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-17](#us-17--upload-statements-in-a-batch)                | ✅    | Upload statements in a batch                | [Statements](#statements)         |
 | [US-18](#us-18--recognize-uploaded-documents)                | ✅    | Recognize uploaded documents                | [Statements](#statements)         |
 | [US-19](#us-19--ask-when-recognition-fails)                  | ✅    | Ask when recognition fails                  | [Statements](#statements)         |
-| [US-20](#us-20--statement-archive)                           | 🚧    | Statement archive                           | [Statements](#statements)         |
+| [US-20](#us-20--statement-archive)                           | ✅    | Statement archive                           | [Statements](#statements)         |
 | [US-21](#us-21--file-bank-documents)                         | 📋    | File bank documents                         | [Statements](#statements)         |
 | [US-22](#us-22--refile-a-document)                           | 📋    | Refile a document                           | [Statements](#statements)         |
 | [US-23](#us-23--import-dnb-current-account-statements)       | 📋    | Import DNB current account statements       | [Statements](#statements)         |
@@ -427,7 +427,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-20 — Statement archive
 
-**In progress 🚧** — As the owner, I want every uploaded statement kept and filed by bank, account and period, and openable as PDF, so I no longer keep my own archive.
+**Done ✅** — As the owner, I want every uploaded statement kept and filed by bank, account and period, and openable as PDF, so I no longer keep my own archive.
 
 **Acceptance criteria:**
 - The menu leads to the statement archive, grouped by bank and then by account, closed accounts included. Bank documents that concern no account are under their bank.

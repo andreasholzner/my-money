@@ -8,7 +8,7 @@ input, select, button { font-size: 1rem; }
 button { padding: 0.6rem 1rem; min-height: 2.75rem; }
 .amount, .balance { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
-header { position: relative; display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid #ddd; }
+header { position: relative; z-index: 2; display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid #ddd; }
 header .home { font-weight: bold; font-size: 1.2rem; text-decoration: none; }
 header .menu-button { padding: 0 0.75rem; min-width: 2.75rem; font-size: 1.4rem; background: none; border: none; cursor: pointer; }
 /* The menu (US-72) opens below the header, over the screen. */
@@ -17,6 +17,9 @@ header nav {
   padding: 0.75rem 1rem; background: #fff; border: 1px solid #ddd; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
 }
 header nav a { padding: 0.6rem 0; }
+/* Under the header and over the screen while the menu is open: a click on
+   it closes the menu. */
+.menu-backdrop { position: fixed; inset: 0; z-index: 1; }
 header form { margin: 0; }
 /* The notifications (US-11): at the header's right, the number of lines due
    on the bell, their panel below it, over the screen. */
@@ -70,6 +73,11 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
    and only the link on the phone, whose browsers show no PDF in a page. */
 .archive-bank h2 { margin: 1.5rem 0 0.25rem; }
 .archive-account summary { display: flex; gap: 0.5rem; padding: 0.6rem 0; border-bottom: 1px solid #eee; cursor: pointer; }
+.archive-account summary { list-style: none; }
+.archive-account summary::-webkit-details-marker { display: none; }
+/* A sign in front of the name that the account opens, turned once open. */
+.archive-account summary::before { content: "›"; display: inline-block; width: 1rem; color: #888; transition: transform 0.15s; }
+.archive-account[open] summary::before { transform: rotate(90deg); }
 .archive-account summary .name { flex: 1; }
 .archive-account summary .count { color: #555; }
 .archive-account.closed summary, .archive-account.no-account summary { color: #777; }

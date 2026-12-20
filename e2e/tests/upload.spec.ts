@@ -13,9 +13,9 @@ const letter = path.join(REPO, "testdata", "documents", "letter.pdf");
 test("the menu leads to the upload screen, where a batch gets a line per file", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Menü" }).click();
-  await page.getByRole("link", { name: "Kontoauszüge hochladen" }).click();
+  await page.getByRole("link", { name: "Dokumente hochladen" }).click();
   await expect(page).toHaveURL(/\/upload$/);
-  await expect(page.locator("h1")).toHaveText("Kontoauszüge hochladen");
+  await expect(page.locator("h1")).toHaveText("Dokumente hochladen");
 
   await page
     .getByLabel("PDFs auswählen")

@@ -19,6 +19,21 @@ test("the menu button sits left of MyMoney and opens the menu with the settings"
   await expect(settings).toHaveAttribute("href", "/settings");
 });
 
+test("a click elsewhere on the page closes the menu, and only the menu", async ({ page }) => {
+  await page.goto("/");
+  const menuButton = page.getByRole("button", { name: "Menü" });
+  await menuButton.click();
+  await expect(page.getByRole("link", { name: "Einstellungen" })).toBeVisible();
+
+  // On the list of accounts, below the menu.
+  const viewport = page.viewportSize()!;
+  await page.mouse.click(viewport.width - 20, viewport.height - 20);
+
+  await expect(menuButton).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("link", { name: "Einstellungen" })).toBeHidden();
+  await expect(page).toHaveURL(/\/$/);
+});
+
 test("a second click on the menu button closes the menu", async ({ page }) => {
   await page.goto("/");
   const menuButton = page.getByRole("button", { name: "Menü" });

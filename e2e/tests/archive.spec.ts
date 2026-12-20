@@ -26,9 +26,19 @@ test("the menu leads to the archive, by bank and then by account, each newest fi
   const dkb = account(page, "DKB Girokonto");
   await expect(dkb.locator(".count")).toHaveText("2 Dokumente");
 
+  // A sign in front of each account's name says it opens, and turns once
+  // open.
   const current = account(page, "DNB brukskonto");
+  const sign = (state: string) =>
+    current.locator("summary").evaluate(
+      (summary, state) => getComputedStyle(summary, "::before")[state as "content" | "transform"],
+      state,
+    );
+  expect(await sign("content")).toBe('"›"');
+  const closed = await sign("transform");
   await expect(current.locator(".archive-documents")).toBeHidden();
   await current.locator("summary").click();
+  expect(await sign("transform")).not.toBe(closed);
   await expect(current.locator(".archive-documents li")).toHaveText([
     "Bankdokument 20.02.2025",
     "Kontoauszug 01.01.2025–31.01.2025",
