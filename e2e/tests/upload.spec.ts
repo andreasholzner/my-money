@@ -1,7 +1,7 @@
 // US-17, US-18, US-19, US-21: several statements and a bank document chosen
 // at once on the upload screen, each recognized and filed under the account
 // with its number, or kept to file, one line per file; a statement filed is
-// imported (US-23). The phone's own file picker is checked by
+// imported (US-23, US-25). The phone's own file picker is checked by
 // the owner. What is kept to file is filed in to-file.spec.ts.
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -32,7 +32,7 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
   const lines = page.locator(".upload-lines li");
   await expect(lines).toHaveText([
     "dnb-current.pdfAbgelegt: DNB · DNB brukskonto · 01.01.2025–31.01.2025 · 18 Buchungen importiert",
-    "n26.pdfAbgelegt: N26 · N26 Konto · 01.01.2025–31.01.2025",
+    "n26.pdfAbgelegt: N26 · N26 Konto · 01.01.2025–31.01.2025 · 8 Buchungen importiert",
     "dnb-savings.pdfZum Ablegen: DNB · 1234.60.11112 · 01.01.2025–31.12.2025, kein Konto mit dieser Nummer",
     "letter.pdfZum Ablegen: nicht erkannt",
     "n26-fee-statement.pdfAbgelegt: N26 · N26 Konto · Entgeltaufstellung 17.03.2025",
@@ -64,6 +64,19 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
     "20,22 EUR",
     "12,1454",
     "785113779",
+  ]);
+
+  // US-25: so are N26's, with the other party's IBAN and BIC and the
+  // reference from the lines below it.
+  await page.goto(`/accounts/${ACCOUNTS.n26}`);
+  const debit = page.locator(".transactions li.row").filter({ hasText: "Beitrag 2025" });
+  await expect(debit.locator(".amount")).toHaveText("-98,00");
+  await debit.locator(".line").click();
+  await expect(debit.locator(".details dd")).toContainText([
+    "02.01.2025",
+    "DE22100100100000012345",
+    "PBNKDEFFXXX",
+    "123456 - Beitrag 2025",
   ]);
 });
 

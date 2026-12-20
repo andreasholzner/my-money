@@ -17,8 +17,13 @@ text is its place across the page, as the importer reads amounts by the
 column they stand in.
 
     scripts/sample-pdf.py --layout testdata/statements/dnb-current.txt
+
+A line written `@NN text` is set at line NN of its page, counted from 0,
+though it comes first in the PDF's text: N26 writes the foot of each page
+before its body (US-25). The lines after it go on where the others stopped.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -39,11 +44,21 @@ def encoded(line: str) -> bytes:
     return bytes(out)
 
 
+PLACED = re.compile(r"@(\d+) (.*)")
+
+
 def page_content(lines: list[str], layout: bool) -> bytes:
-    start = b"BT /F1 6.5 Tf 9 TL 20 800 Td\n" if layout else b"BT /F1 9 Tf 11 TL 40 800 Td\n"
-    content = bytearray(start)
+    size, leading, left = (6.5, 9, 20) if layout else (9, 11, 40)
+    content = bytearray(f"BT /F1 {size} Tf\n".encode())
+    next_line = 0
     for line in lines:
-        content += b"(" + encoded(line) + b") Tj T*\n"
+        placed = PLACED.fullmatch(line)
+        if placed:
+            at, line = int(placed[1]), placed[2]
+        else:
+            at, next_line = next_line, next_line + 1
+        content += f"1 0 0 1 {left} {800 - at * leading} Tm ".encode()
+        content += b"(" + encoded(line) + b") Tj\n"
     content += b"ET\n"
     return bytes(content)
 

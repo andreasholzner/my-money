@@ -299,7 +299,7 @@ const ISO: &[time::format_description::FormatItem<'static>] =
     time::macros::format_description!("[year]-[month]-[day]");
 
 /// A date printed as `DD.MM.YYYY`, as `YYYY-MM-DD`.
-fn date(text: &str) -> Option<String> {
+pub(crate) fn date(text: &str) -> Option<String> {
     time::Date::parse(text.trim(), PRINTED)
         .ok()?
         .format(ISO)

@@ -5,10 +5,13 @@
 
 mod dnb;
 mod layout;
+mod n26;
 mod store;
 
 pub(crate) use store::catch_up_locked;
 pub use store::{Import, catch_up, import_filed, import_of, not_imported, not_imported_count};
+
+use std::sync::LazyLock;
 
 use my_money_types::{Facts, ImportProblem, Money};
 
@@ -46,14 +49,14 @@ pub struct PrintedTransaction {
 }
 
 /// Every importer there is, as recorded with a statement none of them reads
-/// (US-25 and US-26 add theirs): it is read again once there are others.
-const IMPORTERS: &str = dnb::IMPORTER;
+/// (US-26 adds its own): it is read again once there are others.
+static IMPORTERS: LazyLock<String> = LazyLock::new(|| [dnb::IMPORTER, n26::IMPORTER].join(" "));
 
 /// What the importer of `pdf`'s kind of statement reads of it; `None` if
 /// there is no importer for it.
 pub fn read(pdf: &[u8]) -> Option<Reading> {
     let rows = layout::rows(pdf)?;
-    dnb::read(&rows)
+    dnb::read(&rows).or_else(|| n26::read(&rows))
 }
 
 #[cfg(test)]
@@ -387,9 +390,225 @@ mod tests {
         assert_eq!(read.transactions[3], interest);
     }
 
+    fn eur(amount: i64) -> Money {
+        Money {
+            currency: "EUR".into(),
+            amount,
+        }
+    }
+
+    fn n26_read_in_full(pdf: &[u8]) -> StatementRead {
+        let reading = read(pdf).expect("an importer for it");
+        assert_eq!(reading.importer, "n26-1");
+        reading.result.expect("read in full")
+    }
+
+    #[test]
+    fn an_n26_statement_is_read_with_its_number_balances_and_amounts() {
+        let read = n26_read_in_full(&sample("n26"));
+
+        assert_eq!(read.number, Some(1));
+        assert_eq!(read.opening, eur(1_000_00));
+        assert_eq!(read.closing, eur(1_114_01));
+        let amounts: Vec<i64> = read.transactions.iter().map(|t| t.amount).collect();
+        assert_eq!(
+            amounts,
+            [
+                -98_00, -23_45, -29_64, 1_500_00, -250_00, -34_90, -500_00, -450_00
+            ]
+        );
+    }
+
+    #[test]
+    fn every_kind_of_n26_line_keeps_its_whole_text_and_its_value_date() {
+        let read = n26_read_in_full(&sample("n26"));
+        let lines: Vec<(&str, Option<&str>, &str)> = read
+            .transactions
+            .iter()
+            .map(|t| {
+                (
+                    t.booking_date.as_str(),
+                    t.facts.value_date.as_deref(),
+                    t.statement_text.as_str(),
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            lines,
+            [
+                // A direct debit, the other party's name over two lines.
+                (
+                    "2025-01-02",
+                    Some("2025-01-02"),
+                    "Sektion Musterstadt des Deutschen Alpenvereins\n(DAV) e. V.\nLastschriften\n\
+                     IBAN: DE22100100100000012345 • BIC: PBNKDEFFXXX\n123456 - Beitrag 2025"
+                ),
+                // A card payment.
+                (
+                    "2025-01-04",
+                    Some("2025-01-04"),
+                    "REWE Markt GmbH\nMastercard • Lebensmittel"
+                ),
+                // A card payment in another currency.
+                (
+                    "2025-01-08",
+                    Some("2025-01-08"),
+                    "REMA 1000 TROMSO\nMastercard • Lebensmittel\n\
+                     Ursprungsbetrag 348.15 NOK | Wechselkurs 0.08514"
+                ),
+                // An incoming transfer.
+                (
+                    "2025-01-13",
+                    Some("2025-01-13"),
+                    "Max Mustermann\nGutschriften\n\
+                     IBAN: DE33100110012600000099 • BIC: NTSBDEB1XXX\nUmbuchung"
+                ),
+                // An outgoing transfer.
+                (
+                    "2025-01-15",
+                    Some("2025-01-15"),
+                    "Erika Musterfrau\nBelastungen\n\
+                     IBAN: DE44700905000001234567 • BIC: GENODEF1S04\nAuto Versicherung"
+                ),
+                // A direct debit, its reference over two lines.
+                (
+                    "2025-01-21",
+                    Some("2025-01-21"),
+                    "PayPal Europe S.a.r.l. et Cie S.C.A\nLastschriften\n\
+                     IBAN: LU00999000123456789X • BIC: PPLXLUL2\n\
+                     1000000000001/PP.1234.PP/. Beispiel Laden, Ihr Einkauf bei\nBeispiel Laden"
+                ),
+                // A transfer with no kind and no IBAN.
+                (
+                    "2025-01-24",
+                    Some("2025-01-24"),
+                    "\"TransferWise Europe SA\"\nquote-12345678 P87654321"
+                ),
+                // On the next page.
+                (
+                    "2025-01-31",
+                    Some("2025-01-31"),
+                    "Bausparkasse Beispiel AG\nLastschriften\n\
+                     IBAN: DE55254102001234567890 • BIC: BHWBDE2HXXX\nBSP1234567890KAIJ-25"
+                ),
+            ]
+        );
+    }
+
+    /// The facts of the N26 sample's `index`th transaction.
+    fn n26_facts(index: usize) -> Facts {
+        n26_read_in_full(&sample("n26")).transactions[index]
+            .facts
+            .clone()
+    }
+
+    #[test]
+    fn an_n26_direct_debit_keeps_the_other_partys_iban_and_bic_and_the_reference() {
+        let facts = n26_facts(0);
+
+        assert_eq!(facts.iban.as_deref(), Some("DE22100100100000012345"));
+        assert_eq!(facts.bic.as_deref(), Some("PBNKDEFFXXX"));
+        assert_eq!(facts.reference.as_deref(), Some("123456 - Beitrag 2025"));
+    }
+
+    #[test]
+    fn an_n26_reference_over_two_lines_is_kept_as_one() {
+        assert_eq!(
+            n26_facts(5).reference.as_deref(),
+            Some("1000000000001/PP.1234.PP/. Beispiel Laden, Ihr Einkauf bei Beispiel Laden")
+        );
+    }
+
+    #[test]
+    fn an_n26_card_payment_has_no_iban_or_reference() {
+        let facts = n26_facts(1);
+
+        assert_eq!(
+            facts,
+            Facts {
+                value_date: Some("2025-01-04".into()),
+                ..Facts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn an_n26_card_payment_in_another_currency_keeps_its_amount_there_and_the_rate() {
+        let facts = n26_facts(2);
+
+        assert_eq!(
+            facts.original,
+            Some(Money {
+                currency: "NOK".into(),
+                amount: 348_15
+            })
+        );
+        assert_eq!(facts.exchange_rate.as_deref(), Some("0.08514"));
+        assert_eq!(facts.reference, None);
+    }
+
+    #[test]
+    fn an_n26_transfer_without_a_kind_or_an_iban_picks_out_nothing() {
+        let facts = n26_facts(6);
+
+        assert_eq!(
+            facts,
+            Facts {
+                value_date: Some("2025-01-24".into()),
+                ..Facts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn an_n26_balance_of_nothing_is_read_without_its_sign() {
+        let read = n26_read_in_full(&changed("n26", "+1.000,00", "     0,00"));
+
+        assert_eq!(read.opening, eur(0));
+    }
+
+    #[test]
+    fn an_n26_line_the_importer_does_not_understand_leaves_the_statement_unread() {
+        for (from, to, line) in [
+            // A misprinted booking date.
+            ("02.01.2025", "O2.01.2025", "Sektion Musterstadt"),
+            // An amount without its sign.
+            ("-23,45", " 23,45", "REWE Markt GmbH"),
+            // A transaction without its value date: the next one starts
+            // while it is still going on.
+            (
+                "Wertstellung 21.01.2025",
+                "Wertstelling 21.01.2025",
+                "\"TransferWise Europe SA\"",
+            ),
+        ] {
+            let reading = read(&changed("n26", from, to)).unwrap();
+
+            match reading.result {
+                Err(ImportProblem::Line(text)) => assert!(text.starts_with(line), "{text}"),
+                other => panic!("{from}: read as {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn an_n26_layout_the_importer_does_not_know_leaves_the_statement_unread() {
+        for (from, to) in [
+            // The table's head.
+            ("Verbuchungsdatum", "Verbuchungsdatun"),
+            // The balances.
+            ("Dein neuer Kontostand", "Dein neuer Kontosaldo"),
+        ] {
+            let reading = read(&changed("n26", from, to)).unwrap();
+
+            assert_eq!(reading.result, Err(ImportProblem::Layout), "{from}");
+        }
+    }
+
     #[test]
     fn statements_without_an_importer_are_not_read() {
-        for name in ["n26", "dkb-new", "dkb-old"] {
+        for name in ["dkb-new", "dkb-old"] {
             assert_eq!(read(&sample(name)), None, "{name}");
         }
         assert_eq!(read(b"not a PDF"), None);

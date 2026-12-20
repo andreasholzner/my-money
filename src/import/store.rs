@@ -106,7 +106,8 @@ pub(crate) async fn catch_up_locked(ledger: &Ledger) -> anyhow::Result<()> {
             continue;
         };
         // Read with no importer for it, but there are others now.
-        if read.importer.is_none() && read.no_importer_among.as_deref() != Some(IMPORTERS) {
+        if read.importer.is_none() && read.no_importer_among.as_deref() != Some(IMPORTERS.as_str())
+        {
             forget(ledger, read.document_id).await?;
             continue;
         }
@@ -198,7 +199,7 @@ async fn import(ledger: &Ledger, document: &Document, account: i64) -> anyhow::R
     .bind(document.id)
     .bind(account)
     .bind(importer)
-    .bind(importer.is_none().then_some(IMPORTERS))
+    .bind(importer.is_none().then_some(IMPORTERS.as_str()))
     .bind(read.as_ref().and_then(|read| read.number))
     .bind(read.as_ref().map(|read| read.opening.currency.as_str()))
     .bind(read.as_ref().map(|read| read.opening.amount))
@@ -576,14 +577,14 @@ mod tests {
 
         let lines = upload(
             &app,
-            &[("desember.pdf", &december), ("n26.pdf", &sample("n26"))],
+            &[("desember.pdf", &december), ("dkb.pdf", &sample("dkb-new"))],
         )
         .await;
 
         assert!(matches!(lines[0].outcome, Outcome::Filed(_)), "{lines:?}");
         assert!(matches!(lines[1].outcome, Outcome::Filed(_)), "{lines:?}");
         assert_eq!(transactions(&app, "DNB brukskonto").await.rows, vec![]);
-        assert_eq!(transactions(&app, "N26 Konto").await.rows, vec![]);
+        assert_eq!(transactions(&app, "DKB-Cash").await.rows, vec![]);
         app.ledger.close().await.unwrap();
     }
 
@@ -710,6 +711,52 @@ mod tests {
             transactions(&app, "DNB Sparekonto Pluss").await.rows.len(),
             4
         );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_n26_statement_is_imported_as_it_is_filed() {
+        let app = app(&history(accounts())).await;
+
+        let lines = upload(&app, &[("n26.pdf", &sample("n26"))]).await;
+
+        assert!(
+            matches!(
+                lines[0].outcome,
+                Outcome::Imported {
+                    transactions: 8,
+                    ..
+                }
+            ),
+            "{lines:?}"
+        );
+        let page = transactions(&app, "N26 Konto").await;
+        assert_eq!(page.account.balance, 1_114_01 - 1_000_00);
+        assert_eq!(page.rows[0].date, "2025-01-31");
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_n26_statement_filed_while_no_importer_read_it_is_read_from_the_archive() {
+        let app = app(&history(accounts())).await;
+        upload(&app, &[("n26.pdf", &sample("n26"))]).await;
+        // As it was filed before N26's importer was there.
+        let document = id_of(&app, &sample("n26")).await;
+        let account = account_id(&app, "N26 Konto").await;
+        super::forget(&app.ledger, document).await.unwrap();
+        sqlx::query(
+            "INSERT INTO statement_import (document_id, account_id, no_importer_among) \
+             VALUES (?, ?, 'dnb-2')",
+        )
+        .bind(document)
+        .bind(account)
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+
+        super::catch_up(&app.ledger).await.unwrap();
+
+        assert_eq!(transactions(&app, "N26 Konto").await.rows.len(), 8);
         app.ledger.close().await.unwrap();
     }
 

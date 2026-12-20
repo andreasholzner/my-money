@@ -1252,7 +1252,10 @@ mod tests {
 
         let lines = upload(&app, &[("n26.pdf", &sample("n26"))]).await;
 
-        assert!(matches!(lines[0].outcome, Outcome::Filed(_)), "{lines:?}");
+        assert!(
+            matches!(lines[0].outcome, Outcome::Imported { .. }),
+            "{lines:?}"
+        );
         assert_eq!(
             archive(&app).await,
             vec![
