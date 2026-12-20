@@ -693,6 +693,9 @@ pub enum Outcome {
         filing: Filing,
         problem: ImportProblem,
     },
+    /// A statement filed, but not imported: a later issued statement of the
+    /// account, `by`, covers its whole period and replaces it (US-27).
+    Replaced { filing: Filing, by: OtherStatement },
     /// Kept whole, in the list of documents to file (US-19): what the app
     /// read of it, if it is a statement or bank document whose number
     /// belongs to no account.
@@ -721,6 +724,17 @@ pub enum ImportProblem {
     Layout,
     /// A line the importer does not understand, as printed.
     Line(String),
+    /// Its period overlaps in part that of this statement of the account,
+    /// which is imported (US-27).
+    Overlaps(OtherStatement),
+}
+
+/// Another statement of the same account (US-27), to name and lead to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherStatement {
+    /// The document's id, to open it in the archive.
+    pub id: i64,
+    pub period: Period,
 }
 
 /// The statements filed but not imported (US-23), oldest period first.
@@ -998,10 +1012,16 @@ pub enum StatementImport {
         problem: ImportProblem,
         importer: String,
     },
+    /// Not imported: this later issued statement of the account covers its
+    /// whole period and replaces it (US-27).
+    Replaced(OtherStatement),
+    /// Not imported: its period overlaps in part that of this statement of
+    /// the account, which is imported (US-27).
+    Overlaps(OtherStatement),
 }
 
 /// The days a statement covers, `YYYY-MM-DD`, both included.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Period {
     /// `None` for an account's first statement, which names no previous
     /// balance.

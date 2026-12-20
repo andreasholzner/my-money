@@ -40,7 +40,7 @@ server and drives the app in a headless Chromium against the real server, on a l
 filled with made-up accounts (Playwright, in `e2e/`; needs Node). The first run installs
 Playwright and its browser.
 
-### The check on the real statements (US-18, US-19, US-23–US-26)
+### The check on the real statements (US-18, US-19, US-23–US-27)
 
 The recognizer is tested on samples made from the owner's statements, with names, addresses,
 account numbers and amounts replaced (`testdata/statements/`). Whether it reads the real ones is
@@ -66,7 +66,9 @@ them:
 - has its opening balance read, which a new account made from it would start at (US-19);
 - if it is a statement of a period ending in 2025 or later that an importer reads (DNB current
   and savings accounts, US-23, US-24; N26, US-25; DKB, US-26), is imported, and its opening
-  balance plus its transactions gives its closing balance.
+  balance plus its transactions gives its closing balance; or is replaced by a later issued
+  statement of the account that covers its whole period (US-27). One whose period overlaps an
+  imported statement's in part fails.
 
 Otherwise it names each PDF that failed, and why. Run it after a change to the recognizer or an
 importer, and after adding a missing account number in KMyMoney.

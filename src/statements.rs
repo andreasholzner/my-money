@@ -107,6 +107,7 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
             number: Some(&statement.number),
             iban: Some(&statement.iban),
             period: Some(&statement.period),
+            issued: Some(&statement.issued),
             ..NewDocument::default()
         },
         Some(Recognized::BankDocument(document)) => NewDocument {
@@ -140,6 +141,7 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
                 transactions,
             },
             Some(Import::NotImported(problem)) => Outcome::NotImported { filing, problem },
+            Some(Import::Replaced(by)) => Outcome::Replaced { filing, by },
             Some(Import::NoImporter) | None => Outcome::Filed(filing),
         },
         Place::ToFile(read) => Outcome::ToFile(read),
@@ -450,14 +452,27 @@ mod tests {
     #[tokio::test]
     async fn a_batch_of_50_statements_goes_through_in_one_upload() {
         let app = app(&history(accounts())).await;
-        // The current account's statements of 50 months, each its own period.
+        // The current account's statements of 50 months, each its own period,
+        // from the 29th of the month before to the 28th.
         let months: Vec<(String, Vec<u8>)> = (0..50)
             .map(|month| {
                 let (year, month) = (2025 + month / 12, month % 12 + 1);
-                let statement = changed(
+                let (before_year, before) = match month {
+                    1 => (year - 1, 12),
+                    _ => (year, month - 1),
+                };
+                let statement = changed_all(
                     "dnb-current",
-                    "Ny saldo per 31.01.2025",
-                    &format!("Ny saldo per 28.{month:02}.{year}"),
+                    &[
+                        (
+                            "Ny saldo per 31.01.2025",
+                            &format!("Ny saldo per 28.{month:02}.{year}"),
+                        ),
+                        (
+                            "Saldo forrige utskrift 31.12.2024",
+                            &format!("Saldo forrige utskrift 28.{before:02}.{before_year}"),
+                        ),
+                    ],
                 );
                 (format!("{year}-{month:02}.pdf"), statement)
             })
@@ -771,6 +786,10 @@ mod tests {
                     not_imported.push(format!("{}: not imported, {problem:?}", pdf.display()));
                     *filed.entry(filing.account.clone().unwrap()).or_default() += 1;
                 }
+                Outcome::Replaced { filing, by } => {
+                    println!("{name}: replaced by statement {}", by.id);
+                    *filed.entry(filing.account.clone().unwrap()).or_default() += 1;
+                }
                 Outcome::AlreadyThere { file, .. } => {
                     already_there += 1;
                     println!("{name}: already there as {file}");
@@ -847,7 +866,8 @@ mod tests {
             let place = match &line[0].outcome {
                 Outcome::Filed(filing)
                 | Outcome::Imported { filing, .. }
-                | Outcome::NotImported { filing, .. } => Place::Filed(filing.clone()),
+                | Outcome::NotImported { filing, .. }
+                | Outcome::Replaced { filing, .. } => Place::Filed(filing.clone()),
                 Outcome::ToFile(read) => Place::ToFile(read.clone()),
                 Outcome::AlreadyThere { file, .. } => {
                     println!("{}: already there as {file}", pdf.display());

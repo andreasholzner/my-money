@@ -8,7 +8,7 @@
 
 use std::io::Write;
 
-use my_money_types::{DocumentType, Filing, Kind, Period, Place, ReadDocument};
+use my_money_types::{DocumentType, Filing, Kind, OtherStatement, Period, Place, ReadDocument};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::ledger::Ledger;
@@ -37,6 +37,9 @@ pub struct Document {
     pub date: Option<String>,
     /// A bank document's type, as [`DocumentType::code`] names it.
     pub document_type: Option<String>,
+    /// A recognized statement's issue date (US-27); `None` until it is read
+    /// for one filed before it was kept.
+    pub issued: Option<String>,
 }
 
 impl Document {
@@ -150,10 +153,19 @@ impl Document {
         self.iban.as_deref().unwrap_or_default()
     }
 
+    /// Its period, as recognized or filed.
     fn period(&self) -> Period {
         Period {
             start: self.period_start.clone(),
             end: self.period_end.clone().unwrap_or_default(),
+        }
+    }
+
+    /// The statement it is, as another statement names it (US-27).
+    pub fn as_other_statement(&self) -> OtherStatement {
+        OtherStatement {
+            id: self.id,
+            period: self.period(),
         }
     }
 
@@ -309,6 +321,8 @@ pub struct NewDocument<'a> {
     pub period: Option<&'a Period>,
     pub date: Option<&'a str>,
     pub document_type: Option<DocumentType>,
+    /// A recognized statement's issue date (US-27).
+    pub issued: Option<&'a str>,
 }
 
 /// Where a recognized statement goes in the archive: by bank and IBAN,
@@ -449,8 +463,8 @@ pub async fn store(
     let mut tx = ledger.pool().begin().await?;
     sqlx::query(
         "INSERT INTO document (path, sha256, uploaded_name, uploaded_at, filing, kind, bank, \
-                               number, iban, period_start, period_end, date, document_type) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               number, iban, period_start, period_end, date, document_type, issued) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(path)
     .bind(new.sha256)
@@ -469,6 +483,7 @@ pub async fn store(
     .bind(new.period.map(|p| p.end.as_str()))
     .bind(new.date)
     .bind(new.document_type.map(DocumentType::code))
+    .bind(new.issued)
     .execute(&mut *tx)
     .await?;
     let moved = target.clone();

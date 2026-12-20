@@ -2,8 +2,8 @@
 //! payees and account names are shown as they are, never translated.
 
 use my_money_types::{
-    DocumentType, Filing, GroupKind, ImportProblem, Kind, Language, Outcome, Period, Place,
-    ReadDocument, Refusal, ThingToDo, Upstream, Version,
+    DocumentType, Filing, GroupKind, ImportProblem, Kind, Language, OtherStatement, Outcome,
+    Period, Place, ReadDocument, Refusal, ThingToDo, Upstream, Version,
 };
 
 pub struct Texts {
@@ -180,6 +180,11 @@ pub struct Texts {
     /// the line.
     pub import_layout: &'static str,
     pub import_line: &'static str,
+    /// A statement set aside (US-27): replaced by a later one covering its
+    /// period, or overlapping another in part; each followed by the other's
+    /// period.
+    pub replaced_by: &'static str,
+    pub overlaps: &'static str,
     /// The line of the things to do: how many statements are not imported.
     pub statements_not_imported: fn(u64) -> String,
     /// The list of statements not imported, and the upload screen's way
@@ -370,12 +375,14 @@ const GERMAN: Texts = Texts {
     not_imported: "Abgelegt, nicht importiert",
     import_layout: "Aufbau des Kontoauszugs unbekannt",
     import_line: "Zeile nicht verstanden:",
+    replaced_by: "ersetzt durch den Kontoauszug",
+    overlaps: "überschneidet sich mit dem Kontoauszug",
     statements_not_imported: |statements| match statements {
         1 => "1 Kontoauszug nicht importiert".to_string(),
         n => format!("{n} Kontoauszüge nicht importiert"),
     },
     not_imported_title: "Nicht importierte Kontoauszüge",
-    not_imported_explained: "Diese Kontoauszüge sind im Archiv abgelegt, aber ihre Buchungen konnte die App nicht vollständig lesen; deshalb ist keine davon importiert. Sie werden wieder gelesen, sobald die App sie lesen kann.",
+    not_imported_explained: "Diese Kontoauszüge sind im Archiv abgelegt, aber ihre Buchungen konnte die App nicht vollständig lesen, oder ihr Zeitraum überschneidet sich teilweise mit dem eines importierten Kontoauszugs; deshalb ist keine davon importiert. Sie werden wieder gelesen, sobald die App sie lesen kann.",
     nothing_not_imported: "Alle Kontoauszüge sind importiert.",
     go_to_not_imported: "Zu den nicht importierten Kontoauszügen",
     date_of_use: "Kartenzahlung am",
@@ -558,12 +565,14 @@ const NORWEGIAN: Texts = Texts {
     not_imported: "Arkivert, ikke importert",
     import_layout: "ukjent oppsett av kontoutskriften",
     import_line: "linje ikke forstått:",
+    replaced_by: "erstattet av kontoutskriften",
+    overlaps: "overlapper med kontoutskriften",
     statements_not_imported: |statements| match statements {
         1 => "1 kontoutskrift ikke importert".to_string(),
         n => format!("{n} kontoutskrifter ikke importert"),
     },
     not_imported_title: "Kontoutskrifter som ikke er importert",
-    not_imported_explained: "Disse kontoutskriftene er arkivert, men appen kunne ikke lese alle transaksjonene deres; derfor er ingen av dem importert. De leses igjen så snart appen kan lese dem.",
+    not_imported_explained: "Disse kontoutskriftene er arkivert, men appen kunne ikke lese alle transaksjonene deres, eller perioden deres overlapper delvis med perioden til en importert kontoutskrift; derfor er ingen av dem importert. De leses igjen så snart appen kan lese dem.",
     nothing_not_imported: "Alle kontoutskrifter er importert.",
     go_to_not_imported: "Til kontoutskriftene som ikke er importert",
     date_of_use: "Brukt",
@@ -652,7 +661,13 @@ impl Texts {
                 "{}: {} · {}",
                 self.not_imported,
                 self.filing(language, filing),
-                self.import_problem(problem)
+                self.import_problem(language, problem)
+            ),
+            Outcome::Replaced { filing, by } => format!(
+                "{}: {} · {}",
+                self.filed,
+                self.filing(language, filing),
+                self.replaced_by_statement(language, by)
             ),
             Outcome::ToFile(read) => format!("{}: {}", self.to_file, self.read(language, read)),
             Outcome::AlreadyThere { place, file } => {
@@ -673,11 +688,24 @@ impl Texts {
     }
 
     /// Why a statement was not imported (US-23).
-    pub fn import_problem(&self, problem: &ImportProblem) -> String {
+    pub fn import_problem(&self, language: Language, problem: &ImportProblem) -> String {
         match problem {
             ImportProblem::Layout => self.import_layout.to_string(),
             ImportProblem::Line(line) => format!("{} {line}", self.import_line),
+            ImportProblem::Overlaps(other) => self.overlaps_statement(language, other),
         }
+    }
+
+    /// The statement another overlaps in part (US-27): "überschneidet sich
+    /// mit dem Kontoauszug 01.01.2025–31.01.2025".
+    pub fn overlaps_statement(&self, language: Language, other: &OtherStatement) -> String {
+        format!("{} {}", self.overlaps, self.period(language, &other.period))
+    }
+
+    /// The statement replacing another (US-27): "ersetzt durch den
+    /// Kontoauszug 01.12.2024–31.01.2025".
+    pub fn replaced_by_statement(&self, language: Language, by: &OtherStatement) -> String {
+        format!("{} {}", self.replaced_by, self.period(language, &by.period))
     }
 
     /// What the app read of a document to file: a statement's bank, number
@@ -1112,6 +1140,57 @@ mod tests {
         assert_eq!(
             norwegian.thing_to_do(&ThingToDo::NotImported { statements: 1 }),
             "1 kontoutskrift ikke importert"
+        );
+    }
+
+    #[test]
+    fn a_statement_set_aside_says_which_statement_replaces_or_overlaps_it() {
+        let filing = Filing {
+            bank: "DNB".into(),
+            account: Some("DNB brukskonto".into()),
+            kind: Kind::Statement(Period {
+                start: Some("2025-01-01".into()),
+                end: "2025-01-31".into(),
+            }),
+        };
+        let other = OtherStatement {
+            id: 7,
+            period: Period {
+                start: Some("2024-12-01".into()),
+                end: "2025-01-31".into(),
+            },
+        };
+        let german = texts(Language::German);
+        assert_eq!(
+            german.outcome(
+                Language::German,
+                &Outcome::Replaced {
+                    filing: filing.clone(),
+                    by: other.clone()
+                }
+            ),
+            "Abgelegt: DNB · DNB brukskonto · 01.01.2025–31.01.2025 · \
+             ersetzt durch den Kontoauszug 01.12.2024–31.01.2025"
+        );
+        assert_eq!(
+            german.import_problem(Language::German, &ImportProblem::Overlaps(other.clone())),
+            "überschneidet sich mit dem Kontoauszug 01.12.2024–31.01.2025"
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.outcome(
+                Language::Norwegian,
+                &Outcome::Replaced {
+                    filing,
+                    by: other.clone()
+                }
+            ),
+            "Arkivert: DNB · DNB brukskonto · 01.01.2025–31.01.2025 · \
+             erstattet av kontoutskriften 01.12.2024–31.01.2025"
+        );
+        assert_eq!(
+            norwegian.import_problem(Language::Norwegian, &ImportProblem::Overlaps(other)),
+            "overlapper med kontoutskriften 01.12.2024–31.01.2025"
         );
     }
 }

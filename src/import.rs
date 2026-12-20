@@ -7,6 +7,7 @@ mod dkb;
 mod dnb;
 mod layout;
 mod n26;
+mod standing;
 mod store;
 
 pub(crate) use store::catch_up_locked;

@@ -39,6 +39,10 @@ pub struct Statement {
     /// a new account made from the statement starts at (US-19). `None` where
     /// the statement could not be read that far.
     pub opening: Option<Money>,
+    /// The day it was issued, `YYYY-MM-DD`: the date it prints, or its
+    /// period's last day where it prints none (DKB until 2023). Of two
+    /// statements of an account, the later issued is the newer (US-27).
+    pub issued: String,
 }
 
 use my_money_types::{Money, Period};
@@ -112,12 +116,20 @@ fn dnb(lines: &[&str]) -> Option<Statement> {
             currency_and_amount(after(lines, "Ny konto")?.split_whitespace()),
         ),
     };
+    // "Dato 31.01.2025", above the number; the table's head starts with
+    // "Dato" too.
+    let issued = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("Dato"))
+        .find_map(date)
+        .unwrap_or_else(|| end.clone());
     Some(Statement {
         bank: Bank::Dnb,
         number,
         iban,
         period: Period { start, end },
         opening,
+        issued,
     })
 }
 
@@ -143,15 +155,25 @@ fn n26(lines: &[&str]) -> Option<Statement> {
             currency: "EUR".into(),
             amount,
         });
+    let end = date(end)?;
+    // "Erstellt am" at the end of a line, its date at the end of the next.
+    let issued = lines
+        .iter()
+        .position(|l| l.ends_with("Erstellt am"))
+        .and_then(|at| lines.get(at + 1))
+        .and_then(|l| l.split_whitespace().last())
+        .and_then(date)
+        .unwrap_or_else(|| end.clone());
     Some(Statement {
         bank: Bank::N26,
         number: iban.clone(),
         iban,
         period: Period {
             start: Some(date(start)?),
-            end: date(end)?,
+            end,
         },
         opening,
+        issued,
     })
 }
 
@@ -169,15 +191,18 @@ fn dkb(lines: &[&str]) -> Option<Statement> {
         let (_, period) = heading.split_once(" vom ")?;
         let (start, end) = period.split_once(" bis ")?;
         let (number, iban_text) = after(lines, "Kontonummer")?.split_once("/ IBAN")?;
+        let end = date(first_word(end)?)?;
         return Some(Statement {
             bank: Bank::Dkb,
             number: number.trim().to_string(),
             iban: iban(iban_text)?,
             period: Period {
                 start: Some(date(start)?),
-                end: date(first_word(end)?)?,
+                end: end.clone(),
             },
             opening: dkb_old_opening(lines),
+            // This layout prints no date of its own.
+            issued: end,
         });
     }
     let mut account = after(lines, "Girokonto")?.split(',');
@@ -201,16 +226,54 @@ fn dkb(lines: &[&str]) -> Option<Statement> {
             currency: "EUR".into(),
             amount,
         });
+    let end = date(first_word(closing)?)?;
+    // The letter's date, "5. Oktober 2023", on a line of its own.
+    let issued = lines
+        .iter()
+        .find_map(|l| german_date(l))
+        .unwrap_or_else(|| end.clone());
     Some(Statement {
         bank: Bank::Dkb,
         number,
         iban,
         period: Period {
             start: Some(day_after(first_word(opening)?.trim_end_matches(','))?),
-            end: date(first_word(closing)?)?,
+            end,
         },
         opening: opening_balance,
+        issued,
     })
+}
+
+/// A date written out the German way, "5. Oktober 2023", as `YYYY-MM-DD`;
+/// `None` if `text` is anything else.
+fn german_date(text: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ];
+    let mut words = text.split_whitespace();
+    let day: u8 = words.next()?.strip_suffix('.')?.parse().ok()?;
+    let month = words.next()?;
+    let month = MONTHS.iter().position(|m| *m == month)? as u8 + 1;
+    let year: i32 = words.next()?.parse().ok()?;
+    if words.next().is_some() {
+        return None;
+    }
+    time::Date::from_calendar_date(year, time::Month::try_from(month).ok()?, day)
+        .ok()?
+        .format(ISO)
+        .ok()
 }
 
 /// The opening balance of DKB's statement until 2023: under "ALTER
@@ -355,6 +418,7 @@ mod tests {
                 iban: "NO1212345678903".into(),
                 period: period("2025-01-01", "2025-01-31"),
                 opening: Some(money("NOK", 12_345_67)),
+                issued: "2025-01-31".into(),
             })
         );
     }
@@ -369,6 +433,7 @@ mod tests {
                 iban: "NO3412346011112".into(),
                 period: period("2025-01-01", "2025-12-31"),
                 opening: Some(money("NOK", 100_000_00)),
+                issued: "2025-12-31".into(),
             })
         );
     }
@@ -383,6 +448,7 @@ mod tests {
                 iban: "NO7812346033334".into(),
                 period: period("2025-01-01", "2025-12-31"),
                 opening: Some(money("NOK", 100_000_00)),
+                issued: "2025-12-31".into(),
             })
         );
     }
@@ -400,6 +466,7 @@ mod tests {
                     end: "2025-12-01".into(),
                 },
                 opening: Some(money("NOK", 0)),
+                issued: "2025-12-01".into(),
             })
         );
     }
@@ -414,6 +481,7 @@ mod tests {
                 iban: "DE11100110012600000001".into(),
                 period: period("2025-01-01", "2025-01-31"),
                 opening: Some(money("EUR", 1_000_00)),
+                issued: "2025-02-03".into(),
             })
         );
     }
@@ -428,6 +496,7 @@ mod tests {
                 iban: "DE22120300001012345678".into(),
                 period: period("2022-12-31", "2023-01-24"),
                 opening: Some(money("EUR", 1_000_00)),
+                issued: "2023-01-24".into(),
             })
         );
     }
@@ -442,8 +511,22 @@ mod tests {
                 iban: "DE22120300001012345678".into(),
                 period: period("2023-07-05", "2023-10-04"),
                 opening: Some(money("EUR", 1_000_00)),
+                issued: "2023-10-05".into(),
             })
         );
+    }
+
+    #[test]
+    fn a_statement_is_issued_on_the_date_it_prints_or_else_on_its_periods_last_day() {
+        let issued = |name: &str| recognize_statement(&sample(name)).map(|s| s.issued);
+        // DNB's "Dato", N26's "Erstellt am", DKB's letter date.
+        assert_eq!(issued("dnb-current").as_deref(), Some("2025-01-31"));
+        assert_eq!(issued("dnb-first").as_deref(), Some("2025-12-01"));
+        assert_eq!(issued("n26").as_deref(), Some("2025-02-03"));
+        assert_eq!(issued("dkb-new").as_deref(), Some("2023-10-05"));
+        assert_eq!(issued("dkb-turn").as_deref(), Some("2025-01-06"));
+        // DKB's layout until 2023 prints none.
+        assert_eq!(issued("dkb-old").as_deref(), Some("2023-01-24"));
     }
 
     /// What the app reads of the sample bank document `name`.

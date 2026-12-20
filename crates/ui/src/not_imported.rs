@@ -1,6 +1,6 @@
 //! The statements filed but not imported (US-23): those an importer could
-//! not read in full, oldest period first, each with why and leading to it in
-//! the statement archive.
+//! not read in full or that overlap another in part (US-27), oldest period
+//! first, each with why and leading to it in the statement archive.
 
 use dioxus::prelude::*;
 
@@ -31,7 +31,7 @@ pub fn NotImportedScreen() -> Element {
                             Link { to: Route::DocumentScreen { id: statement.id },
                                 {texts.filing(language, &statement.filing)}
                             }
-                            p { class: "problem", {texts.import_problem(&statement.problem)} }
+                            p { class: "problem", {texts.import_problem(language, &statement.problem)} }
                         }
                     }
                 }

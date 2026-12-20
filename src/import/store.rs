@@ -10,6 +10,12 @@
 //! and is read again for its account now; one not read yet is read. So the
 //! statements in the archive when the importer came are read once, and
 //! again after the conversion replaced all transactions (US-13).
+//!
+//! Of an account's statements, one is imported only once (US-27): one a
+//! later issued statement covers is replaced by it, which takes over its
+//! transactions still printed; one overlapping another in part is not
+//! imported (see [`super::standing`]). Which are set aside is worked out
+//! anew each time, from the archive.
 
 use std::collections::HashMap;
 
@@ -20,13 +26,15 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{
-    ImportProblem, Money, NotImported, Place, StatementImport, StatementNotImported,
+    ImportProblem, Money, NotImported, OtherStatement, Place, StatementImport, StatementNotImported,
 };
 
+use super::standing::{Candidate, SetAside, set_aside};
 use super::{IMPORTERS, Reading, StatementRead};
 use crate::archive::{self, Account, Document};
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
+use crate::recognition::recognize_statement;
 
 /// What became of a statement read for import.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,35 +43,38 @@ pub enum Import {
     NoImporter,
     /// Read in full: this many transactions added.
     Imported(u64),
-    /// Not read in full: nothing added.
+    /// Not read in full, or overlapping another statement in part: nothing
+    /// added.
     NotImported(ImportProblem),
+    /// A later issued statement covers its period (US-27): nothing added.
+    Replaced(OtherStatement),
 }
 
 /// The account a statement is to be imported to, if it is one: a statement
 /// the app recognized, of a period ending after the cutover, filed under an
 /// account. One filed by hand is only filed.
 fn account_due<'a>(document: &Document, accounts: &'a [Account]) -> Option<&'a Account> {
-    if !document.is_read_statement() {
-        return None;
-    }
-    if document
-        .period_end
-        .as_deref()
-        .is_none_or(|end| end <= LAST_DAY)
-    {
+    if !is_after_cutover(document) {
         return None;
     }
     document.filed_under(accounts)?.1
 }
 
+/// Whether `document` is a recognized statement of a period ending after
+/// the cutover.
+fn is_after_cutover(document: &Document) -> bool {
+    document.is_read_statement()
+        && document
+            .period_end
+            .as_deref()
+            .is_some_and(|end| end > LAST_DAY)
+}
+
 /// Imports the statement `document`, just filed, if it is due: the caller
-/// holds the filing lock. `None` if it is not due.
+/// holds the filing lock. `None` if it is not due. Others it sets aside
+/// leave the ledger (US-27).
 pub async fn import_filed(ledger: &Ledger, document: &Document) -> anyhow::Result<Option<Import>> {
-    let accounts = archive::accounts(ledger).await?;
-    match account_due(document, &accounts) {
-        Some(account) => Ok(Some(import(ledger, document, account.id).await?)),
-        None => Ok(None),
-    }
+    sync(ledger, Some(document.id)).await
 }
 
 /// Brings the imported transactions in line with the archive (see the
@@ -80,6 +91,7 @@ struct ReadFor {
     account_id: i64,
     importer: Option<String>,
     no_importer_among: Option<String>,
+    problem: Option<String>,
 }
 
 /// [`catch_up`], for a caller that holds the filing lock already: once it
@@ -87,6 +99,18 @@ struct ReadFor {
 /// statement that cannot be read from the archive is left for the next
 /// time, without stopping the others.
 pub(crate) async fn catch_up_locked(ledger: &Ledger) -> anyhow::Result<()> {
+    sync(ledger, None).await.map(|_| ())
+}
+
+/// [`catch_up_locked`]; and what became of the statement `uploaded`, if
+/// given and due, failing if it cannot be read.
+///
+/// The statements due and not in the ledger yet are read first: of the
+/// account's statements, those in the ledger and those read in full now
+/// are the candidates to set aside (US-27). One its importer cannot read
+/// in full neither replaces another nor keeps one out.
+async fn sync(ledger: &Ledger, uploaded: Option<i64>) -> anyhow::Result<Option<Import>> {
+    read_issue_dates(ledger).await?;
     let accounts = archive::accounts(ledger).await?;
     let documents = archive::filed(ledger).await?;
     let mut due: HashMap<i64, (&Document, i64)> = documents
@@ -95,33 +119,110 @@ pub(crate) async fn catch_up_locked(ledger: &Ledger) -> anyhow::Result<()> {
             account_due(document, &accounts).map(|account| (document.id, (document, account.id)))
         })
         .collect();
-    let read: Vec<ReadFor> = sqlx::query_as(
-        "SELECT document_id, account_id, importer, no_importer_among FROM statement_import",
+    let recorded: Vec<ReadFor> = sqlx::query_as(
+        "SELECT document_id, account_id, importer, no_importer_among, problem \
+         FROM statement_import",
     )
     .fetch_all(ledger.pool())
     .await?;
-    for read in read {
-        let Some(&(_, account)) = due.get(&read.document_id) else {
+    // The statements in the ledger, by id: their account.
+    let mut in_ledger: HashMap<i64, i64> = HashMap::new();
+    for read in recorded {
+        let still = due.get(&read.document_id).is_some_and(|&(_, account)| {
+            // Under the same account, and not read with no importer for it
+            // while there are others now.
+            read.account_id == account
+                && (read.importer.is_some()
+                    || read.no_importer_among.as_deref() == Some(IMPORTERS.as_str()))
+        });
+        if !still {
             forget(ledger, read.document_id).await?;
+            continue;
+        }
+        let (_, account) = due.remove(&read.document_id).expect("due");
+        if read.importer.is_some() && read.problem.is_none() {
+            in_ledger.insert(read.document_id, account);
+        }
+    }
+
+    let mut unread: Vec<(&Document, i64)> = due.into_values().collect();
+    unread.sort_by_key(|(document, _)| document.id);
+    let mut readings = HashMap::new();
+    let mut result = None;
+    for &(document, _) in &unread {
+        match read_from_archive(ledger, document).await {
+            Ok(reading) => {
+                readings.insert(document.id, reading);
+            }
+            Err(error) if Some(document.id) == uploaded => result = Some(Err(error)),
+            Err(error) => tracing::error!(
+                "Reading {} from the archive failed: {error:#}",
+                document.path
+            ),
+        }
+    }
+
+    let read_in_full = |id: &i64| {
+        readings
+            .get(id)
+            .is_some_and(|reading| matches!(reading, Some(Reading { result: Ok(_), .. })))
+    };
+    let mut by_account: HashMap<i64, Vec<Candidate>> = HashMap::new();
+    for document in &documents {
+        let account = match in_ledger.get(&document.id) {
+            Some(&account) => account,
+            None => match unread.iter().find(|(unread, _)| unread.id == document.id) {
+                Some(&(_, account)) if read_in_full(&document.id) => account,
+                _ => continue,
+            },
+        };
+        let end = document.period_end.as_deref().unwrap_or_default();
+        by_account.entry(account).or_default().push(Candidate {
+            id: document.id,
+            start: document.period_start.as_deref(),
+            end,
+            issued: document.issued.as_deref().unwrap_or(end),
+            in_ledger: in_ledger.contains_key(&document.id),
+        });
+    }
+    let aside: HashMap<i64, SetAside> = by_account
+        .values()
+        .flat_map(|candidates| set_aside(candidates))
+        .collect();
+    record_set_aside(ledger, &aside).await?;
+
+    // In the ledger, but set aside: they leave it, those replaced by a
+    // statement imported now with it, giving it their transactions.
+    let mut leaving: Vec<i64> = in_ledger
+        .keys()
+        .copied()
+        .filter(|id| aside.contains_key(id))
+        .collect();
+    for (document, account) in unread {
+        if aside.contains_key(&document.id) {
+            continue;
+        }
+        let Some(reading) = readings.remove(&document.id) else {
             continue;
         };
-        // Read with no importer for it, but there are others now.
-        if read.importer.is_none() && read.no_importer_among.as_deref() != Some(IMPORTERS.as_str())
-        {
-            forget(ledger, read.document_id).await?;
+        let replaced: Vec<i64> = leaving
+            .iter()
+            .copied()
+            .filter(|id| aside.get(id) == Some(&SetAside::ReplacedBy(document.id)))
+            .collect();
+        let import = import(ledger, document, account, reading, &replaced).await;
+        if import.is_ok() {
+            leaving.retain(|id| !replaced.contains(id));
+        } else {
+            // They stay until it is read.
+            leaving.retain(|id| aside.get(id) != Some(&SetAside::ReplacedBy(document.id)));
+        }
+        if Some(document.id) == uploaded {
+            // Its failure is the caller's, once the others are done.
+            result = Some(import);
             continue;
         }
-        // Under another account now: read again for it.
-        if read.account_id != account {
-            forget(ledger, read.document_id).await?;
-            continue;
-        }
-        due.remove(&read.document_id);
-    }
-    let mut todo: Vec<_> = due.into_values().collect();
-    todo.sort_by_key(|(document, _)| document.id);
-    for (document, account) in todo {
-        match import(ledger, document, account).await {
+        match import {
             Ok(import) => tracing::info!("Read {} from the archive: {import:?}", document.path),
             Err(error) => {
                 tracing::error!(
@@ -131,14 +232,106 @@ pub(crate) async fn catch_up_locked(ledger: &Ledger) -> anyhow::Result<()> {
             }
         }
     }
+    for document in leaving {
+        forget(ledger, document).await?;
+    }
+
+    let mut result = result.transpose()?;
+    if let Some(uploaded) = uploaded
+        && let Some(&set_aside) = aside.get(&uploaded)
+    {
+        let other = documents
+            .iter()
+            .find(|document| document.id == set_aside.other())
+            .map(Document::as_other_statement)
+            .ok_or_else(|| anyhow::anyhow!("no document {}", set_aside.other()))?;
+        result = Some(match set_aside {
+            SetAside::ReplacedBy(_) => Import::Replaced(other),
+            SetAside::Overlaps(_) => Import::NotImported(ImportProblem::Overlaps(other)),
+        });
+    }
+    Ok(result)
+}
+
+/// What the importer of its kind reads of the statement `document` in the
+/// archive; `None` if there is no importer for it.
+async fn read_from_archive(
+    ledger: &Ledger,
+    document: &Document,
+) -> anyhow::Result<Option<Reading>> {
+    let path = ledger.archive_dir().join(&document.path);
+    Ok(
+        tokio::task::spawn_blocking(move || -> std::io::Result<Option<Reading>> {
+            Ok(super::read(&std::fs::read(path)?))
+        })
+        .await??,
+    )
+}
+
+/// Records the statements set aside, in place of those before.
+async fn record_set_aside(ledger: &Ledger, aside: &HashMap<i64, SetAside>) -> sqlx::Result<()> {
+    let mut tx = ledger.pool().begin().await?;
+    sqlx::query("DELETE FROM statement_set_aside")
+        .execute(&mut *tx)
+        .await?;
+    for (&document, set_aside) in aside {
+        let (replaced_by, overlaps) = match *set_aside {
+            SetAside::ReplacedBy(by) => (Some(by), None),
+            SetAside::Overlaps(with) => (None, Some(with)),
+        };
+        sqlx::query(
+            "INSERT INTO statement_set_aside (document_id, replaced_by, overlaps) \
+             VALUES (?, ?, ?)",
+        )
+        .bind(document)
+        .bind(replaced_by)
+        .bind(overlaps)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+/// Reads the issue date of each statement that could be due, filed before
+/// it was kept (US-27), from the archive. One it cannot read is issued, as
+/// far as the app is concerned, on its period's last day.
+async fn read_issue_dates(ledger: &Ledger) -> anyhow::Result<()> {
+    let documents = archive::filed(ledger).await?;
+    for document in documents
+        .iter()
+        .filter(|document| document.issued.is_none() && is_after_cutover(document))
+    {
+        let path = ledger.archive_dir().join(&document.path);
+        let issued = tokio::task::spawn_blocking(move || {
+            std::fs::read(path)
+                .ok()
+                .and_then(|pdf| recognize_statement(&pdf))
+                .map(|statement| statement.issued)
+        })
+        .await?
+        .or_else(|| document.period_end.clone());
+        sqlx::query("UPDATE document SET issued = ? WHERE id = ?")
+            .bind(issued)
+            .bind(document.id)
+            .execute(ledger.pool())
+            .await?;
+    }
     Ok(())
 }
 
 /// Takes a statement's transactions out of the ledger, and what was read of
-/// it: it is under no account any more, or is to be read again. What the
-/// owner set on them goes with them; US-28 will show what is gone.
+/// it: it is under no account any more, is to be read again, or is set
+/// aside. What the owner set on them goes with them; US-28 will show what
+/// is gone.
 async fn forget(ledger: &Ledger, document: i64) -> anyhow::Result<()> {
     let mut tx = ledger.pool().begin().await?;
+    forget_in(&mut tx, document).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// [`forget`], within the transaction `tx`.
+async fn forget_in(tx: &mut sqlx::SqliteConnection, document: i64) -> anyhow::Result<()> {
     let txns: Vec<i64> = sqlx::query_scalar("SELECT txn_id FROM leg WHERE document_id = ?")
         .bind(document)
         .fetch_all(&mut *tx)
@@ -164,19 +357,21 @@ async fn forget(ledger: &Ledger, document: i64) -> anyhow::Result<()> {
         .bind(document)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
     Ok(())
 }
 
-/// Reads the statement `document` from the archive and adds its
-/// transactions booked after the cutover to `account`, recording what was
-/// read, all at once.
-async fn import(ledger: &Ledger, document: &Document, account: i64) -> anyhow::Result<Import> {
-    let path = ledger.archive_dir().join(&document.path);
-    let reading = tokio::task::spawn_blocking(move || -> std::io::Result<Option<Reading>> {
-        Ok(super::read(&std::fs::read(path)?))
-    })
-    .await??;
+/// Adds the transactions of the statement `document`, as `reading` gives
+/// them, booked after the cutover to `account`, recording what was read,
+/// all at once. The statements it `replaces` leave the ledger at the same
+/// time, but a transaction of theirs it prints too stays, with what the
+/// owner set on it (US-27).
+async fn import(
+    ledger: &Ledger,
+    document: &Document,
+    account: i64,
+    reading: Option<Reading>,
+    replaces: &[i64],
+) -> anyhow::Result<Import> {
     let (importer, read, problem) = match reading {
         None => (None, None, None),
         Some(Reading { importer, result }) => match result {
@@ -188,6 +383,7 @@ async fn import(ledger: &Ledger, document: &Document, account: i64) -> anyhow::R
         None => (None, None),
         Some(ImportProblem::Layout) => (Some("layout"), None),
         Some(ImportProblem::Line(line)) => (Some("line"), Some(line.as_str())),
+        Some(ImportProblem::Overlaps(_)) => unreachable!("an importer reads no overlap"),
     };
     let mut tx = ledger.pool().begin().await?;
     sqlx::query(
@@ -209,61 +405,113 @@ async fn import(ledger: &Ledger, document: &Document, account: i64) -> anyhow::R
     .execute(&mut *tx)
     .await?;
     let import = match (importer, read, problem) {
-        (_, Some(read), _) => Import::Imported(add(&mut tx, &read, document.id, account).await?),
+        (_, Some(read), _) => {
+            Import::Imported(add(&mut tx, &read, document.id, account, replaces).await?)
+        }
         (_, _, Some(problem)) => Import::NotImported(problem),
         _ => Import::NoImporter,
     };
+    if matches!(import, Import::Imported(_)) {
+        for &replaced in replaces {
+            forget_in(&mut tx, replaced).await?;
+        }
+    }
     tx.commit().await?;
     Ok(import)
 }
 
+/// A transaction of a statement being replaced, as matched with those of
+/// the statement replacing it.
+#[derive(sqlx::FromRow)]
+struct Leaving {
+    id: i64,
+    date: String,
+    amount: i64,
+    statement_text: Option<String>,
+}
+
 /// Adds the transactions of `read` booked after the cutover to `account`:
-/// earlier ones are in the history from KMyMoney. Gives how many.
+/// earlier ones are in the history from KMyMoney. One that a statement it
+/// `replaces` has too, with the same booking date, amount and statement
+/// text, is that one, now of `document`. Gives how many.
 async fn add(
     tx: &mut sqlx::SqliteConnection,
     read: &StatementRead,
     document: i64,
     account: i64,
+    replaces: &[i64],
 ) -> sqlx::Result<u64> {
+    let mut leaving: Vec<Leaving> = sqlx::query_as(
+        "SELECT leg.id, txn.date, leg.amount, leg.statement_text \
+         FROM leg JOIN txn ON txn.id = leg.txn_id \
+         WHERE leg.document_id IN (SELECT value FROM json_each(?)) \
+         ORDER BY leg.id",
+    )
+    .bind(serde_json::to_string(replaces).expect("ids as JSON"))
+    .fetch_all(&mut *tx)
+    .await?;
     let mut added = 0;
     for transaction in read
         .transactions
         .iter()
         .filter(|transaction| transaction.booking_date.as_str() > LAST_DAY)
     {
-        let txn = sqlx::query("INSERT INTO txn (date, payee_id) VALUES (?, NULL)")
-            .bind(&transaction.booking_date)
-            .execute(&mut *tx)
-            .await?
-            .last_insert_rowid();
+        let kept = leaving.iter().position(|leg| {
+            leg.date == transaction.booking_date
+                && leg.amount == transaction.amount
+                && leg.statement_text.as_deref() == Some(transaction.statement_text.as_str())
+        });
+        let leg = kept.map(|at| leaving.swap_remove(at).id);
+        let txn = match leg {
+            Some(_) => None,
+            None => Some(
+                sqlx::query("INSERT INTO txn (date, payee_id) VALUES (?, NULL)")
+                    .bind(&transaction.booking_date)
+                    .execute(&mut *tx)
+                    .await?
+                    .last_insert_rowid(),
+            ),
+        };
         let facts = &transaction.facts;
-        sqlx::query(
-            "INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id, \
-                              date_of_use, value_date, other_party, kind, bank_category, \
-                              iban, bic, reference, original_amount, original_currency, \
-                              exchange_rate, card_fee, archive_reference) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(txn)
-        .bind(account)
-        .bind(transaction.amount)
-        .bind(&transaction.statement_text)
-        .bind(document)
-        .bind(&facts.date_of_use)
-        .bind(&facts.value_date)
-        .bind(&facts.other_party)
-        .bind(&facts.kind)
-        .bind(&facts.bank_category)
-        .bind(&facts.iban)
-        .bind(&facts.bic)
-        .bind(&facts.reference)
-        .bind(facts.original.as_ref().map(|money| money.amount))
-        .bind(facts.original.as_ref().map(|money| money.currency.as_str()))
-        .bind(&facts.exchange_rate)
-        .bind(facts.card_fee)
-        .bind(&facts.archive_reference)
-        .execute(&mut *tx)
-        .await?;
+        let query = match leg {
+            // Its facts as this statement prints them.
+            Some(_) => {
+                "UPDATE leg SET account_id = ?2, amount = ?3, statement_text = ?4, \
+                        document_id = ?5, date_of_use = ?6, value_date = ?7, other_party = ?8, \
+                        kind = ?9, bank_category = ?10, iban = ?11, bic = ?12, reference = ?13, \
+                        original_amount = ?14, original_currency = ?15, exchange_rate = ?16, \
+                        card_fee = ?17, archive_reference = ?18 \
+                 WHERE id = ?1"
+            }
+            None => {
+                "INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id, \
+                                  date_of_use, value_date, other_party, kind, bank_category, \
+                                  iban, bic, reference, original_amount, original_currency, \
+                                  exchange_rate, card_fee, archive_reference) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            }
+        };
+        sqlx::query(query)
+            .bind(leg.or(txn))
+            .bind(account)
+            .bind(transaction.amount)
+            .bind(&transaction.statement_text)
+            .bind(document)
+            .bind(&facts.date_of_use)
+            .bind(&facts.value_date)
+            .bind(&facts.other_party)
+            .bind(&facts.kind)
+            .bind(&facts.bank_category)
+            .bind(&facts.iban)
+            .bind(&facts.bic)
+            .bind(&facts.reference)
+            .bind(facts.original.as_ref().map(|money| money.amount))
+            .bind(facts.original.as_ref().map(|money| money.currency.as_str()))
+            .bind(&facts.exchange_rate)
+            .bind(facts.card_fee)
+            .bind(&facts.archive_reference)
+            .execute(&mut *tx)
+            .await?;
         added += 1;
     }
     Ok(added)
@@ -324,8 +572,52 @@ const RECORDED: &str = "SELECT statement_import.*, \
             AS transactions \
      FROM statement_import";
 
-/// What an importer made of the statement `document`, if one read it.
+/// A statement set aside (US-27), as recorded.
+#[derive(sqlx::FromRow)]
+struct RecordedSetAside {
+    document_id: i64,
+    replaced_by: Option<i64>,
+    overlaps: Option<i64>,
+}
+
+impl RecordedSetAside {
+    /// Why it is set aside.
+    fn set_aside(&self) -> Option<SetAside> {
+        match (self.replaced_by, self.overlaps) {
+            (Some(by), _) => Some(SetAside::ReplacedBy(by)),
+            (None, Some(with)) => Some(SetAside::Overlaps(with)),
+            (None, None) => None,
+        }
+    }
+
+    /// Why it is set aside, and the other statement as the archive has it.
+    async fn read(&self, ledger: &Ledger) -> sqlx::Result<Option<(SetAside, OtherStatement)>> {
+        let Some(set_aside) = self.set_aside() else {
+            return Ok(None);
+        };
+        Ok(archive::document(ledger, set_aside.other())
+            .await?
+            .map(|document| (set_aside, document.as_other_statement())))
+    }
+}
+
+/// What an importer made of the statement `document`, if one read it, or
+/// why it is set aside.
 pub async fn import_of(ledger: &Ledger, document: i64) -> sqlx::Result<Option<StatementImport>> {
+    let set_aside: Option<RecordedSetAside> =
+        sqlx::query_as("SELECT * FROM statement_set_aside WHERE document_id = ?")
+            .bind(document)
+            .fetch_optional(ledger.pool())
+            .await?;
+    if let Some(set_aside) = set_aside {
+        return Ok(set_aside
+            .read(ledger)
+            .await?
+            .map(|(set_aside, other)| match set_aside {
+                SetAside::ReplacedBy(_) => StatementImport::Replaced(other),
+                SetAside::Overlaps(_) => StatementImport::Overlaps(other),
+            }));
+    }
     let recorded: Option<Recorded> = sqlx::query_as(&format!("{RECORDED} WHERE document_id = ?"))
         .bind(document)
         .fetch_optional(ledger.pool())
@@ -333,12 +625,15 @@ pub async fn import_of(ledger: &Ledger, document: i64) -> sqlx::Result<Option<St
     Ok(recorded.and_then(|recorded| recorded.import()))
 }
 
-/// How many statements are filed but not imported.
+/// How many statements are filed but not imported: an importer could not
+/// read them in full, or they overlap another in part.
 pub async fn not_imported_count(ledger: &Ledger) -> sqlx::Result<u64> {
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM statement_import WHERE problem IS NOT NULL")
-            .fetch_one(ledger.pool())
-            .await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM statement_import WHERE problem IS NOT NULL) \
+              + (SELECT count(*) FROM statement_set_aside WHERE overlaps IS NOT NULL)",
+    )
+    .fetch_one(ledger.pool())
+    .await?;
     Ok(count as u64)
 }
 
@@ -359,14 +654,26 @@ async fn read_not_imported(ledger: &Ledger) -> anyhow::Result<NotImported> {
     let recorded: Vec<Recorded> = sqlx::query_as(&format!("{RECORDED} WHERE problem IS NOT NULL"))
         .fetch_all(ledger.pool())
         .await?;
+    let mut why: Vec<(i64, ImportProblem)> = recorded
+        .iter()
+        .filter_map(|recorded| Some((recorded.document_id, recorded.problem()?)))
+        .collect();
+    let overlapping: Vec<RecordedSetAside> =
+        sqlx::query_as("SELECT * FROM statement_set_aside WHERE overlaps IS NOT NULL")
+            .fetch_all(ledger.pool())
+            .await?;
+    for set_aside in overlapping {
+        if let Some((_, other)) = set_aside.read(ledger).await? {
+            why.push((set_aside.document_id, ImportProblem::Overlaps(other)));
+        }
+    }
     let accounts = archive::accounts(ledger).await?;
     let mut statements = Vec::new();
-    for recorded in recorded {
-        let Some(document) = archive::document(ledger, recorded.document_id).await? else {
+    for (id, problem) in why {
+        let Some(document) = archive::document(ledger, id).await? else {
             continue;
         };
-        let (Place::Filed(filing), Some(problem)) = (document.place(&accounts), recorded.problem())
-        else {
+        let Place::Filed(filing) = document.place(&accounts) else {
             continue;
         };
         statements.push((

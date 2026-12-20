@@ -67,7 +67,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-24](#us-24--import-dnb-savings-account-statements)       | ✅    | Import DNB savings account statements       | [Statements](#statements)         |
 | [US-25](#us-25--import-n26-statements)                       | ✅    | Import N26 statements                       | [Statements](#statements)         |
 | [US-26](#us-26--import-dkb-statements)                       | ✅    | Import DKB statements                       | [Statements](#statements)         |
-| [US-27](#us-27--import-a-statement-only-once)                | 📋    | Import a statement only once                | [Statements](#statements)         |
+| [US-27](#us-27--import-a-statement-only-once)                | 🚧    | Import a statement only once                | [Statements](#statements)         |
 | [US-28](#us-28--re-import-after-an-importer-fix)             | 📋    | Re-import after an importer fix             | [Statements](#statements)         |
 | [US-29](#us-29--check-the-importers-against-kmymoney)        | 📋    | Check the importers against KMyMoney        | [Statements](#statements)         |
 | [US-30](#us-30--show-missing-statements)                     | 📋    | Show missing statements                     | [Statements](#statements)         |
@@ -513,7 +513,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-27 — Import a statement only once
 
-**Planned 📋** — As the owner, I want uploading the same statement again to change nothing, so batches can overlap safely.
+**In progress 🚧** — As the owner, I want uploading the same statement again to change nothing, so batches can overlap safely.
 
 **Acceptance criteria:**
 - Uploading a batch that was uploaded before changes nothing in the ledger: each of its statements is already there (US-18).
@@ -521,7 +521,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - The replaced statement stays in the archive, marked "replaced by" the newer one, which it links to; the continuity check (US-32) skips it. A statement uploaded after the one that replaces it is filed as replaced and not imported.
 - A statement whose period overlaps an imported one's only in part is filed but not imported, with the reason "overlaps statement …", among the statements not imported (US-23).
 
-**Notes:** A later statement covering an earlier one is taken as its correction, as DKB did with statement 6/2023 (US-18). A partial overlap is not resolved: until one occurs, it is not worth guessing which statement holds which transaction (owner, 2026-12-20).
+**Notes:** A later statement covering an earlier one is taken as its correction, as DKB did with statement 6/2023 (US-18). A partial overlap is not resolved: until one occurs, it is not worth guessing which statement holds which transaction (owner, 2026-12-20). A statement its importer cannot read in full neither replaces another nor keeps one out of the ledger until it is read (2026-12-20). Still open: showing a transaction that is gone while carrying an interpretation waits for US-28; until US-41 no interpretation can be set on an imported transaction (2026-12-20).
 
 ### US-28 — Re-import after an importer fix
 

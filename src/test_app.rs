@@ -209,13 +209,21 @@ pub async fn id_of(app: &App, of: &[u8]) -> i64 {
 /// same statement, changed where it says what it is. The samples keep
 /// their text uncompressed, so the bytes stay where they were.
 pub fn changed(name: &str, from: &str, to: &str) -> Vec<u8> {
-    assert_eq!(from.len(), to.len());
+    changed_all(name, &[(from, to)])
+}
+
+/// The sample `name`, with each `(from, to)` put in its text in turn, each
+/// in place of the first `from`, as [`changed`] does.
+pub fn changed_all(name: &str, changes: &[(&str, &str)]) -> Vec<u8> {
     let mut bytes = sample(name);
-    let at = bytes
-        .windows(from.len())
-        .position(|window| window == from.as_bytes())
-        .unwrap_or_else(|| panic!("{from} is not in {name}"));
-    bytes[at..at + from.len()].copy_from_slice(to.as_bytes());
+    for (from, to) in changes {
+        assert_eq!(from.len(), to.len());
+        let at = bytes
+            .windows(from.len())
+            .position(|window| window == from.as_bytes())
+            .unwrap_or_else(|| panic!("{from} is not in {name}"));
+        bytes[at..at + from.len()].copy_from_slice(to.as_bytes());
+    }
     bytes
 }
 

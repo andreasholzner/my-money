@@ -155,7 +155,7 @@ fn megabytes(bytes: f64) -> i64 {
 /// The class a file's line has, by what became of it.
 fn outcome_class(outcome: &Outcome) -> &'static str {
     match outcome {
-        Outcome::Filed(_) | Outcome::Imported { .. } => "filed",
+        Outcome::Filed(_) | Outcome::Imported { .. } | Outcome::Replaced { .. } => "filed",
         Outcome::NotImported { .. } => "not-imported",
         Outcome::ToFile(_) => "to-file",
         Outcome::AlreadyThere { .. } => "already-there",

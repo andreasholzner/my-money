@@ -179,7 +179,8 @@ pub fn DocumentScreen(id: i64) -> Element {
 }
 
 /// What an importer read of a statement (US-23): its number, balances and
-/// how many of its transactions are imported, or why none is.
+/// how many of its transactions are imported, or why none is; or which
+/// statement replaces it or which it overlaps (US-27).
 #[component]
 fn StatementRead(import: StatementImport) -> Element {
     let (language, texts) = use_language();
@@ -208,7 +209,23 @@ fn StatementRead(import: StatementImport) -> Element {
         },
         StatementImport::NotImported { problem, importer } => rsx! {
             p { class: "not-imported", role: "alert",
-                "{texts.not_imported}: {texts.import_problem(&problem)} ({importer})"
+                "{texts.not_imported}: {texts.import_problem(language, &problem)} ({importer})"
+            }
+        },
+        // Set aside (US-27): leading to the other statement.
+        StatementImport::Replaced(by) => rsx! {
+            p { class: "replaced",
+                Link { to: Route::DocumentScreen { id: by.id },
+                    {texts.replaced_by_statement(language, &by)}
+                }
+            }
+        },
+        StatementImport::Overlaps(other) => rsx! {
+            p { class: "not-imported", role: "alert",
+                "{texts.not_imported}: "
+                Link { to: Route::DocumentScreen { id: other.id },
+                    {texts.overlaps_statement(language, &other)}
+                }
             }
         },
     }
