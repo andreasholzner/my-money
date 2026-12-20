@@ -22,6 +22,7 @@ pub struct Document {
     pub id: i64,
     /// Where its file is in the archive.
     pub path: String,
+    pub sha256: Vec<u8>,
     pub uploaded_name: String,
     pub uploaded_at: String,
     /// `read`, `by_hand`, or `None` if not filed.
@@ -89,6 +90,42 @@ impl Document {
     /// Whether it waits in the list to file.
     pub fn is_to_file(&self, accounts: &[Account]) -> bool {
         matches!(self.place(accounts), Place::ToFile(_))
+    }
+
+    /// How it is filed, and the account it is under, if any; `None` if it
+    /// waits in the list to file. Under an account, it is at the account's
+    /// bank as the ledger names it, whatever name the app read from the
+    /// document: one bank, one name.
+    pub fn filed_under<'a>(
+        &self,
+        accounts: &'a [Account],
+    ) -> Option<(Filing, Option<&'a Account>)> {
+        let Place::Filed(mut filing) = self.place(accounts) else {
+            return None;
+        };
+        let account = filing
+            .account
+            .as_ref()
+            .and_then(|name| accounts.iter().find(|account| &account.name == name));
+        if let Some(bank) = account.and_then(|account| account.bank.clone()) {
+            filing.bank = bank;
+        }
+        Some((filing, account))
+    }
+
+    /// How it was filed before it came into the list to file: by hand under
+    /// an account the ledger has no more, or as it was filed until it was
+    /// sent back (US-22).
+    pub fn was(&self) -> Option<Filing> {
+        match self.filing.as_deref() {
+            Some("by_hand") => self.filed_by_hand(),
+            None => self.bank.as_ref().map(|bank| Filing {
+                bank: bank.clone(),
+                account: self.account.clone(),
+                kind: self.kind(),
+            }),
+            _ => None,
+        }
     }
 
     /// How the owner filed it by hand, if they did.
@@ -363,11 +400,14 @@ fn folder_name(name: &str) -> String {
 }
 
 /// `path`, or if a document is there already, the first of `name-2.pdf`,
-/// `name-3.pdf`, … that is free.
-pub async fn free_path(ledger: &Ledger, path: &str) -> sqlx::Result<String> {
+/// `name-3.pdf`, … that is free; a document's `own` path is free for it.
+pub async fn free_path(ledger: &Ledger, path: &str, own: Option<&str>) -> sqlx::Result<String> {
     let stem = path.strip_suffix(".pdf").unwrap_or(path);
     let mut candidate = path.to_string();
     for n in 2.. {
+        if own == Some(candidate.as_str()) {
+            break;
+        }
         let taken: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM document WHERE path = ?)")
                 .bind(&candidate)
@@ -443,7 +483,8 @@ pub async fn store(
 }
 
 /// Moves a document's file from `from` to `to` in the archive, then runs
-/// `record` to say so in the ledger; if that fails, the file goes back.
+/// `record` to say so in the ledger; if that fails, the file goes back. If
+/// `from` is `to`, only `record` runs.
 /// A move within the archive's file system is whole: the backup sees the
 /// file at one place or the other, never cut short.
 pub async fn move_file<F, Fut>(
@@ -456,6 +497,9 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<()>>,
 {
+    if from == to {
+        return record().await;
+    }
     let (from, to) = (
         ledger.archive_dir().join(from),
         ledger.archive_dir().join(to),

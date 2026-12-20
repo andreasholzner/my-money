@@ -95,7 +95,7 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
         None => archive::to_file_path(&sha256),
     };
     // A document filed by hand may be at that place already.
-    let path = archive::free_path(ledger, &path).await?;
+    let path = archive::free_path(ledger, &path, None).await?;
     let new = match &recognized {
         Some(Recognized::Statement(statement)) => NewDocument {
             uploaded_name: file,

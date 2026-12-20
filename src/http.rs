@@ -11,7 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Redirect, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use my_money_types::Settings;
 use serde::Deserialize;
@@ -20,6 +20,7 @@ use tower_http::{services::ServeDir, set_header::SetResponseHeader};
 
 use std::path::PathBuf;
 
+use crate::account_number;
 use crate::accounts;
 use crate::auth::{self, Auth};
 use crate::backup;
@@ -45,6 +46,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             my_money_types::TRANSACTIONS_ROUTE,
             get(accounts::transactions),
         )
+        .route(
+            my_money_types::ACCOUNT_NUMBER_ROUTE,
+            put(account_number::correct),
+        )
         .route(backup::LEDGER_PATH, get(backup::ledger_snapshot))
         .route(backup::DOCUMENTS_PATH, get(backup::documents))
         .route(backup::DOCUMENT_ROUTE, get(backup::document))
@@ -60,7 +65,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             get(filed::document).delete(to_file::delete),
         )
         .route(my_money_types::DOCUMENT_PDF_ROUTE, get(to_file::pdf))
-        .route(my_money_types::FILING_ROUTE, post(to_file::file))
+        .route(
+            my_money_types::FILING_ROUTE,
+            post(to_file::file).delete(to_file::unfile),
+        )
         .route(
             conversion::PATH,
             post(conversion::replace).layer(DefaultBodyLimit::max(conversion::BODY_LIMIT)),

@@ -67,6 +67,17 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 .document-to-file [role="alert"] { color: #b3261e; }
 .account-number, .account-iban { color: #555; margin: 0 0 0.25rem; }
 .account-archive { margin: 0 0 0.5rem; }
+/* US-22: the number corrected on the account's page. */
+.change-number { margin: 0.25rem 0; }
+.change-number button { padding: 0.25rem 0.75rem; min-height: 2.25rem; }
+.account-number-form [role="alert"], .refile [role="alert"] { color: #b3261e; }
+.account-number-form .buttons { display: flex; gap: 0.75rem; }
+/* US-22: a filed document refiled, or sent back to the list. */
+.refile { margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid #ddd; border-radius: 0.5rem; }
+.refile h2 { margin-top: 0; }
+.refile [role="status"] { color: #1f5f4a; }
+.refile .send-back { background: none; border: 1px solid #555; }
+.archived-document .read-from-document { color: #555; }
 
 /* US-20: the archive, each account's documents folded away under it; a
    document opened shows its PDF beside how it is filed where there is room,

@@ -11,11 +11,9 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{
-    Archive, ArchiveAccount, ArchiveBank, ArchiveEntry, ArchivedDocument, Filing, Kind, Place,
-};
+use my_money_types::{Archive, ArchiveAccount, ArchiveBank, ArchiveEntry, ArchivedDocument, Kind};
 
-use crate::archive::{self, Account, Document};
+use crate::archive;
 use crate::ledger::Ledger;
 
 /// GET [`my_money_types::ARCHIVE_PATH`].
@@ -49,37 +47,17 @@ async fn read_document(ledger: &Ledger, id: i64) -> anyhow::Result<Option<Archiv
         return Ok(None);
     };
     let accounts = archive::accounts(ledger).await?;
-    Ok(
-        filed_under(&document, &accounts).map(|(filing, account)| ArchivedDocument {
+    Ok(document
+        .filed_under(&accounts)
+        .map(|(filing, account)| ArchivedDocument {
             id,
             file: document.uploaded_name.clone(),
             uploaded_at: document.uploaded_at.clone(),
             filing,
             account_id: account.map(|account| account.id),
             recognized: document.is_read(),
-        }),
-    )
-}
-
-/// How `document` is filed, and the account it is under, if any; `None`
-/// if it waits in the list to file. Under an account, it is at the
-/// account's bank as the ledger names it, whatever name the app read from
-/// the document: one bank, one name.
-fn filed_under<'a>(
-    document: &Document,
-    accounts: &'a [Account],
-) -> Option<(Filing, Option<&'a Account>)> {
-    let Place::Filed(mut filing) = document.place(accounts) else {
-        return None;
-    };
-    let account = filing
-        .account
-        .as_ref()
-        .and_then(|name| accounts.iter().find(|account| &account.name == name));
-    if let Some(bank) = account.and_then(|account| account.bank.clone()) {
-        filing.bank = bank;
-    }
-    Some((filing, account))
+            refilable: !document.is_read_statement(),
+        }))
 }
 
 /// A document's place in its list, newest first: by its last day, a
@@ -101,7 +79,7 @@ async fn read_archive(ledger: &Ledger) -> anyhow::Result<Archive> {
     // bank's own documents).
     let mut banks: BTreeMap<String, BTreeMap<Option<i64>, Vec<ArchiveEntry>>> = BTreeMap::new();
     for document in &documents {
-        let Some((filing, account)) = filed_under(document, &accounts) else {
+        let Some((filing, account)) = document.filed_under(&accounts) else {
             continue;
         };
         banks

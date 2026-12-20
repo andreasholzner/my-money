@@ -1,6 +1,7 @@
 //! The my-money server: the ledger and the statement archive on one data
 //! directory, served over HTTP (ADR-0007).
 
+pub mod account_number;
 pub mod accounts;
 pub mod api_key;
 pub mod archive;

@@ -1,11 +1,13 @@
 //! An account's transactions (US-16): one list, newest first, that loads
 //! more as it is scrolled; a month or a year to jump to; a search within the
 //! account; each transaction's details on a tap, if they show more than its
-//! line (US-73), which on a wider screen shows more (US-74).
+//! line (US-73), which on a wider screen shows more (US-74). Its number and
+//! IBAN are corrected here (US-22).
 
 use dioxus::prelude::*;
 use my_money_types::{
-    AccountSummary, Categorized, Language, Line, TransactionQuery, TransactionRow,
+    AccountNumber, AccountSummary, Categorized, Language, Line, NumberProblem, TransactionQuery,
+    TransactionRow,
 };
 
 use crate::texts::Texts;
@@ -47,6 +49,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     let mut loading = use_signal(|| true);
     let mut failed = use_signal(|| false);
     let mut open = use_signal(|| None::<i64>);
+    let mut editing_number = use_signal(|| false);
     // Only the answer to the latest request counts: typing a search sends
     // one per letter.
     let mut generation = use_signal(|| 0_u32);
@@ -132,6 +135,21 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     }
                 },
             }
+            if editing_number() {
+                NumberForm {
+                    account: summary.clone(),
+                    done: move |saved: bool| {
+                        editing_number.set(false);
+                        if saved {
+                            load(true);
+                        }
+                    },
+                }
+            } else {
+                p { class: "change-number",
+                    button { r#type: "button", onclick: move |_| editing_number.set(true), {texts.change_number} }
+                }
+            }
             p { class: "account-archive",
                 Link { to: Route::ArchiveScreen { account: summary.id.to_string() }, {texts.documents_in_archive} }
             }
@@ -206,6 +224,61 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     }
                 },
                 button { onclick: move |_| load(false), {texts.load_more} }
+            }
+        }
+    }
+}
+
+/// Correcting the account's number and IBAN, filled in with them; `done`
+/// says whether they were saved.
+#[component]
+fn NumberForm(account: AccountSummary, done: EventHandler<bool>) -> Element {
+    let (_, texts) = use_language();
+    let id = account.id;
+    let mut number = use_signal(|| account.number.clone().unwrap_or_default());
+    let mut iban = use_signal(|| account.iban.clone().unwrap_or_default());
+    let mut failed = use_signal(|| None::<String>);
+    let submit = move |event: FormEvent| async move {
+        event.prevent_default();
+        let corrected = AccountNumber {
+            number: Some(number()),
+            iban: Some(iban()),
+        };
+        match api::correct_number(id, &corrected).await {
+            Ok(()) => done.call(true),
+            Err(Some(NumberProblem::Taken { account })) => {
+                failed.set(Some((texts.number_taken)(&account)));
+            }
+            Err(None) => failed.set(Some(texts.not_saved.to_string())),
+        }
+    };
+    rsx! {
+        form { class: "filing account-number-form", onsubmit: submit,
+            p { {texts.number_explained} }
+            label {
+                {texts.account_number}
+                input {
+                    aria_label: texts.account_number,
+                    r#type: "text",
+                    value: "{number}",
+                    oninput: move |event| number.set(event.value()),
+                }
+            }
+            label {
+                "IBAN"
+                input {
+                    aria_label: "IBAN",
+                    r#type: "text",
+                    value: "{iban}",
+                    oninput: move |event| iban.set(event.value()),
+                }
+            }
+            if let Some(message) = failed() {
+                p { role: "alert", {message} }
+            }
+            div { class: "buttons",
+                button { r#type: "submit", {texts.save} }
+                button { r#type: "button", onclick: move |_| done.call(false), {texts.cancel} }
             }
         }
     }

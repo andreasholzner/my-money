@@ -131,8 +131,10 @@ fn DocumentItem(
 /// Filing a document the app did not recognize: bank, account or none,
 /// kind and its date or period, and a bank document's type; filled in with
 /// how it was filed before, or with what the app read of it, if anything.
+/// Refiling a filed document (US-22) is the same form, filled in with its
+/// filing.
 #[component]
-fn HandForm(
+pub fn HandForm(
     id: i64,
     was: Option<my_money_types::Filing>,
     banks: Vec<String>,

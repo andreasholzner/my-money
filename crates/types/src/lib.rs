@@ -15,6 +15,11 @@ pub const OVERVIEW_PATH: &str = "/api/overview";
 /// [`TransactionQuery`]: the route, as the server declares it.
 pub const TRANSACTIONS_ROUTE: &str = "/api/accounts/{account_id}/transactions";
 
+/// Where an account's number and IBAN are corrected (US-22): a `PUT` of an
+/// [`AccountNumber`], answered `204`, or `422` with a [`NumberProblem`]. The
+/// route, as the server declares it.
+pub const ACCOUNT_NUMBER_ROUTE: &str = "/api/accounts/{account_id}/number";
+
 /// Where the things to do come from (US-11): the lines due and not
 /// dismissed, as a [`ThingsToDo`], for the app that asks, as a
 /// [`ThingsToDoQuery`] says.
@@ -38,7 +43,9 @@ pub const DOCUMENT_ROUTE: &str = "/api/documents/{id}";
 /// A document as its PDF, to open in the browser (US-19).
 pub const DOCUMENT_PDF_ROUTE: &str = "/api/documents/{id}/pdf";
 /// Where a document of the list to file is filed: a `POST` of a [`FileAs`],
-/// answered `204`, or `422` with a [`FilingProblem`].
+/// answered `204`, or `422` with a [`FilingProblem`]. A filed document is
+/// refiled by hand the same way, and a `DELETE` sends it back to the list
+/// (US-22); neither for a statement the app recognized, answered `409`.
 pub const FILING_ROUTE: &str = "/api/documents/{id}/filing";
 
 /// The statement archive (US-20), as an [`Archive`].
@@ -57,6 +64,11 @@ pub fn document_pdf_path(id: i64) -> String {
 /// [`FILING_ROUTE`] for one document.
 pub fn filing_path(id: i64) -> String {
     FILING_ROUTE.replace("{id}", &id.to_string())
+}
+
+/// [`ACCOUNT_NUMBER_ROUTE`] for one account.
+pub fn account_number_path(account_id: i64) -> String {
+    ACCOUNT_NUMBER_ROUTE.replace("{account_id}", &account_id.to_string())
 }
 
 /// [`DISMISS_ROUTE`] for one kind of task.
@@ -415,6 +427,23 @@ pub struct AccountSummary {
     pub iban: Option<String>,
 }
 
+/// An account's number and IBAN, as the owner corrects them (US-22): either
+/// may be none, and a blank one is none.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountNumber {
+    pub number: Option<String>,
+    pub iban: Option<String>,
+}
+
+/// Why an account's number was not changed (US-22).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NumberProblem {
+    /// The account named here has the number already: a statement would be
+    /// filed under one of the two.
+    Taken { account: String },
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Money {
     pub currency: String,
@@ -749,7 +778,8 @@ pub struct DocumentToFile {
     /// A recognized document whose number belongs to no account: what the
     /// app read.
     pub read: Option<ReadDocument>,
-    /// How it was filed by hand, under an account the ledger has no more.
+    /// How it was filed: by hand, under an account the ledger has no more;
+    /// or until it was sent back to the list (US-22).
     pub was: Option<Filing>,
 }
 
@@ -848,6 +878,9 @@ pub struct ArchivedDocument {
     /// Whether the app recognized it and read its filing from it; else the
     /// owner filed it by hand.
     pub recognized: bool,
+    /// Whether it can be refiled by hand or sent back to the list (US-22):
+    /// any but a statement the app recognized, filed as it reads it.
+    pub refilable: bool,
 }
 
 /// The days a statement covers, `YYYY-MM-DD`, both included.

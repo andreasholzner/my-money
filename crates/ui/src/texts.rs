@@ -157,6 +157,21 @@ pub struct Texts {
     /// Followed by the name of the file as it was uploaded.
     pub uploaded_as: &'static str,
     pub back_to_archive: &'static str,
+    /// Refiling a filed document (US-22): the form's heading, sending it
+    /// back to the list, and what it says once refiled.
+    pub refile: &'static str,
+    pub back_to_list: &'static str,
+    pub refiled: &'static str,
+    /// A statement the app recognized: why it is not refiled.
+    pub read_from_document: &'static str,
+    /// Correcting an account's number on its page (US-22).
+    pub change_number: &'static str,
+    pub number_explained: &'static str,
+    pub save: &'static str,
+    pub cancel: &'static str,
+    /// The account, named, that has the number already.
+    pub number_taken: fn(&str) -> String,
+    pub not_saved: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -305,6 +320,16 @@ const GERMAN: Texts = Texts {
     filed_by_hand: "Von Hand abgelegt.",
     uploaded_as: "Hochgeladen als",
     back_to_archive: "Zum Archiv",
+    refile: "Neu ablegen",
+    back_to_list: "Zurück zu den abzulegenden Dokumenten",
+    refiled: "Neu abgelegt.",
+    read_from_document: "Die App hat die Ablage aus dem Kontoauszug gelesen; von Hand wird sie nicht geändert.",
+    change_number: "Nummer ändern",
+    number_explained: "Kontoauszüge, die die App erkennt, werden unter dem Konto mit ihrer Nummer abgelegt.",
+    save: "Speichern",
+    cancel: "Abbrechen",
+    number_taken: |account| format!("Das Konto {account} hat diese Nummer schon."),
+    not_saved: "Konnte nicht gespeichert werden.",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -453,6 +478,16 @@ const NORWEGIAN: Texts = Texts {
     filed_by_hand: "Arkivert for hånd.",
     uploaded_as: "Lastet opp som",
     back_to_archive: "Til arkivet",
+    refile: "Arkiver på nytt",
+    back_to_list: "Tilbake til dokumentene til arkivering",
+    refiled: "Arkivert på nytt.",
+    read_from_document: "Appen leste arkiveringen fra kontoutskriften; den endres ikke for hånd.",
+    change_number: "Endre nummer",
+    number_explained: "Kontoutskrifter appen gjenkjenner, arkiveres under kontoen med nummeret deres.",
+    save: "Lagre",
+    cancel: "Avbryt",
+    number_taken: |account| format!("Kontoen {account} har dette nummeret allerede."),
+    not_saved: "Kunne ikke lagres.",
 };
 
 fn files_de(files: u32) -> String {

@@ -4,10 +4,11 @@
 
 use gloo_net::http::Request;
 use my_money_types::{
-    ARCHIVE_PATH, Archive, ArchivedDocument, DEVICE_PATH, Device, FileAs, FilingProblem,
-    OVERVIEW_PATH, Overview, SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH,
-    TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, TransactionPage, TransactionQuery,
-    UPLOAD_FIELD, Upload, Version, dismiss_path, document_path, filing_path, transactions_path,
+    ARCHIVE_PATH, AccountNumber, Archive, ArchivedDocument, DEVICE_PATH, Device, FileAs,
+    FilingProblem, NumberProblem, OVERVIEW_PATH, Overview, SETTINGS_PATH, STATEMENTS_PATH,
+    Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile,
+    TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version, account_number_path,
+    dismiss_path, document_path, filing_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -109,6 +110,33 @@ pub async fn to_file() -> Result<ToFile, Failed> {
 pub async fn file_document(id: i64, how: &FileAs) -> Result<(), Option<FilingProblem>> {
     let response = Request::post(&filing_path(id))
         .json(how)
+        .map_err(|_| None)?
+        .send()
+        .await
+        .map_err(|_| None)?;
+    if response.status() == 422 {
+        return Err(response.json().await.ok());
+    }
+    checked(&response).map_err(|_| None)
+}
+
+/// Sends the filed document `id` back to the list to file (US-22).
+pub async fn send_back(id: i64) -> Result<(), Failed> {
+    let response = Request::delete(&filing_path(id))
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Sets the account's number and IBAN as corrected (US-22); the server's
+/// reason if it would not, `None` if the call failed otherwise.
+pub async fn correct_number(
+    account_id: i64,
+    corrected: &AccountNumber,
+) -> Result<(), Option<NumberProblem>> {
+    let response = Request::put(&account_number_path(account_id))
+        .json(corrected)
         .map_err(|_| None)?
         .send()
         .await
