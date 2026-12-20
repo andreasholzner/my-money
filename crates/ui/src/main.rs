@@ -12,6 +12,7 @@ mod api;
 mod archive;
 mod not_imported;
 mod overview;
+mod read_again;
 mod settings;
 mod texts;
 mod to_file;
@@ -21,6 +22,7 @@ use account::AccountScreen;
 use archive::{ArchiveScreen, DocumentScreen};
 use not_imported::NotImportedScreen;
 use overview::OverviewScreen;
+use read_again::ReadAgainScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
 use to_file::ToFileScreen;
@@ -55,6 +57,9 @@ enum Route {
         /// The statements filed but not imported (US-23).
         #[route("/not-imported")]
         NotImportedScreen {},
+        /// The statements to read again (US-28).
+        #[route("/read-again")]
+        ReadAgainScreen {},
         /// The statement archive (US-20); at an account's documents, if
         /// given, where its page leads.
         #[route("/archive?:account")]
@@ -267,6 +272,7 @@ fn where_done(kind: TaskKind) -> Option<Route> {
         TaskKind::Reload => None,
         TaskKind::ToFile => Some(Route::ToFileScreen {}),
         TaskKind::NotImported => Some(Route::NotImportedScreen {}),
+        TaskKind::ReadAgain => Some(Route::ReadAgainScreen {}),
         TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }
 }

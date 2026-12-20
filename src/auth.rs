@@ -70,6 +70,8 @@ pub const TO_FILE_PATH: &str = "/to-file";
 /// The statements filed but not imported (US-23), a screen of the
 /// single-page app.
 pub const NOT_IMPORTED_PATH: &str = "/not-imported";
+/// The statements to read again (US-28), a screen of the single-page app.
+pub const READ_AGAIN_PATH: &str = "/read-again";
 /// The statement archive (US-20), a screen of the single-page app, also
 /// opened at an account's documents, `?account=<id>`.
 pub const ARCHIVE_PATH: &str = "/archive";

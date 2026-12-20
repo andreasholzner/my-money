@@ -3,6 +3,7 @@
 //! its number and balances. One importer per kind of statement; a kind
 //! without one is only filed.
 
+mod again;
 mod dkb;
 mod dnb;
 mod layout;
@@ -10,6 +11,7 @@ mod n26;
 mod standing;
 mod store;
 
+pub use again::{pending as read_again_pending, read_again, to_read_again};
 pub(crate) use store::catch_up_locked;
 pub use store::{Import, catch_up, import_filed, import_of, not_imported, not_imported_count};
 

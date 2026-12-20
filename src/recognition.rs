@@ -48,6 +48,24 @@ pub struct Statement {
 use my_money_types::{Money, Period};
 
 impl Bank {
+    /// Its recognizer and the recognizer's version, recorded with every
+    /// document it recognizes: raised whenever what it reads of the bank's
+    /// documents changes, so those recognized before are read again (US-28).
+    pub fn recognizer(self) -> &'static str {
+        match self {
+            Bank::Dnb => "dnb-1",
+            Bank::N26 => "n26-1",
+            Bank::Dkb => "dkb-1",
+        }
+    }
+
+    /// The bank whose name, as the app shows it, is `name`.
+    pub fn named(name: &str) -> Option<Bank> {
+        [Bank::Dnb, Bank::N26, Bank::Dkb]
+            .into_iter()
+            .find(|bank| bank.name() == name)
+    }
+
     /// The bank's name, as the app shows it.
     pub fn name(self) -> &'static str {
         match self {

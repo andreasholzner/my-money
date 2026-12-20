@@ -3,7 +3,8 @@
 
 use my_money_types::{
     DocumentType, Filing, GroupKind, ImportProblem, Kind, Language, OtherStatement, Outcome,
-    Period, Place, ReadDocument, Refusal, ThingToDo, Upstream, Version,
+    Period, Place, ReadDocument, ReadTransaction, Refusal, StatementChange, ThingToDo, Upstream,
+    Version,
 };
 
 pub struct Texts {
@@ -193,6 +194,31 @@ pub struct Texts {
     pub not_imported_explained: &'static str,
     pub nothing_not_imported: &'static str,
     pub go_to_not_imported: &'static str,
+    /// Reading statements again (US-28): the line of the things to do, by
+    /// the banks whose recognizer or importer changed and how many
+    /// statements; the screen; what changed of each statement.
+    pub statements_to_read_again: fn(&str, u64) -> String,
+    pub read_again_title: &'static str,
+    pub read_again_explained: &'static str,
+    pub read_again_button: &'static str,
+    pub reading_again: &'static str,
+    pub read_again_failed: &'static str,
+    pub nothing_to_read_again: &'static str,
+    pub nothing_changed: &'static str,
+    pub all_read_again: &'static str,
+    pub no_longer_recognized: &'static str,
+    pub filed_before: &'static str,
+    pub waited_to_file: &'static str,
+    pub now_imported: &'static str,
+    pub no_longer_imported: &'static str,
+    pub transaction_added: &'static str,
+    pub transaction_gone: &'static str,
+    pub transaction_corrected: &'static str,
+    pub had: &'static str,
+    pub field_date: &'static str,
+    pub field_amount: &'static str,
+    pub field_text: &'static str,
+    pub field_details: &'static str,
     /// What a statement prints of a transaction besides (US-23).
     pub date_of_use: &'static str,
     pub value_date: &'static str,
@@ -385,6 +411,31 @@ const GERMAN: Texts = Texts {
     not_imported_explained: "Diese Kontoauszüge sind im Archiv abgelegt, aber ihre Buchungen konnte die App nicht vollständig lesen, oder ihr Zeitraum überschneidet sich teilweise mit dem eines importierten Kontoauszugs; deshalb ist keine davon importiert. Sie werden wieder gelesen, sobald die App sie lesen kann.",
     nothing_not_imported: "Alle Kontoauszüge sind importiert.",
     go_to_not_imported: "Zu den nicht importierten Kontoauszügen",
+    statements_to_read_again: |banks, statements| match statements {
+        1 => format!("{banks} besser gelesen: 1 Kontoauszug neu zu lesen"),
+        n => format!("{banks} besser gelesen: {n} Kontoauszüge neu zu lesen"),
+    },
+    read_again_title: "Kontoauszüge neu lesen",
+    read_again_explained: "Die App liest Kontoauszüge dieser Banken jetzt besser. Neu gelesen werden Daten, Beträge und Texte zu dem, was der Kontoauszug sagt; Kategorie und Empfänger bleiben an jeder Buchung, die es noch gibt.",
+    read_again_button: "Alle neu lesen",
+    reading_again: "Wird neu gelesen …",
+    read_again_failed: "Das neue Lesen ist fehlgeschlagen.",
+    nothing_to_read_again: "Kein Kontoauszug ist neu zu lesen.",
+    nothing_changed: "Alle neu gelesen; keiner hat sich geändert.",
+    all_read_again: "Alle neu gelesen. Geändert haben sich:",
+    no_longer_recognized: "Nicht mehr erkannt, wartet in der Liste zum Ablegen",
+    filed_before: "Vorher abgelegt als",
+    waited_to_file: "Wartete vorher in der Liste zum Ablegen",
+    now_imported: "Jetzt importiert",
+    no_longer_imported: "Nicht mehr importiert",
+    transaction_added: "Neu",
+    transaction_gone: "Entfällt",
+    transaction_corrected: "Korrigiert",
+    had: "hatte",
+    field_date: "Datum",
+    field_amount: "Betrag",
+    field_text: "Text",
+    field_details: "Details",
     date_of_use: "Kartenzahlung am",
     value_date: "Wertstellung",
     other_party: "Zahlungspartner",
@@ -575,6 +626,31 @@ const NORWEGIAN: Texts = Texts {
     not_imported_explained: "Disse kontoutskriftene er arkivert, men appen kunne ikke lese alle transaksjonene deres, eller perioden deres overlapper delvis med perioden til en importert kontoutskrift; derfor er ingen av dem importert. De leses igjen så snart appen kan lese dem.",
     nothing_not_imported: "Alle kontoutskrifter er importert.",
     go_to_not_imported: "Til kontoutskriftene som ikke er importert",
+    statements_to_read_again: |banks, statements| match statements {
+        1 => format!("{banks} leses bedre: 1 kontoutskrift å lese på nytt"),
+        n => format!("{banks} leses bedre: {n} kontoutskrifter å lese på nytt"),
+    },
+    read_again_title: "Les kontoutskrifter på nytt",
+    read_again_explained: "Appen leser nå kontoutskrifter fra disse bankene bedre. Når de leses på nytt, blir datoer, beløp og tekster det kontoutskriften sier; kategori og mottaker blir værende på hver transaksjon som fortsatt finnes.",
+    read_again_button: "Les alle på nytt",
+    reading_again: "Leser på nytt …",
+    read_again_failed: "Lesingen på nytt mislyktes.",
+    nothing_to_read_again: "Ingen kontoutskrifter å lese på nytt.",
+    nothing_changed: "Alle lest på nytt; ingen er endret.",
+    all_read_again: "Alle lest på nytt. Disse er endret:",
+    no_longer_recognized: "Ikke lenger gjenkjent, venter i listen over dokumenter å arkivere",
+    filed_before: "Før arkivert som",
+    waited_to_file: "Ventet før i listen over dokumenter å arkivere",
+    now_imported: "Nå importert",
+    no_longer_imported: "Ikke lenger importert",
+    transaction_added: "Ny",
+    transaction_gone: "Borte",
+    transaction_corrected: "Korrigert",
+    had: "hadde",
+    field_date: "dato",
+    field_amount: "beløp",
+    field_text: "tekst",
+    field_details: "detaljer",
     date_of_use: "Brukt",
     value_date: "Rentedato",
     other_party: "Motpart",
@@ -624,6 +700,9 @@ impl Texts {
             ThingToDo::Reload => self.new_version.to_string(),
             ThingToDo::ToFile { documents } => (self.documents_to_file)(*documents),
             ThingToDo::NotImported { statements } => (self.statements_not_imported)(*statements),
+            ThingToDo::ReadAgain(pending) => {
+                (self.statements_to_read_again)(&pending.banks.join(", "), pending.statements)
+            }
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
         }
     }
@@ -685,6 +764,90 @@ impl Texts {
                 format!("{}: {reason}", self.refused)
             }
         }
+    }
+
+    /// How a statement read again is filed now (US-28): as filed, or that
+    /// it is not recognized any more.
+    pub fn filed_now(&self, language: Language, filing: Option<&Filing>) -> String {
+        match filing {
+            Some(filing) => self.filing(language, filing),
+            None => self.no_longer_recognized.to_string(),
+        }
+    }
+
+    /// One change to a statement read again (US-28): "Korrigiert (Betrag):
+    /// 03.01.2025 −4,30 Visa → 03.01.2025 −43,00 Visa".
+    pub fn statement_change(&self, language: Language, change: &StatementChange) -> String {
+        match change {
+            StatementChange::Refiled { was: Some(was) } => {
+                format!("{}: {}", self.filed_before, self.filing(language, was))
+            }
+            StatementChange::Refiled { was: None } => self.waited_to_file.to_string(),
+            StatementChange::NowImported => self.now_imported.to_string(),
+            StatementChange::NoLongerImported => self.no_longer_imported.to_string(),
+            StatementChange::Added { transaction } => format!(
+                "{}: {}",
+                self.transaction_added,
+                self.read_transaction(language, transaction)
+            ),
+            StatementChange::Gone {
+                transaction,
+                interpretation,
+            } => {
+                let gone = format!(
+                    "{}: {}",
+                    self.transaction_gone,
+                    self.read_transaction(language, transaction)
+                );
+                match interpretation {
+                    Some(interpretation) => {
+                        let set: Vec<&str> = interpretation
+                            .payee
+                            .iter()
+                            .chain(&interpretation.categories)
+                            .map(String::as_str)
+                            .collect();
+                        format!("{gone} · {} {}", self.had, set.join(", "))
+                    }
+                    None => gone,
+                }
+            }
+            StatementChange::Changed { was, now } => {
+                let fields: Vec<&str> = [
+                    (was.date != now.date, self.field_date),
+                    (was.amount != now.amount, self.field_amount),
+                    (was.statement_text != now.statement_text, self.field_text),
+                    (was.facts != now.facts, self.field_details),
+                ]
+                .into_iter()
+                .filter_map(|(changed, field)| changed.then_some(field))
+                .collect();
+                format!(
+                    "{} ({}): {} → {}",
+                    self.transaction_corrected,
+                    fields.join(", "),
+                    self.read_transaction(language, was),
+                    self.read_transaction(language, now)
+                )
+            }
+        }
+    }
+
+    /// A transaction as read from a statement: its date, amount and the
+    /// first line of its text.
+    fn read_transaction(&self, language: Language, transaction: &ReadTransaction) -> String {
+        let text = transaction
+            .statement_text
+            .as_deref()
+            .and_then(|text| text.lines().next())
+            .unwrap_or_default();
+        format!(
+            "{} {} {text}",
+            language.format_date(&transaction.date),
+            language.format_money(transaction.amount, &transaction.currency)
+        )
+        .trim_end()
+        .to_string()
     }
 
     /// Why a statement was not imported (US-23).
@@ -1191,6 +1354,59 @@ mod tests {
         assert_eq!(
             norwegian.import_problem(Language::Norwegian, &ImportProblem::Overlaps(other)),
             "overlapper med kontoutskriften 01.12.2024–31.01.2025"
+        );
+    }
+
+    #[test]
+    fn statements_to_read_again_are_a_line_and_say_what_changed() {
+        use my_money_types::{
+            Facts, Interpretation, ReadTransaction, StatementChange, ToReadAgain,
+        };
+        let german = texts(Language::German);
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::ReadAgain(ToReadAgain {
+                banks: vec!["N26".into()],
+                statements: 43
+            })),
+            "N26 besser gelesen: 43 Kontoauszüge neu zu lesen"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::ReadAgain(ToReadAgain {
+                banks: vec!["DNB".into(), "N26".into()],
+                statements: 1
+            })),
+            "DNB, N26 leses bedre: 1 kontoutskrift å lese på nytt"
+        );
+        let card = |amount| ReadTransaction {
+            date: "2025-01-03".into(),
+            amount,
+            currency: "NOK".into(),
+            statement_text: Some("Visa\nVipps:troms Billett".into()),
+            facts: Facts::default(),
+        };
+        assert_eq!(
+            german.statement_change(
+                Language::German,
+                &StatementChange::Changed {
+                    was: card(-430),
+                    now: card(-4300)
+                }
+            ),
+            "Korrigiert (Betrag): 03.01.2025 -4,30\u{a0}NOK Visa → 03.01.2025 -43,00\u{a0}NOK Visa"
+        );
+        assert_eq!(
+            norwegian.statement_change(
+                Language::Norwegian,
+                &StatementChange::Gone {
+                    transaction: card(-430),
+                    interpretation: Some(Interpretation {
+                        payee: Some("Troms fylkestrafikk".into()),
+                        categories: vec!["Transport › Buss".into()],
+                    })
+                }
+            ),
+            "Borte: 03.01.2025 −4,30\u{a0}NOK Visa · hadde Troms fylkestrafikk, Transport › Buss"
         );
     }
 }

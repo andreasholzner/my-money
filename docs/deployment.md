@@ -73,6 +73,11 @@ them:
 Otherwise it names each PDF that failed, and why. Run it after a change to the recognizer or an
 importer, and after adding a missing account number in KMyMoney.
 
+A change to what the recognizer or an importer reads raises its version, one per bank (`dnb-1`,
+`n26-1`, …, in the recognizer and in each importer). After the deploy, the things to do on the
+next use have a line for the statements an older version read, and one tap reads them all again
+from the archive (US-28).
+
 ### The check on the real documents (US-21)
 
 The bank documents (tax summaries, fee statements, letters, …) are checked the same way, on the

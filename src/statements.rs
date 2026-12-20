@@ -108,6 +108,7 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
             iban: Some(&statement.iban),
             period: Some(&statement.period),
             issued: Some(&statement.issued),
+            recognizer: Some(statement.bank.recognizer()),
             ..NewDocument::default()
         },
         Some(Recognized::BankDocument(document)) => NewDocument {
@@ -120,6 +121,7 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
             iban: document.account.as_ref().and_then(|a| a.iban.as_deref()),
             date: Some(&document.date),
             document_type: Some(document.document_type),
+            recognizer: Some(document.bank.recognizer()),
             ..NewDocument::default()
         },
         None => NewDocument {

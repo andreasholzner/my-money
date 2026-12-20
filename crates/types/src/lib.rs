@@ -52,6 +52,10 @@ pub const FILING_ROUTE: &str = "/api/documents/{id}/filing";
 pub const ARCHIVE_PATH: &str = "/api/archive";
 /// The statements filed but not imported (US-23), as a [`NotImported`].
 pub const NOT_IMPORTED_PATH: &str = "/api/statements/not-imported";
+/// The statements to read again after the recognizer or an importer changed
+/// (US-28): a `GET` answers with a [`ToReadAgain`]; a `POST` reads them all
+/// again from the archive and answers with what changed, a [`ReadAgain`].
+pub const READ_AGAIN_PATH: &str = "/api/statements/read-again";
 
 /// [`DOCUMENT_ROUTE`] for one document.
 pub fn document_path(id: i64) -> String {
@@ -269,6 +273,10 @@ pub enum TaskKind {
     /// (US-23).
     #[serde(rename = "not-imported")]
     NotImported,
+    /// Statements read by an older recognizer or importer are to be read
+    /// again (US-28).
+    #[serde(rename = "read-again")]
+    ReadAgain,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
@@ -284,6 +292,7 @@ impl TaskKind {
             TaskKind::Reload => "reload",
             TaskKind::ToFile => "to-file",
             TaskKind::NotImported => "not-imported",
+            TaskKind::ReadAgain => "read-again",
             TaskKind::Backup => "backup",
             TaskKind::Deploy => "deploy",
         }
@@ -302,6 +311,7 @@ impl TaskKind {
             "reload" => Some(TaskKind::Reload),
             "to-file" => Some(TaskKind::ToFile),
             "not-imported" => Some(TaskKind::NotImported),
+            "read-again" => Some(TaskKind::ReadAgain),
             "backup" => Some(TaskKind::Backup),
             "deploy" => Some(TaskKind::Deploy),
             _ => None,
@@ -321,6 +331,9 @@ pub enum ThingToDo {
     ToFile { documents: u64 },
     /// This many statements are filed but not imported (US-23).
     NotImported { statements: u64 },
+    /// This many statements were read by an older recognizer or importer of
+    /// these banks, and are to be read again (US-28).
+    ReadAgain(ToReadAgain),
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
@@ -336,6 +349,7 @@ impl ThingToDo {
             ThingToDo::Reload => TaskKind::Reload,
             ThingToDo::ToFile { .. } => TaskKind::ToFile,
             ThingToDo::NotImported { .. } => TaskKind::NotImported,
+            ThingToDo::ReadAgain(_) => TaskKind::ReadAgain,
             ThingToDo::Backup { .. } => TaskKind::Backup,
             ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
@@ -741,6 +755,83 @@ pub struct OtherStatement {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NotImported {
     pub statements: Vec<StatementNotImported>,
+}
+
+/// The statements to read again (US-28): read by an older version of the
+/// recognizer or the importer of their bank than the app has now.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ToReadAgain {
+    /// The banks whose recognizer or importer changed, by name, as the app
+    /// shows them.
+    pub banks: Vec<String>,
+    pub statements: u64,
+}
+
+/// What reading the statements again changed (US-28): the statements that
+/// changed, oldest period first. Those that did not change are not listed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReadAgain {
+    pub statements: Vec<StatementChanged>,
+}
+
+/// A statement that changed on reading it again, and how.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StatementChanged {
+    /// The document's id, to open it in the archive.
+    pub id: i64,
+    /// How it is filed now; `None` if it waits in the list to file.
+    pub filing: Option<Filing>,
+    pub changes: Vec<StatementChange>,
+}
+
+/// One change to a statement on reading it again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
+// Sent once as JSON, never kept in numbers: its size does not matter.
+#[allow(clippy::large_enum_variant)]
+pub enum StatementChange {
+    /// Recognized with another account or period: it was filed so before;
+    /// `None` if it waited in the list to file.
+    Refiled { was: Option<Filing> },
+    /// Imported now, which it was not before: its transactions came in.
+    NowImported,
+    /// Imported no longer: its transactions left the ledger.
+    NoLongerImported,
+    /// A transaction it prints that was not in the ledger.
+    Added { transaction: ReadTransaction },
+    /// A transaction that is gone from the ledger, with what the owner had
+    /// set on it, if anything.
+    Gone {
+        transaction: ReadTransaction,
+        interpretation: Option<Interpretation>,
+    },
+    /// A transaction still there, its facts corrected: as it `was`, and as
+    /// it is `now`. What the owner set on it stays.
+    Changed {
+        was: ReadTransaction,
+        now: ReadTransaction,
+    },
+}
+
+/// A transaction's facts, as read from its statement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReadTransaction {
+    /// The booking date, `YYYY-MM-DD`.
+    pub date: String,
+    /// In `currency`, the account's.
+    pub amount: i64,
+    pub currency: String,
+    pub statement_text: Option<String>,
+    #[serde(default)]
+    pub facts: Facts,
+}
+
+/// What the owner set on a transaction: its payee and its categories, named
+/// `Parent › Name` in the device's language.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Interpretation {
+    pub payee: Option<String>,
+    pub categories: Vec<String>,
 }
 
 /// A statement filed but not imported, and why.

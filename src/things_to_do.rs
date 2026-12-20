@@ -15,7 +15,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{TaskKind, ThingToDo, ThingsToDo, ThingsToDoQuery};
+use my_money_types::{TaskKind, ThingToDo, ThingsToDo, ThingsToDoQuery, ToReadAgain};
 use time::{Duration, OffsetDateTime};
 
 use crate::archive;
@@ -55,6 +55,7 @@ impl Reminders {
             self.versions.reload_line(app),
             to_file_line(archive::to_file(&self.ledger).await?.len()),
             not_imported_line(crate::import::not_imported_count(&self.ledger).await?),
+            read_again_line(crate::import::to_read_again(&self.ledger).await?),
             backup_line(backup::last_confirmed(&self.ledger).await?, now),
             self.versions.deploy_line().await,
         ];
@@ -80,6 +81,11 @@ fn to_file_line(documents: usize) -> Option<ThingToDo> {
 /// any is.
 fn not_imported_line(statements: u64) -> Option<ThingToDo> {
     (statements > 0).then_some(ThingToDo::NotImported { statements })
+}
+
+/// The line of the statements to read again (US-28): due while any is.
+fn read_again_line(pending: ToReadAgain) -> Option<ThingToDo> {
+    (pending.statements > 0).then_some(ThingToDo::ReadAgain(pending))
 }
 
 /// The backup's line (US-12): due when the last confirmed backup is more than

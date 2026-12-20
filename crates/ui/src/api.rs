@@ -6,9 +6,10 @@ use gloo_net::http::Request;
 use my_money_types::{
     ARCHIVE_PATH, AccountNumber, Archive, ArchivedDocument, DEVICE_PATH, Device, FileAs,
     FilingProblem, NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview,
-    SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind,
-    ThingsToDo, ThingsToDoQuery, ToFile, TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload,
-    Version, account_number_path, dismiss_path, document_path, filing_path, transactions_path,
+    READ_AGAIN_PATH, ReadAgain, SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH,
+    TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage,
+    TransactionQuery, UPLOAD_FIELD, Upload, Version, account_number_path, dismiss_path,
+    document_path, filing_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -108,6 +109,22 @@ pub async fn to_file() -> Result<ToFile, Failed> {
 /// The statements filed but not imported (US-23).
 pub async fn not_imported() -> Result<NotImported, Failed> {
     get(NOT_IMPORTED_PATH).await
+}
+
+/// The statements to read again (US-28).
+pub async fn to_read_again() -> Result<ToReadAgain, Failed> {
+    get(READ_AGAIN_PATH).await
+}
+
+/// Reads the statements to read again from the archive (US-28): what
+/// changed.
+pub async fn read_again() -> Result<ReadAgain, Failed> {
+    let response = Request::post(READ_AGAIN_PATH)
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)?;
+    response.json().await.map_err(|_| Failed)
 }
 
 /// Files the document `id` as `how` says; the server's reason if it would

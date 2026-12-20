@@ -40,6 +40,9 @@ pub struct Document {
     /// A recognized statement's issue date (US-27); `None` until it is read
     /// for one filed before it was kept.
     pub issued: Option<String>,
+    /// The recognizer and its version that read a recognized document, as
+    /// [`crate::recognition::Bank::recognizer`] gives it (US-28).
+    pub recognizer: Option<String>,
 }
 
 impl Document {
@@ -323,6 +326,8 @@ pub struct NewDocument<'a> {
     pub document_type: Option<DocumentType>,
     /// A recognized statement's issue date (US-27).
     pub issued: Option<&'a str>,
+    /// The recognizer that read a recognized document (US-28).
+    pub recognizer: Option<&'a str>,
 }
 
 /// Where a recognized statement goes in the archive: by bank and IBAN,
@@ -463,8 +468,9 @@ pub async fn store(
     let mut tx = ledger.pool().begin().await?;
     sqlx::query(
         "INSERT INTO document (path, sha256, uploaded_name, uploaded_at, filing, kind, bank, \
-                               number, iban, period_start, period_end, date, document_type, issued) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               number, iban, period_start, period_end, date, document_type, issued, \
+                               recognizer) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(path)
     .bind(new.sha256)
@@ -484,6 +490,7 @@ pub async fn store(
     .bind(new.date)
     .bind(new.document_type.map(DocumentType::code))
     .bind(new.issued)
+    .bind(new.recognizer)
     .execute(&mut *tx)
     .await?;
     let moved = target.clone();

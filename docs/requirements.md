@@ -68,7 +68,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-25](#us-25--import-n26-statements)                       | ✅    | Import N26 statements                       | [Statements](#statements)         |
 | [US-26](#us-26--import-dkb-statements)                       | ✅    | Import DKB statements                       | [Statements](#statements)         |
 | [US-27](#us-27--import-a-statement-only-once)                | 🚧    | Import a statement only once                | [Statements](#statements)         |
-| [US-28](#us-28--re-import-after-an-importer-fix)             | 📋    | Re-import after an importer fix             | [Statements](#statements)         |
+| [US-28](#us-28--re-import-after-an-importer-fix)             | 🚧    | Re-import after an importer fix             | [Statements](#statements)         |
 | [US-29](#us-29--check-the-importers-against-kmymoney)        | 📋    | Check the importers against KMyMoney        | [Statements](#statements)         |
 | [US-30](#us-30--show-missing-statements)                     | 📋    | Show missing statements                     | [Statements](#statements)         |
 | [US-31](#us-31--check-a-statements-completeness)             | 📋    | Check a statement's completeness            | [Reconciliation](#reconciliation) |
@@ -525,7 +525,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-28 — Re-import after an importer fix
 
-**Planned 📋** — As the owner, I want to import a statement again after its importer was fixed, keeping my categories and other interpretations, so mistakes in facts can be corrected.
+**In progress 🚧** — As the owner, I want to import a statement again after its importer was fixed, keeping my categories and other interpretations, so mistakes in facts can be corrected.
 
 **Acceptance criteria:**
 - After a deploy that changed the recognizer or the importer that read some statements, the things to do have a line on the next use, such as "N26 importer improved: 43 statements to read again". The statements not imported (US-23) are among them once their importer changed.
@@ -533,7 +533,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - The facts become what the statement now says. Interpretations stay on every transaction still there; one that is gone while carrying an interpretation is shown with it.
 - Reading again covers recognition too: a statement now recognized with another period or account moves there by itself (US-22).
 
-**Notes:** How it works (owner, 2026-12-19): the app records which version of its recognizer and importer read each statement. After a deploy that changed one of them, the things to do have a line on the next use. One tap reads them all again from the archive.
+**Notes:** How it works (owner, 2026-12-19): the app records which version of its recognizer and importer read each statement. After a deploy that changed one of them, the things to do have a line on the next use. One tap reads them all again from the archive. A transaction whose date, amount or text the fixed importer reads otherwise, in the same place in the statement, is still there, corrected, keeping what the owner set (2026-12-20). Still open: a document in the list to file that the recognizer did not recognize at all is not read again, nor is a recognized bank document; the screen waits for the owner's check after the next deploy (2026-12-20).
 
 **Decisions:** US-28 → [ADR-0008](adr/0008-facts-come-only-from-statements.md)
 

@@ -17,7 +17,7 @@
 //! imported (see [`super::standing`]). Which are set aside is worked out
 //! anew each time, from the archive.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::{
     Json,
@@ -30,7 +30,7 @@ use my_money_types::{
 };
 
 use super::standing::{Candidate, SetAside, set_aside};
-use super::{IMPORTERS, Reading, StatementRead};
+use super::{IMPORTERS, PrintedTransaction, Reading, StatementRead};
 use crate::archive::{self, Account, Document};
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
@@ -74,7 +74,7 @@ fn is_after_cutover(document: &Document) -> bool {
 /// holds the filing lock. `None` if it is not due. Others it sets aside
 /// leave the ledger (US-27).
 pub async fn import_filed(ledger: &Ledger, document: &Document) -> anyhow::Result<Option<Import>> {
-    sync(ledger, Some(document.id)).await
+    sync(ledger, Some(document.id), &HashSet::new()).await
 }
 
 /// Brings the imported transactions in line with the archive (see the
@@ -99,17 +99,31 @@ struct ReadFor {
 /// statement that cannot be read from the archive is left for the next
 /// time, without stopping the others.
 pub(crate) async fn catch_up_locked(ledger: &Ledger) -> anyhow::Result<()> {
-    sync(ledger, None).await.map(|_| ())
+    sync(ledger, None, &HashSet::new()).await.map(|_| ())
+}
+
+/// [`catch_up_locked`], reading the statements `again` once more from the
+/// archive (US-28), even where they are in the ledger already: their
+/// transactions stay where they print them still, with what the owner set
+/// on them.
+pub(super) async fn read_again_locked(ledger: &Ledger, again: &HashSet<i64>) -> anyhow::Result<()> {
+    sync(ledger, None, again).await.map(|_| ())
 }
 
 /// [`catch_up_locked`]; and what became of the statement `uploaded`, if
-/// given and due, failing if it cannot be read.
+/// given and due, failing if it cannot be read. The statements `again`,
+/// if still due, are read again (US-28); one that cannot be read from the
+/// archive stays as it was.
 ///
 /// The statements due and not in the ledger yet are read first: of the
 /// account's statements, those in the ledger and those read in full now
 /// are the candidates to set aside (US-27). One its importer cannot read
 /// in full neither replaces another nor keeps one out.
-async fn sync(ledger: &Ledger, uploaded: Option<i64>) -> anyhow::Result<Option<Import>> {
+async fn sync(
+    ledger: &Ledger,
+    uploaded: Option<i64>,
+    again: &HashSet<i64>,
+) -> anyhow::Result<Option<Import>> {
     read_issue_dates(ledger).await?;
     let accounts = archive::accounts(ledger).await?;
     let documents = archive::filed(ledger).await?;
@@ -127,7 +141,16 @@ async fn sync(ledger: &Ledger, uploaded: Option<i64>) -> anyhow::Result<Option<I
     .await?;
     // The statements in the ledger, by id: their account.
     let mut in_ledger: HashMap<i64, i64> = HashMap::new();
+    // Those to read again that are in the ledger: they stay there until
+    // they are read.
+    let mut was_in_ledger: HashSet<i64> = HashSet::new();
     for read in recorded {
+        if again.contains(&read.document_id) && due.contains_key(&read.document_id) {
+            if read.importer.is_some() && read.problem.is_none() {
+                was_in_ledger.insert(read.document_id);
+            }
+            continue;
+        }
         let still = due.get(&read.document_id).is_some_and(|&(_, account)| {
             // Under the same account, and not read with no importer for it
             // while there are others now.
@@ -173,6 +196,13 @@ async fn sync(ledger: &Ledger, uploaded: Option<i64>) -> anyhow::Result<Option<I
             Some(&account) => account,
             None => match unread.iter().find(|(unread, _)| unread.id == document.id) {
                 Some(&(_, account)) if read_in_full(&document.id) => account,
+                // Not read from the archive again: it stays as it was.
+                Some(&(_, account))
+                    if was_in_ledger.contains(&document.id)
+                        && !readings.contains_key(&document.id) =>
+                {
+                    account
+                }
                 _ => continue,
             },
         };
@@ -182,7 +212,7 @@ async fn sync(ledger: &Ledger, uploaded: Option<i64>) -> anyhow::Result<Option<I
             start: document.period_start.as_deref(),
             end,
             issued: document.issued.as_deref().unwrap_or(end),
-            in_ledger: in_ledger.contains_key(&document.id),
+            in_ledger: in_ledger.contains_key(&document.id) || was_in_ledger.contains(&document.id),
         });
     }
     let aside: HashMap<i64, SetAside> = by_account
@@ -195,11 +225,16 @@ async fn sync(ledger: &Ledger, uploaded: Option<i64>) -> anyhow::Result<Option<I
     // statement imported now with it, giving it their transactions.
     let mut leaving: Vec<i64> = in_ledger
         .keys()
+        .chain(&was_in_ledger)
         .copied()
         .filter(|id| aside.contains_key(id))
         .collect();
     for (document, account) in unread {
         if aside.contains_key(&document.id) {
+            // What an older importer read of it goes.
+            if again.contains(&document.id) && !was_in_ledger.contains(&document.id) {
+                forget(ledger, document.id).await?;
+            }
             continue;
         }
         let Some(reading) = readings.remove(&document.id) else {
@@ -332,17 +367,43 @@ async fn forget(ledger: &Ledger, document: i64) -> anyhow::Result<()> {
 
 /// [`forget`], within the transaction `tx`.
 async fn forget_in(tx: &mut sqlx::SqliteConnection, document: i64) -> anyhow::Result<()> {
-    let txns: Vec<i64> = sqlx::query_scalar("SELECT txn_id FROM leg WHERE document_id = ?")
+    let legs = own_legs(&mut *tx, document).await?;
+    drop_legs(&mut *tx, &legs).await?;
+    sqlx::query("DELETE FROM statement_import WHERE document_id = ?")
+        .bind(document)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// The legs imported from the statement `document`.
+async fn own_legs(tx: &mut sqlx::SqliteConnection, document: i64) -> sqlx::Result<Vec<i64>> {
+    sqlx::query_scalar("SELECT id FROM leg WHERE document_id = ?")
         .bind(document)
         .fetch_all(&mut *tx)
-        .await?;
+        .await
+}
+
+/// Takes the `legs` out of the ledger, with their transactions and what the
+/// owner set on them.
+async fn drop_legs(tx: &mut sqlx::SqliteConnection, legs: &[i64]) -> anyhow::Result<()> {
+    if legs.is_empty() {
+        return Ok(());
+    }
+    let legs = serde_json::to_string(legs)?;
+    let txns: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT txn_id FROM leg WHERE id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(&legs)
+    .fetch_all(&mut *tx)
+    .await?;
     let txns = serde_json::to_string(&txns)?;
     sqlx::query("DELETE FROM split WHERE txn_id IN (SELECT value FROM json_each(?))")
         .bind(&txns)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM leg WHERE document_id = ?")
-        .bind(document)
+    sqlx::query("DELETE FROM leg WHERE id IN (SELECT value FROM json_each(?))")
+        .bind(&legs)
         .execute(&mut *tx)
         .await?;
     sqlx::query(
@@ -353,10 +414,6 @@ async fn forget_in(tx: &mut sqlx::SqliteConnection, document: i64) -> anyhow::Re
     .bind(&txns)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM statement_import WHERE document_id = ?")
-        .bind(document)
-        .execute(&mut *tx)
-        .await?;
     Ok(())
 }
 
@@ -386,6 +443,11 @@ async fn import(
         Some(ImportProblem::Overlaps(_)) => unreachable!("an importer reads no overlap"),
     };
     let mut tx = ledger.pool().begin().await?;
+    // Read again (US-28): in place of what was read before.
+    sqlx::query("DELETE FROM statement_import WHERE document_id = ?")
+        .bind(document.id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(
         "INSERT INTO statement_import (document_id, account_id, importer, no_importer_among, \
                                        number, currency, opening, closing, problem, \
@@ -404,13 +466,19 @@ async fn import(
     .bind(problem_line)
     .execute(&mut *tx)
     .await?;
-    let import = match (importer, read, problem) {
+    let (import, gone) = match (importer, read, problem) {
         (_, Some(read), _) => {
-            Import::Imported(add(&mut tx, &read, document.id, account, replaces).await?)
+            let (added, gone) = add(&mut tx, &read, document.id, account, replaces).await?;
+            (Import::Imported(added), gone)
         }
-        (_, _, Some(problem)) => Import::NotImported(problem),
-        _ => Import::NoImporter,
+        (_, _, Some(problem)) => (
+            Import::NotImported(problem),
+            own_legs(&mut tx, document.id).await?,
+        ),
+        _ => (Import::NoImporter, own_legs(&mut tx, document.id).await?),
     };
+    // What it printed when read before, and prints no more.
+    drop_legs(&mut tx, &gone).await?;
     if matches!(import, Import::Imported(_)) {
         for &replaced in replaces {
             forget_in(&mut tx, replaced).await?;
@@ -430,40 +498,81 @@ struct Leaving {
     statement_text: Option<String>,
 }
 
+impl Leaving {
+    /// In how many of booking date, amount and statement text it agrees
+    /// with `transaction`.
+    fn agrees(&self, transaction: &PrintedTransaction) -> usize {
+        [
+            self.date == transaction.booking_date,
+            self.amount == transaction.amount,
+            self.statement_text.as_deref() == Some(transaction.statement_text.as_str()),
+        ]
+        .into_iter()
+        .filter(|&agrees| agrees)
+        .count()
+    }
+}
+
 /// Adds the transactions of `read` booked after the cutover to `account`:
 /// earlier ones are in the history from KMyMoney. One that a statement it
 /// `replaces` has too, with the same booking date, amount and statement
-/// text, is that one, now of `document`. Gives how many.
+/// text, is that one, now of `document`. So is one that `document` had when
+/// read before (US-28), or failing that, one it had in the same place agreeing
+/// in two of the three: its facts corrected. Gives how many it added, and
+/// the legs `document` had before that it no longer prints.
 async fn add(
     tx: &mut sqlx::SqliteConnection,
     read: &StatementRead,
     document: i64,
     account: i64,
     replaces: &[i64],
-) -> sqlx::Result<u64> {
-    let mut leaving: Vec<Leaving> = sqlx::query_as(
-        "SELECT leg.id, txn.date, leg.amount, leg.statement_text \
-         FROM leg JOIN txn ON txn.id = leg.txn_id \
-         WHERE leg.document_id IN (SELECT value FROM json_each(?)) \
-         ORDER BY leg.id",
-    )
-    .bind(serde_json::to_string(replaces).expect("ids as JSON"))
-    .fetch_all(&mut *tx)
-    .await?;
-    let mut added = 0;
-    for transaction in read
+) -> sqlx::Result<(u64, Vec<i64>)> {
+    let legs = |documents: &[i64]| {
+        sqlx::query_as::<_, Leaving>(
+            "SELECT leg.id, txn.date, leg.amount, leg.statement_text \
+             FROM leg JOIN txn ON txn.id = leg.txn_id \
+             WHERE leg.document_id IN (SELECT value FROM json_each(?)) \
+             ORDER BY leg.id",
+        )
+        .bind(serde_json::to_string(documents).expect("ids as JSON"))
+    };
+    let mut leaving: Vec<Leaving> = legs(replaces).fetch_all(&mut *tx).await?;
+    let mut own: Vec<Leaving> = legs(&[document]).fetch_all(&mut *tx).await?;
+    let transactions: Vec<&PrintedTransaction> = read
         .transactions
         .iter()
         .filter(|transaction| transaction.booking_date.as_str() > LAST_DAY)
-    {
-        let kept = leaving.iter().position(|leg| {
-            leg.date == transaction.booking_date
-                && leg.amount == transaction.amount
-                && leg.statement_text.as_deref() == Some(transaction.statement_text.as_str())
-        });
-        let leg = kept.map(|at| leaving.swap_remove(at).id);
+        .collect();
+    let mut kept: Vec<Option<i64>> = vec![None; transactions.len()];
+    for (transaction, kept) in transactions.iter().zip(&mut kept) {
+        let at = |legs: &[Leaving]| legs.iter().position(|leg| leg.agrees(transaction) == 3);
+        *kept = match (at(&own), at(&leaving)) {
+            (Some(at), _) => Some(own.remove(at).id),
+            (None, Some(at)) => Some(leaving.swap_remove(at).id),
+            (None, None) => None,
+        };
+    }
+    // In the same place: the next of those it had and no longer prints
+    // exactly, in the order read.
+    for (transaction, kept) in transactions.iter().zip(&mut kept) {
+        if kept.is_none() && own.first().is_some_and(|leg| leg.agrees(transaction) == 2) {
+            *kept = Some(own.remove(0).id);
+        }
+    }
+
+    let mut added = 0;
+    for (transaction, leg) in transactions.into_iter().zip(kept) {
         let txn = match leg {
-            Some(_) => None,
+            Some(leg) => {
+                sqlx::query(
+                    "UPDATE txn SET date = ? WHERE id = (SELECT txn_id FROM leg WHERE id = ?)",
+                )
+                .bind(&transaction.booking_date)
+                .bind(leg)
+                .execute(&mut *tx)
+                .await?;
+                None
+            }
             None => Some(
                 sqlx::query("INSERT INTO txn (date, payee_id) VALUES (?, NULL)")
                     .bind(&transaction.booking_date)
@@ -514,7 +623,7 @@ async fn add(
             .await?;
         added += 1;
     }
-    Ok(added)
+    Ok((added, own.into_iter().map(|leg| leg.id).collect()))
 }
 
 /// What was read of a statement, as recorded.
