@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-26–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-27–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -66,7 +66,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-23](#us-23--import-dnb-current-account-statements)       | ✅    | Import DNB current account statements       | [Statements](#statements)         |
 | [US-24](#us-24--import-dnb-savings-account-statements)       | ✅    | Import DNB savings account statements       | [Statements](#statements)         |
 | [US-25](#us-25--import-n26-statements)                       | ✅    | Import N26 statements                       | [Statements](#statements)         |
-| [US-26](#us-26--import-dkb-statements)                       | 📋    | Import DKB statements                       | [Statements](#statements)         |
+| [US-26](#us-26--import-dkb-statements)                       | ✅    | Import DKB statements                       | [Statements](#statements)         |
 | [US-27](#us-27--import-a-statement-only-once)                | 📋    | Import a statement only once                | [Statements](#statements)         |
 | [US-28](#us-28--re-import-after-an-importer-fix)             | 📋    | Re-import after an importer fix             | [Statements](#statements)         |
 | [US-29](#us-29--check-the-importers-against-kmymoney)        | 📋    | Check the importers against KMyMoney        | [Statements](#statements)         |
@@ -503,7 +503,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-26 — Import DKB statements
 
-**Planned 📋** — As the owner, I want transactions imported from DKB statements, so the account I use between Germany and Norway needs no typing.
+**Done ✅** — As the owner, I want transactions imported from DKB statements, so the account I use between Germany and Norway needs no typing.
 
 **Acceptance criteria:** checked by automated tests on samples as in US-23, in both layouts (before and from October 2023), including a card payment in another currency and a statement that starts in 2024 and ends in 2025.
 - DKB statements are imported as in US-23, in both layouts: for a card payment in another currency, the original amount and currency, the exchange rate and the card fee are kept as details.

@@ -560,7 +560,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn statements_ending_before_2025_and_those_without_an_importer_are_only_filed() {
+    async fn statements_ending_before_2025_are_only_filed() {
         let app = app(&history(accounts())).await;
         let december = changed(
             "dnb-current",
@@ -779,6 +779,63 @@ mod tests {
         super::catch_up(&app.ledger).await.unwrap();
 
         assert_eq!(transactions(&app, "N26 Konto").await.rows.len(), 8);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn of_a_dkb_statement_from_2024_into_2025_only_the_transactions_from_2025_are_imported() {
+        let app = app(&history(accounts())).await;
+
+        let lines = upload(&app, &[("dkb.pdf", &sample("dkb-turn"))]).await;
+
+        assert!(
+            matches!(
+                lines[0].outcome,
+                Outcome::Imported {
+                    transactions: 1,
+                    ..
+                }
+            ),
+            "{lines:?}"
+        );
+        let page = transactions(&app, "DKB-Cash").await;
+        let rows: Vec<(&str, i64)> = page
+            .rows
+            .iter()
+            .map(|row| (row.date.as_str(), row.amount))
+            .collect();
+        assert_eq!(rows, [("2025-01-02", -23_45)]);
+        assert_eq!(
+            (
+                page.rows[0].facts.kind.as_deref(),
+                page.rows[0].facts.date_of_use.as_deref()
+            ),
+            (Some("Kartenzahlung"), Some("2024-12-30"))
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_dkb_statement_filed_while_no_importer_read_it_is_read_from_the_archive() {
+        let app = app(&history(accounts())).await;
+        upload(&app, &[("dkb.pdf", &sample("dkb-turn"))]).await;
+        // As it was filed before DKB's importer was there.
+        let document = id_of(&app, &sample("dkb-turn")).await;
+        let account = account_id(&app, "DKB-Cash").await;
+        super::forget(&app.ledger, document).await.unwrap();
+        sqlx::query(
+            "INSERT INTO statement_import (document_id, account_id, no_importer_among) \
+             VALUES (?, ?, 'dnb-2 n26-1')",
+        )
+        .bind(document)
+        .bind(account)
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+
+        super::catch_up(&app.ledger).await.unwrap();
+
+        assert_eq!(transactions(&app, "DKB-Cash").await.rows.len(), 1);
         app.ledger.close().await.unwrap();
     }
 

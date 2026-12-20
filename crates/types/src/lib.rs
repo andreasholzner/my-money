@@ -538,7 +538,9 @@ pub struct Facts {
     pub reference: Option<String>,
     /// The amount in the currency it was paid in, where that is another.
     pub original: Option<Money>,
-    /// As a decimal number with a point: "12.1454".
+    /// As a decimal number with a point: "12.1454". The way round the bank
+    /// prints it: DNB and N26 give the account's currency for one of the
+    /// other, DKB the other currency for one euro.
     pub exchange_rate: Option<String>,
     /// In the account's currency.
     pub card_fee: Option<i64>,

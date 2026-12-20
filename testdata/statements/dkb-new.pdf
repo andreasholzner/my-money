@@ -3,59 +3,91 @@
 << /Type /Catalog /Pages 2 0 R >>
 endobj
 2 0 obj
-<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
 endobj
 3 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
 endobj
 4 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
 endobj
 5 0 obj
-<< /Length 1080 >>
+<< /Length 3720 >>
 stream
-BT /F1 9 Tf 11 TL 40 800 Td
-(Deutsche Kreditbank AG) Tj T*
-(Kontoauszug 6/2023) Tj T*
-(Girokonto 1012345678, DE22 1203 0000 1012 3456 78, DKB-Cash) Tj T*
-( 5. Oktober 2023) Tj T*
-(Seite 1 von 1) Tj T*
-(Herrn) Tj T*
-(Max Mustermann) Tj T*
-(Musterstraﬂe 1) Tj T*
-(12345 Musterstadt) Tj T*
-( Internes Zeichen:) Tj T*
-(170 44 00) Tj T*
-(Datum Erl‰uterung Betrag Soll EUR Betrag Haben EUR) Tj T*
-(  Kontostand am 04.07.2023, Auszug Nr.    5               1.000,00) Tj T*
-(02.10.2023Kartenzahlung FW) Tj T*
-(BEISPIEL.COM/HTTPSBEISPIEL./CA/US ) Tj T*
-(2023-09-30T00:23 Debitk.35 2099-12 Original 31,73 USD ) Tj T*
-(1 Euro=1,05555560 USD Einsatzentgelt 0,66 EUR ) Tj T*
-(Zahl.System VISA Debit) Tj T*
-(               -30,00) Tj T*
-(  Kontostand am 04.10.2023 um 18:05 Uhr               970,00) Tj T*
-(Ihr Dispositionskredit EUR: 1.000,00) Tj T*
-(Gesamtumsatzsummen Summe Soll EUR Anzahl Summe Haben EUR Anzahl) Tj T*
-( . -30,00 1 0,00 0) Tj T*
-(Deutsche Kreditbank AG ) Tj T*
-(Taubenstraﬂe 7 - 9 ) Tj T*
-(10117 Berlin ) Tj T*
-( BIC: BYLADEM1001 ) Tj T*
-(USt-ID-Nr.: DE137178746) Tj T*
+BT /F1 6.5 Tf
+1 0 0 1 20 800 Tm (Deutsche Kreditbank AG) Tj
+1 0 0 1 20 791 Tm () Tj
+1 0 0 1 20 782 Tm (  Herrn                                                                                      Internes Zeichen:) Tj
+1 0 0 1 20 773 Tm (  Max Mustermann                                                                             170 44 00) Tj
+1 0 0 1 20 764 Tm (  Musterstraﬂe 1) Tj
+1 0 0 1 20 755 Tm (  12345 Musterstadt) Tj
+1 0 0 1 20 746 Tm () Tj
+1 0 0 1 20 737 Tm (                                                                                                                     5. Oktober 2023) Tj
+1 0 0 1 20 728 Tm (  Kontoauszug 6/2023                                                                                                 Seite 1 von 2) Tj
+1 0 0 1 20 719 Tm (  Girokonto 1012345678, DE22 1203 0000 1012 3456 78, DKB-Cash) Tj
+1 0 0 1 20 710 Tm () Tj
+1 0 0 1 20 701 Tm (   Datum      Erl‰uterung                                                                 Betrag Soll EUR        Betrag Haben EUR) Tj
+1 0 0 1 20 692 Tm (              Kontostand am 04.07.2023, Auszug Nr.    5                                                                    1.000,00) Tj
+1 0 0 1 20 683 Tm (   14.07.2023 Zahlungseingang                                                                                                250,00) Tj
+1 0 0 1 20 674 Tm (              Max Mustermann Umbuchung) Tj
+1 0 0 1 20 665 Tm (              1f2ebea5045e4b61b965c990f12c8f9b) Tj
+1 0 0 1 20 656 Tm (   01.08.2023 ‹berweisung                                                                          -200,00) Tj
+1 0 0 1 20 647 Tm (              Erika Musterfrau Unterkunft Lofoten DATUM 30.07.2023,) Tj
+1 0 0 1 20 638 Tm (              22.03 UHR) Tj
+1 0 0 1 20 629 Tm (   21.08.2023 Kartenzahlung                                                                         -12,80) Tj
+1 0 0 1 20 620 Tm (              ROVERETO SUD/MARCO DI ROVE//IT 2023-08-19T16:42) Tj
+1 0 0 1 20 611 Tm (              Debitk.35 2099-12 Zahl.System VISA Debit) Tj
+1 0 0 1 20 602 Tm (   02.10.2023 Kartenzahlung FW                                                                      -30,72) Tj
+1 0 0 1 20 593 Tm (              BEISPIEL.COM/HTTPSBEISPIEL./CA/US) Tj
+1 0 0 1 20 584 Tm (              2023-09-30T00:23 Debitk.35 2099-12 Original 31,73 USD) Tj
+1 0 0 1 20 575 Tm (              1 Euro=1,05555560 USD Einsatzentgelt 0,66 EUR) Tj
+1 0 0 1 20 566 Tm (              Zahl.System VISA Debit) Tj
+1 0 0 1 20 557 Tm (   02.10.2023 Kartenzahlung onl FW                                                                  -36,48) Tj
+1 0 0 1 20 548 Tm (              BEISPIEL.SHOP...PRAHA/PRAHA/../CZ 2023-09-29T00:28) Tj
+1 0 0 1 20 539 Tm (              Debitk.35 2099-12 Original 37,99 USD 1 Euro=1,06226840) Tj
+1 0 0 1 20 530 Tm (              USD Einsatzentgelt 0,72 EUR Zahl.System VISA Debit) Tj
+1 0 0 1 20 521 Tm (   02.10.2023 Abrechnung 29.09.2023 / Wert: 01.10.2023                                                                         0,00) Tj
+1 0 0 1 20 512 Tm (              siehe Anlage Nr. 1) Tj
+1 0 0 1 20 503 Tm (              Kontostand am 04.10.2023 um 18:05 Uhr                                                                          970,00) Tj
+1 0 0 1 20 494 Tm (   Ihr Dispositionskredit EUR:                         1.000,00) Tj
+1 0 0 1 20 485 Tm () Tj
+1 0 0 1 20 476 Tm (   Deutsche Kreditbank AG   Vorsitzender des Aufsichtsrats        Telefon 030 120 300 00   BIC: BYLADEM1001) Tj
+1 0 0 1 20 467 Tm (   Taubenstraﬂe 7 - 9       Erika Beispiel                        Telefax 030 120 300 01) Tj
+1 0 0 1 20 458 Tm (   10117 Berlin             Vorstand                                                       USt-ID-Nr.: DE137178746) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 994 >>
+stream
+BT /F1 6.5 Tf
+1 0 0 1 20 800 Tm (Kontoauszug 6/2023                                                                                                   Seite 2 von 2) Tj
+1 0 0 1 20 791 Tm (Girokonto 1012345678, DE22 1203 0000 1012 3456 78, DKB-Cash, Max Mustermann) Tj
+1 0 0 1 20 782 Tm () Tj
+1 0 0 1 20 773 Tm (Rechnungsabschluss:                                                                                                    Anlage   1) Tj
+1 0 0 1 20 764 Tm (      Abrechnung 30.09.2023                                                                                      0,00+) Tj
+1 0 0 1 20 755 Tm () Tj
+1 0 0 1 20 746 Tm (   Deutsche Kreditbank AG   Vorsitzender des Aufsichtsrats        Telefon 030 120 300 00   BIC: BYLADEM1001) Tj
+1 0 0 1 20 737 Tm (   Taubenstraﬂe 7 - 9       Erika Beispiel                        Telefax 030 120 300 01) Tj
+1 0 0 1 20 728 Tm (   10117 Berlin             Vorstand                                                       USt-ID-Nr.: DE137178746) Tj
 ET
 endstream
 endobj
 xref
-0 6
+0 8
 0000000000 65535 f 
 0000000009 00000 n 
 0000000058 00000 n 
-0000000115 00000 n 
-0000000212 00000 n 
-0000000338 00000 n 
+0000000121 00000 n 
+0000000216 00000 n 
+0000000342 00000 n 
+0000004113 00000 n 
+0000004239 00000 n 
 trailer
-<< /Size 6 /Root 1 0 R >>
+<< /Size 8 /Root 1 0 R >>
 startxref
-1469
+5283
 %%EOF

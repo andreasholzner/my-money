@@ -3,6 +3,7 @@
 //! its number and balances. One importer per kind of statement; a kind
 //! without one is only filed.
 
+mod dkb;
 mod dnb;
 mod layout;
 mod n26;
@@ -48,15 +49,18 @@ pub struct PrintedTransaction {
     pub facts: Facts,
 }
 
-/// Every importer there is, as recorded with a statement none of them reads
-/// (US-26 adds its own): it is read again once there are others.
-static IMPORTERS: LazyLock<String> = LazyLock::new(|| [dnb::IMPORTER, n26::IMPORTER].join(" "));
+/// Every importer there is, as recorded with a statement none of them reads:
+/// it is read again once there are others.
+static IMPORTERS: LazyLock<String> =
+    LazyLock::new(|| [dnb::IMPORTER, n26::IMPORTER, dkb::IMPORTER].join(" "));
 
 /// What the importer of `pdf`'s kind of statement reads of it; `None` if
 /// there is no importer for it.
 pub fn read(pdf: &[u8]) -> Option<Reading> {
     let rows = layout::rows(pdf)?;
-    dnb::read(&rows).or_else(|| n26::read(&rows))
+    dnb::read(&rows)
+        .or_else(|| n26::read(&rows))
+        .or_else(|| dkb::read(&rows))
 }
 
 #[cfg(test)]
@@ -629,10 +633,296 @@ mod tests {
     }
 
     #[test]
-    fn statements_without_an_importer_are_not_read() {
-        for name in ["dkb-new", "dkb-old"] {
-            assert_eq!(read(&sample(name)), None, "{name}");
-        }
+    fn what_is_not_a_pdf_is_not_read() {
         assert_eq!(read(b"not a PDF"), None);
+    }
+
+    fn dkb_read_in_full(pdf: &[u8]) -> StatementRead {
+        let reading = read(pdf).expect("an importer for it");
+        assert_eq!(reading.importer, "dkb-1");
+        reading.result.expect("read in full")
+    }
+
+    /// Each transaction's booking date, amount and statement text.
+    fn booked(read: &StatementRead) -> Vec<Booked<'_>> {
+        summary(read).3
+    }
+
+    #[test]
+    fn a_dkb_statement_in_the_layout_from_october_2023_is_read() {
+        let read = dkb_read_in_full(&sample("dkb-new"));
+
+        assert_eq!(
+            (read.number, &read.opening, &read.closing),
+            (Some(6), &eur(1_000_00), &eur(970_00))
+        );
+        assert_eq!(
+            booked(&read),
+            [
+                // An incoming transfer, in the column "Betrag Haben".
+                (
+                    "2023-07-14",
+                    250_00,
+                    "Zahlungseingang\nMax Mustermann Umbuchung\n1f2ebea5045e4b61b965c990f12c8f9b"
+                ),
+                // An outgoing transfer, in the column "Betrag Soll".
+                (
+                    "2023-08-01",
+                    -200_00,
+                    "Überweisung\nErika Musterfrau Unterkunft Lofoten DATUM 30.07.2023,\n22.03 UHR"
+                ),
+                // A card payment.
+                (
+                    "2023-08-21",
+                    -12_80,
+                    "Kartenzahlung\nROVERETO SUD/MARCO DI ROVE//IT 2023-08-19T16:42\n\
+                     Debitk.35 2099-12 Zahl.System VISA Debit"
+                ),
+                // Card payments in another currency.
+                (
+                    "2023-10-02",
+                    -30_72,
+                    "Kartenzahlung FW\nBEISPIEL.COM/HTTPSBEISPIEL./CA/US\n\
+                     2023-09-30T00:23 Debitk.35 2099-12 Original 31,73 USD\n\
+                     1 Euro=1,05555560 USD Einsatzentgelt 0,66 EUR\nZahl.System VISA Debit"
+                ),
+                (
+                    "2023-10-02",
+                    -36_48,
+                    "Kartenzahlung onl FW\nBEISPIEL.SHOP...PRAHA/PRAHA/../CZ 2023-09-29T00:28\n\
+                     Debitk.35 2099-12 Original 37,99 USD 1 Euro=1,06226840\n\
+                     USD Einsatzentgelt 0,72 EUR Zahl.System VISA Debit"
+                ),
+                // The quarter's settlement of nothing moves no money: left
+                // out.
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dkb_card_payment_keeps_its_kind_and_when_the_card_was_used() {
+        let read = dkb_read_in_full(&sample("dkb-new"));
+
+        assert_eq!(
+            read.transactions[2].facts,
+            Facts {
+                date_of_use: Some("2023-08-19".into()),
+                kind: Some("Kartenzahlung".into()),
+                ..Facts::default()
+            }
+        );
+        assert_eq!(
+            read.transactions[0].facts.kind.as_deref(),
+            Some("Zahlungseingang")
+        );
+        assert_eq!(read.transactions[0].facts.date_of_use, None);
+    }
+
+    #[test]
+    fn a_dkb_card_payment_in_another_currency_keeps_its_amount_there_the_rate_and_the_fee() {
+        let read = dkb_read_in_full(&sample("dkb-new"));
+
+        for (at, kind, used, original, rate, fee) in [
+            (3, "Kartenzahlung FW", "2023-09-30", 31_73, "1.05555560", 66),
+            // The rate and the fee over two lines.
+            (
+                4,
+                "Kartenzahlung onl FW",
+                "2023-09-29",
+                37_99,
+                "1.06226840",
+                72,
+            ),
+        ] {
+            assert_eq!(
+                read.transactions[at].facts,
+                Facts {
+                    date_of_use: Some(used.into()),
+                    kind: Some(kind.into()),
+                    original: Some(Money {
+                        currency: "USD".into(),
+                        amount: original
+                    }),
+                    exchange_rate: Some(rate.into()),
+                    card_fee: Some(fee),
+                    ..Facts::default()
+                },
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dkb_settlement_of_interest_keeps_its_value_date() {
+        // The quarter's settlement charging interest instead of nothing.
+        let read = dkb_read_in_full(&changed("dkb-new", "  0,00", "  1,28"));
+        let settlement = read.transactions.last().unwrap();
+
+        assert_eq!(
+            (
+                settlement.amount,
+                settlement.statement_text.as_str(),
+                settlement.facts.value_date.as_deref(),
+                settlement.facts.kind.as_deref()
+            ),
+            (
+                1_28,
+                "Abrechnung 29.09.2023 / Wert: 01.10.2023\nsiehe Anlage Nr. 1",
+                Some("2023-10-01"),
+                Some("Abrechnung")
+            )
+        );
+    }
+
+    #[test]
+    fn a_dkb_statement_from_2024_into_2025_is_read_with_all_its_transactions() {
+        let read = dkb_read_in_full(&sample("dkb-turn"));
+
+        assert_eq!(
+            summary(&read),
+            (
+                Some(9),
+                1_870_90,
+                1_347_45,
+                vec![
+                    (
+                        "2024-12-18",
+                        -500_00,
+                        "Überweisung\nMax Mustermann Umschichtung DATUM 17.12.2024, 19.19\nUHR"
+                    ),
+                    (
+                        "2025-01-02",
+                        -23_45,
+                        "Kartenzahlung\nEDEKA BEISPIEL/MUENCHEN//DE 2024-12-30T11:21\n\
+                         Debitk.35 2099-12 Zahl.System VISA Debit"
+                    ),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn a_dkb_statement_in_the_layout_until_2023_is_read() {
+        let read = dkb_read_in_full(&sample("dkb-old"));
+
+        assert_eq!(
+            (read.number, &read.opening, &read.closing),
+            (Some(1), &eur(1_000_00), &eur(980_00))
+        );
+        let dates: Vec<(&str, Option<&str>, i64)> = read
+            .transactions
+            .iter()
+            .map(|t| {
+                (
+                    t.booking_date.as_str(),
+                    t.facts.value_date.as_deref(),
+                    t.amount,
+                )
+            })
+            .collect();
+        assert_eq!(
+            dates,
+            [
+                // Booked in the year the period starts in, its value date
+                // the day before.
+                ("2022-12-31", Some("2022-12-30"), -34_71),
+                // "Gutschrift": money in.
+                ("2023-01-05", Some("2023-01-05"), 8_000_00),
+                ("2023-01-09", Some("2023-01-09"), -15_47),
+                ("2023-01-10", Some("2023-01-09"), 10_00),
+                ("2023-01-16", Some("2023-01-16"), -812_79),
+                ("2023-01-20", Some("2023-01-20"), -7_147_03),
+                ("2023-01-24", Some("2023-01-24"), -20_00),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dkb_description_in_the_layout_until_2023_goes_on_over_a_page_break() {
+        let read = dkb_read_in_full(&sample("dkb-old"));
+        let payment = &read.transactions[4];
+
+        assert_eq!(
+            payment.statement_text,
+            "Kartenzahlung FW\nP-HOTELS BEISPIEL AS\n\
+             SVWZ+2023-01-13Debitk.35 Original7797,00 NOK 1\n\
+             Euro=9,80392160 NOK Einsatzentgelt 17,50EUR VISA\n\
+             DebitABWA+P-HOTELS BEISPIEL\nAS/TRONDHEIM//NO"
+        );
+        assert_eq!(
+            payment.facts,
+            Facts {
+                date_of_use: Some("2023-01-13".into()),
+                value_date: Some("2023-01-16".into()),
+                kind: Some("Kartenzahlung FW".into()),
+                original: Some(Money {
+                    currency: "NOK".into(),
+                    amount: 7_797_00
+                }),
+                exchange_rate: Some("9.80392160".into()),
+                card_fee: Some(17_50),
+                ..Facts::default()
+            }
+        );
+        // A direct debit's whole text.
+        assert_eq!(
+            read.transactions[6].statement_text,
+            "Basislastschrift\nBeispiel Mobilfunk GmbH\n\
+             EREF+1234567890MREF+MA00000000CRED+DE00ZZZ0\n\
+             0000000000SVWZ+Kundennummer 1234567890"
+        );
+    }
+
+    #[test]
+    fn a_dkb_card_payment_in_the_layout_until_2023_keeps_when_the_card_was_used() {
+        let read = dkb_read_in_full(&sample("dkb-old"));
+
+        assert_eq!(
+            read.transactions[0].facts.date_of_use.as_deref(),
+            Some("2022-12-29")
+        );
+        assert_eq!(read.transactions[2].facts.card_fee, Some(33));
+    }
+
+    #[test]
+    fn a_dkb_line_the_importer_does_not_understand_leaves_the_statement_unread() {
+        for (name, from, to, line) in [
+            // A misprinted booking date.
+            (
+                "dkb-new",
+                "21.08.2023",
+                "21.O8.2023",
+                "21.O8.2023 Kartenzahlung",
+            ),
+            (
+                "dkb-old",
+                " 05.01.  ",
+                " O5.01.  ",
+                "O5.01. 05.01. Zahlungseingang",
+            ),
+            // An amount without its sign, in the column of money out.
+            ("dkb-new", "-200,00", " 200,00", "01.08.2023 Überweisung"),
+        ] {
+            let reading = read(&changed(name, from, to)).unwrap();
+
+            match reading.result {
+                Err(ImportProblem::Line(text)) => assert!(text.starts_with(line), "{text}"),
+                other => panic!("{from}: read as {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_dkb_layout_the_importer_does_not_know_leaves_the_statement_unread() {
+        for (name, from, to) in [
+            // The table's head.
+            ("dkb-new", "Betrag Soll", "Betrag Sole"),
+            // The closing balance.
+            ("dkb-new", "um 18:05 Uhr", "zu 18:05 Uhr"),
+        ] {
+            let reading = read(&changed(name, from, to)).unwrap();
+
+            assert_eq!(reading.result, Err(ImportProblem::Layout), "{from}");
+        }
     }
 }

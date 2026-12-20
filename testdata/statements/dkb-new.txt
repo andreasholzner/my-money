@@ -1,28 +1,48 @@
 Deutsche Kreditbank AG
-Kontoauszug 6/2023
-Girokonto 1012345678, DE22 1203 0000 1012 3456 78, DKB-Cash
- 5. Oktober 2023
-Seite 1 von 1
-Herrn
-Max Mustermann
-Musterstraße 1
-12345 Musterstadt
- Internes Zeichen:
-170 44 00
-Datum Erläuterung Betrag Soll EUR Betrag Haben EUR
-  Kontostand am 04.07.2023, Auszug Nr.    5               1.000,00
-02.10.2023Kartenzahlung FW
-BEISPIEL.COM/HTTPSBEISPIEL./CA/US 
-2023-09-30T00:23 Debitk.35 2099-12 Original 31,73 USD 
-1 Euro=1,05555560 USD Einsatzentgelt 0,66 EUR 
-Zahl.System VISA Debit
-               -30,00
-  Kontostand am 04.10.2023 um 18:05 Uhr               970,00
-Ihr Dispositionskredit EUR: 1.000,00
-Gesamtumsatzsummen Summe Soll EUR Anzahl Summe Haben EUR Anzahl
- . -30,00 1 0,00 0
-Deutsche Kreditbank AG 
-Taubenstraße 7 - 9 
-10117 Berlin 
- BIC: BYLADEM1001 
-USt-ID-Nr.: DE137178746
+
+  Herrn                                                                                      Internes Zeichen:
+  Max Mustermann                                                                             170 44 00
+  Musterstraße 1
+  12345 Musterstadt
+
+                                                                                                                     5. Oktober 2023
+  Kontoauszug 6/2023                                                                                                 Seite 1 von 2
+  Girokonto 1012345678, DE22 1203 0000 1012 3456 78, DKB-Cash
+
+   Datum      Erläuterung                                                                 Betrag Soll EUR        Betrag Haben EUR
+              Kontostand am 04.07.2023, Auszug Nr.    5                                                                    1.000,00
+   14.07.2023 Zahlungseingang                                                                                                250,00
+              Max Mustermann Umbuchung
+              1f2ebea5045e4b61b965c990f12c8f9b
+   01.08.2023 Überweisung                                                                          -200,00
+              Erika Musterfrau Unterkunft Lofoten DATUM 30.07.2023,
+              22.03 UHR
+   21.08.2023 Kartenzahlung                                                                         -12,80
+              ROVERETO SUD/MARCO DI ROVE//IT 2023-08-19T16:42
+              Debitk.35 2099-12 Zahl.System VISA Debit
+   02.10.2023 Kartenzahlung FW                                                                      -30,72
+              BEISPIEL.COM/HTTPSBEISPIEL./CA/US
+              2023-09-30T00:23 Debitk.35 2099-12 Original 31,73 USD
+              1 Euro=1,05555560 USD Einsatzentgelt 0,66 EUR
+              Zahl.System VISA Debit
+   02.10.2023 Kartenzahlung onl FW                                                                  -36,48
+              BEISPIEL.SHOP...PRAHA/PRAHA/../CZ 2023-09-29T00:28
+              Debitk.35 2099-12 Original 37,99 USD 1 Euro=1,06226840
+              USD Einsatzentgelt 0,72 EUR Zahl.System VISA Debit
+   02.10.2023 Abrechnung 29.09.2023 / Wert: 01.10.2023                                                                         0,00
+              siehe Anlage Nr. 1
+              Kontostand am 04.10.2023 um 18:05 Uhr                                                                          970,00
+   Ihr Dispositionskredit EUR:                         1.000,00
+
+   Deutsche Kreditbank AG   Vorsitzender des Aufsichtsrats        Telefon 030 120 300 00   BIC: BYLADEM1001
+   Taubenstraße 7 - 9       Erika Beispiel                        Telefax 030 120 300 01
+   10117 Berlin             Vorstand                                                       USt-ID-Nr.: DE137178746
+Kontoauszug 6/2023                                                                                                   Seite 2 von 2
+Girokonto 1012345678, DE22 1203 0000 1012 3456 78, DKB-Cash, Max Mustermann
+
+Rechnungsabschluss:                                                                                                    Anlage   1
+      Abrechnung 30.09.2023                                                                                      0,00+
+
+   Deutsche Kreditbank AG   Vorsitzender des Aufsichtsrats        Telefon 030 120 300 00   BIC: BYLADEM1001
+   Taubenstraße 7 - 9       Erika Beispiel                        Telefax 030 120 300 01
+   10117 Berlin             Vorstand                                                       USt-ID-Nr.: DE137178746

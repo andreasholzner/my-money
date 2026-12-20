@@ -1,29 +1,58 @@
-DEUTSCHE KREDITBANK AG
-TAUBENSTRASSE 7-9
-10117 BERLIN
- IBAN: DE22120300001012345678
-BIC: BYLADEM1001
-USt-ID: DE137178746
- Seite 1 von 1
 Deutsche Kreditbank, Taubenstr. 7-9, 10117 Berlin
 Max Mustermann
-Musterstraße 1
+Musterstraße 1                                                                      IHR DISPOKREDIT EUR 1.000,00
 12345 Musterstadt
 DKB-Cash
- IHR DISPOKREDIT EUR 1.000,00
 Kontoauszug Nummer 001 / 2023 vom 31.12.2022 bis 24.01.2023
 Kontonummer 1012345678 / IBAN DE22 1203 0000 1012 3456 78
-Bu.Tag Gutschrift in EURBelastung in EURWert Wir haben für Sie gebucht
-24.01. 24.01. Basislastschrift
-Beispiel Mobilfunk GmbH
-EREF+1234567890MREF+MA00000000CRED+DE00ZZZ0
-0000000000SVWZ+Kundennummer 1234567890
- 20,00
-ALTER KONTOSTAND
-NEUER KONTOSTAND
- 1.000,00 H
-980,00 H
- EUR
-EUR
-Der angegebene Kontostand berücksichtigt nicht die Wertstellung der einzelnen Buchungen. Dies bedeutet,
-dass der genannte Betrag nicht dem für die Zinsrechnung maßgeblichen Kontostand entsprechen muss.
+ Bu.Tag        Wert          Wir haben für Sie gebucht                                      Belastung in EUR   Gutschrift in EUR
+ 31.12.        30.12.        Kartenzahlung                                                              34,71
+                             Esso Station Muenchen8
+                             SVWZ+2022-12-29Debitk.35 VISA DebitABWA+Esso
+                             Station Muenchen8/Muenchen//DE
+ 05.01.        05.01.        Zahlungseingang                                                                            8.000,00
+                             Max Mustermann
+                             SVWZ+Uebertrag
+ 09.01.        09.01.        Kartenzahlung onl FW                                                       15,47
+                             EBOK.NO AS
+                             SVWZ+2023-01-06Debitk.35 Original158,00 NOK 1
+                             Euro=10,43449230 NOK Einsatzentgelt 0,33EUR VISA
+                             DebitABWA+EBOK.NO AS/OSLO//NO
+ 10.01.        09.01.        sonstige Buchung                                                                              10,00
+                             DEUTSCHE KREDITBANK AG
+                             GUTSCHRIFT NUTZUNG GOOGLE PAY MIT VISA
+                             DEBITKARTE
+ 16.01.        16.01.        Kartenzahlung FW                                                          812,79
+                             P-HOTELS BEISPIEL AS
+
+ DEUTSCHE KREDITBANK AG                               IBAN: DE22120300001012345678                                 Seite 1 von 2
+ TAUBENSTRASSE 7-9                                    BIC: BYLADEM1001
+ 10117 BERLIN                                         USt-ID: DE137178746
+Kontoauszug Nummer 001 / 2023 vom 31.12.2022 bis 24.01.2023
+Kontonummer 1012345678 / IBAN DE22 1203 0000 1012 3456 78
+ Bu.Tag        Wert          Wir haben für Sie gebucht                                      Belastung in EUR   Gutschrift in EUR
+                             SVWZ+2023-01-13Debitk.35 Original7797,00 NOK 1
+                             Euro=9,80392160 NOK Einsatzentgelt 17,50EUR VISA
+                             DebitABWA+P-HOTELS BEISPIEL
+                             AS/TRONDHEIM//NO
+ 20.01.        20.01.        Dauerauftrag                                                            7.147,03
+                             Visa-Card Geldanlage
+                             SVWZ+4930000000001234
+ 24.01.        24.01.        Basislastschrift                                                           20,00
+                             Beispiel Mobilfunk GmbH
+                             EREF+1234567890MREF+MA00000000CRED+DE00ZZZ0
+                             0000000000SVWZ+Kundennummer 1234567890
+@14 ALTER KONTOSTAND
+@15 NEUER KONTOSTAND
+@14                                  1.000,00 H
+@15                                    980,00 H
+@14                                              EUR
+@15                                              EUR
+
+
+
+Der angegebene Kontostand berücksichtigt nicht die Wertstellung der einzelnen Buchungen.
+
+ DEUTSCHE KREDITBANK AG                               IBAN: DE22120300001012345678                                 Seite 2 von 2
+ TAUBENSTRASSE 7-9                                    BIC: BYLADEM1001
+ 10117 BERLIN                                         USt-ID: DE137178746

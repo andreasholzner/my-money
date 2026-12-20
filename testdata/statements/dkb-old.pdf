@@ -3,60 +3,101 @@
 << /Type /Catalog /Pages 2 0 R >>
 endobj
 2 0 obj
-<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
 endobj
 3 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
 endobj
 4 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
 endobj
 5 0 obj
-<< /Length 1136 >>
+<< /Length 2758 >>
 stream
-BT /F1 9 Tf 11 TL 40 800 Td
-(DEUTSCHE KREDITBANK AG) Tj T*
-(TAUBENSTRASSE 7-9) Tj T*
-(10117 BERLIN) Tj T*
-( IBAN: DE22120300001012345678) Tj T*
-(BIC: BYLADEM1001) Tj T*
-(USt-ID: DE137178746) Tj T*
-( Seite 1 von 1) Tj T*
-(Deutsche Kreditbank, Taubenstr. 7-9, 10117 Berlin) Tj T*
-(Max Mustermann) Tj T*
-(Musterstraße 1) Tj T*
-(12345 Musterstadt) Tj T*
-(DKB-Cash) Tj T*
-( IHR DISPOKREDIT EUR 1.000,00) Tj T*
-(Kontoauszug Nummer 001 / 2023 vom 31.12.2022 bis 24.01.2023) Tj T*
-(Kontonummer 1012345678 / IBAN DE22 1203 0000 1012 3456 78) Tj T*
-(Bu.Tag Gutschrift in EURBelastung in EURWert Wir haben für Sie gebucht) Tj T*
-(24.01. 24.01. Basislastschrift) Tj T*
-(Beispiel Mobilfunk GmbH) Tj T*
-(EREF+1234567890MREF+MA00000000CRED+DE00ZZZ0) Tj T*
-(0000000000SVWZ+Kundennummer 1234567890) Tj T*
-( 20,00) Tj T*
-(ALTER KONTOSTAND) Tj T*
-(NEUER KONTOSTAND) Tj T*
-( 1.000,00 H) Tj T*
-(980,00 H) Tj T*
-( EUR) Tj T*
-(EUR) Tj T*
-(Der angegebene Kontostand berücksichtigt nicht die Wertstellung der einzelnen Buchungen. Dies bedeutet,) Tj T*
-(dass der genannte Betrag nicht dem für die Zinsrechnung maßgeblichen Kontostand entsprechen muss.) Tj T*
+BT /F1 6.5 Tf
+1 0 0 1 20 800 Tm (Deutsche Kreditbank, Taubenstr. 7-9, 10117 Berlin) Tj
+1 0 0 1 20 791 Tm (Max Mustermann) Tj
+1 0 0 1 20 782 Tm (Musterstraße 1                                                                      IHR DISPOKREDIT EUR 1.000,00) Tj
+1 0 0 1 20 773 Tm (12345 Musterstadt) Tj
+1 0 0 1 20 764 Tm (DKB-Cash) Tj
+1 0 0 1 20 755 Tm (Kontoauszug Nummer 001 / 2023 vom 31.12.2022 bis 24.01.2023) Tj
+1 0 0 1 20 746 Tm (Kontonummer 1012345678 / IBAN DE22 1203 0000 1012 3456 78) Tj
+1 0 0 1 20 737 Tm ( Bu.Tag        Wert          Wir haben für Sie gebucht                                      Belastung in EUR   Gutschrift in EUR) Tj
+1 0 0 1 20 728 Tm ( 31.12.        30.12.        Kartenzahlung                                                              34,71) Tj
+1 0 0 1 20 719 Tm (                             Esso Station Muenchen8) Tj
+1 0 0 1 20 710 Tm (                             SVWZ+2022-12-29Debitk.35 VISA DebitABWA+Esso) Tj
+1 0 0 1 20 701 Tm (                             Station Muenchen8/Muenchen//DE) Tj
+1 0 0 1 20 692 Tm ( 05.01.        05.01.        Zahlungseingang                                                                            8.000,00) Tj
+1 0 0 1 20 683 Tm (                             Max Mustermann) Tj
+1 0 0 1 20 674 Tm (                             SVWZ+Uebertrag) Tj
+1 0 0 1 20 665 Tm ( 09.01.        09.01.        Kartenzahlung onl FW                                                       15,47) Tj
+1 0 0 1 20 656 Tm (                             EBOK.NO AS) Tj
+1 0 0 1 20 647 Tm (                             SVWZ+2023-01-06Debitk.35 Original158,00 NOK 1) Tj
+1 0 0 1 20 638 Tm (                             Euro=10,43449230 NOK Einsatzentgelt 0,33EUR VISA) Tj
+1 0 0 1 20 629 Tm (                             DebitABWA+EBOK.NO AS/OSLO//NO) Tj
+1 0 0 1 20 620 Tm ( 10.01.        09.01.        sonstige Buchung                                                                              10,00) Tj
+1 0 0 1 20 611 Tm (                             DEUTSCHE KREDITBANK AG) Tj
+1 0 0 1 20 602 Tm (                             GUTSCHRIFT NUTZUNG GOOGLE PAY MIT VISA) Tj
+1 0 0 1 20 593 Tm (                             DEBITKARTE) Tj
+1 0 0 1 20 584 Tm ( 16.01.        16.01.        Kartenzahlung FW                                                          812,79) Tj
+1 0 0 1 20 575 Tm (                             P-HOTELS BEISPIEL AS) Tj
+1 0 0 1 20 566 Tm () Tj
+1 0 0 1 20 557 Tm ( DEUTSCHE KREDITBANK AG                               IBAN: DE22120300001012345678                                 Seite 1 von 2) Tj
+1 0 0 1 20 548 Tm ( TAUBENSTRASSE 7-9                                    BIC: BYLADEM1001) Tj
+1 0 0 1 20 539 Tm ( 10117 BERLIN                                         USt-ID: DE137178746) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 2267 >>
+stream
+BT /F1 6.5 Tf
+1 0 0 1 20 800 Tm (Kontoauszug Nummer 001 / 2023 vom 31.12.2022 bis 24.01.2023) Tj
+1 0 0 1 20 791 Tm (Kontonummer 1012345678 / IBAN DE22 1203 0000 1012 3456 78) Tj
+1 0 0 1 20 782 Tm ( Bu.Tag        Wert          Wir haben für Sie gebucht                                      Belastung in EUR   Gutschrift in EUR) Tj
+1 0 0 1 20 773 Tm (                             SVWZ+2023-01-13Debitk.35 Original7797,00 NOK 1) Tj
+1 0 0 1 20 764 Tm (                             Euro=9,80392160 NOK Einsatzentgelt 17,50EUR VISA) Tj
+1 0 0 1 20 755 Tm (                             DebitABWA+P-HOTELS BEISPIEL) Tj
+1 0 0 1 20 746 Tm (                             AS/TRONDHEIM//NO) Tj
+1 0 0 1 20 737 Tm ( 20.01.        20.01.        Dauerauftrag                                                            7.147,03) Tj
+1 0 0 1 20 728 Tm (                             Visa-Card Geldanlage) Tj
+1 0 0 1 20 719 Tm (                             SVWZ+4930000000001234) Tj
+1 0 0 1 20 710 Tm ( 24.01.        24.01.        Basislastschrift                                                           20,00) Tj
+1 0 0 1 20 701 Tm (                             Beispiel Mobilfunk GmbH) Tj
+1 0 0 1 20 692 Tm (                             EREF+1234567890MREF+MA00000000CRED+DE00ZZZ0) Tj
+1 0 0 1 20 683 Tm (                             0000000000SVWZ+Kundennummer 1234567890) Tj
+1 0 0 1 20 674 Tm (ALTER KONTOSTAND) Tj
+1 0 0 1 20 665 Tm (NEUER KONTOSTAND) Tj
+1 0 0 1 20 674 Tm (                                 1.000,00 H) Tj
+1 0 0 1 20 665 Tm (                                   980,00 H) Tj
+1 0 0 1 20 674 Tm (                                             EUR) Tj
+1 0 0 1 20 665 Tm (                                             EUR) Tj
+1 0 0 1 20 674 Tm () Tj
+1 0 0 1 20 665 Tm () Tj
+1 0 0 1 20 656 Tm () Tj
+1 0 0 1 20 647 Tm (Der angegebene Kontostand berücksichtigt nicht die Wertstellung der einzelnen Buchungen.) Tj
+1 0 0 1 20 638 Tm () Tj
+1 0 0 1 20 629 Tm ( DEUTSCHE KREDITBANK AG                               IBAN: DE22120300001012345678                                 Seite 2 von 2) Tj
+1 0 0 1 20 620 Tm ( TAUBENSTRASSE 7-9                                    BIC: BYLADEM1001) Tj
+1 0 0 1 20 611 Tm ( 10117 BERLIN                                         USt-ID: DE137178746) Tj
 ET
 endstream
 endobj
 xref
-0 6
+0 8
 0000000000 65535 f 
 0000000009 00000 n 
 0000000058 00000 n 
-0000000115 00000 n 
-0000000212 00000 n 
-0000000338 00000 n 
+0000000121 00000 n 
+0000000216 00000 n 
+0000000342 00000 n 
+0000003151 00000 n 
+0000003277 00000 n 
 trailer
-<< /Size 6 /Root 1 0 R >>
+<< /Size 8 /Root 1 0 R >>
 startxref
-1525
+5595
 %%EOF
