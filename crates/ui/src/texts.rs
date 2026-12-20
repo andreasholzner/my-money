@@ -132,8 +132,6 @@ pub struct Texts {
     pub name_taken: &'static str,
     pub no_opening_balance: &'static str,
     pub filing_failed: &'static str,
-    /// Where a statement is filed when no account has its number any more.
-    pub no_account_now: &'static str,
     /// The period of a first statement, which has no start: until its end.
     pub until: &'static str,
     /// The statement archive (US-20) and the menu's way there.
@@ -141,8 +139,9 @@ pub struct Texts {
     pub archive_empty: &'static str,
     /// How many documents an account has in the archive.
     pub documents: fn(usize) -> String,
-    /// A bank's documents that concern no account.
-    pub no_account_documents: &'static str,
+    /// A bank's documents that concern no account: where they are filed,
+    /// and their heading in the archive.
+    pub general_documents: &'static str,
     /// The archive opened at an account that has no documents in it.
     pub no_documents_for_account: &'static str,
     /// An account's page, leading to its documents.
@@ -276,7 +275,6 @@ const GERMAN: Texts = Texts {
     name_taken: "Ein Konto mit diesem Namen gibt es schon.",
     no_opening_balance: "Der Anfangssaldo des Kontoauszugs konnte nicht gelesen werden.",
     filing_failed: "Konnte nicht abgelegt werden.",
-    no_account_now: "ohne Konto",
     until: "bis",
     archive: "Archiv",
     archive_empty: "Das Archiv ist leer.",
@@ -284,7 +282,7 @@ const GERMAN: Texts = Texts {
         1 => "1 Dokument".to_string(),
         n => format!("{n} Dokumente"),
     },
-    no_account_documents: "Allgemeine Dokumente",
+    general_documents: "Allgemeine Dokumente",
     no_documents_for_account: "Dieses Konto hat keine Dokumente im Archiv.",
     documents_in_archive: "Dokumente im Archiv",
     filed_under: "Abgelegt unter",
@@ -414,7 +412,6 @@ const NORWEGIAN: Texts = Texts {
     name_taken: "Det finnes allerede en konto med dette navnet.",
     no_opening_balance: "Inngående saldo på kontoutskriften kunne ikke leses.",
     filing_failed: "Kunne ikke arkiveres.",
-    no_account_now: "uten konto",
     until: "til",
     archive: "Arkiv",
     archive_empty: "Arkivet er tomt.",
@@ -422,7 +419,7 @@ const NORWEGIAN: Texts = Texts {
         1 => "1 dokument".to_string(),
         n => format!("{n} dokumenter"),
     },
-    no_account_documents: "Generelle dokumenter",
+    general_documents: "Generelle dokumenter",
     no_documents_for_account: "Denne kontoen har ingen dokumenter i arkivet.",
     documents_in_archive: "Dokumenter i arkivet",
     filed_under: "Arkivert under",
@@ -522,7 +519,7 @@ impl Texts {
 
     /// Bank, account and period or date of a filed document.
     pub fn filing(&self, language: Language, filing: &Filing) -> String {
-        let account = filing.account.as_deref().unwrap_or(self.no_account_now);
+        let account = filing.account.as_deref().unwrap_or(self.general_documents);
         let when = match &filing.kind {
             Kind::Statement(period) => self.period(language, period),
             Kind::BankDocument(date) => language.format_date(date),
@@ -706,7 +703,7 @@ mod tests {
                     file: "januar.pdf".into()
                 }
             ),
-            "Finnes allerede som januar.pdf: DNB · uten konto · til 31.01.2025"
+            "Finnes allerede som januar.pdf: DNB · Generelle dokumenter · til 31.01.2025"
         );
         assert_eq!(
             german.outcome(

@@ -69,7 +69,7 @@ pub fn ArchiveScreen(account: String) -> Element {
                             if !bank.documents.is_empty() {
                                 details { class: "archive-account no-account",
                                     summary {
-                                        span { class: "name", {texts.no_account_documents} }
+                                        span { class: "name", {texts.general_documents} }
                                         span { class: "count", {(texts.documents)(bank.documents.len())} }
                                     }
                                     Entries { entries: bank.documents.clone() }
@@ -115,7 +115,7 @@ pub fn DocumentScreen(id: i64) -> Element {
         },
         Some(Ok(document)) => {
             let filing = &document.filing;
-            let account = filing.account.as_deref().unwrap_or(texts.no_account_now);
+            let account = filing.account.as_deref().unwrap_or(texts.general_documents);
             let back = Route::ArchiveScreen {
                 account: document
                     .account_id
