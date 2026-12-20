@@ -1,7 +1,12 @@
 //! Recognizing an uploaded PDF (US-18): which bank's statement it is, of
-//! which account and for which period, read from the text the PDF holds.
-//! Statements of DNB, N26 and DKB (both its layouts) for now; anything else
-//! is not recognized.
+//! which account and for which period, read from the text the PDF holds;
+//! or which bank's other document, of which account, date and type (US-21).
+//! Documents of DNB, N26 and DKB (statements in both its layouts) for now;
+//! anything else is not recognized.
+
+mod bank_document;
+
+pub use bank_document::{AccountNumber, BankDocument};
 
 /// A bank whose statements the app recognizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,6 +14,15 @@ pub enum Bank {
     Dnb,
     N26,
     Dkb,
+}
+
+/// A document, as recognized.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Recognized {
+    /// A statement of an account over a period (US-18).
+    Statement(Statement),
+    /// Any other document of the bank (US-21).
+    BankDocument(BankDocument),
 }
 
 /// A statement, as recognized.
@@ -40,16 +54,28 @@ impl Bank {
     }
 }
 
-/// The statement `pdf` is, if the app recognizes it. Anything that is not a
-/// PDF, or one it cannot read, is not recognized either.
-pub fn recognize(pdf: &[u8]) -> Option<Statement> {
+/// The statement or bank document `pdf` is, if the app recognizes it.
+/// Anything that is not a PDF, or one it cannot read, is not recognized
+/// either.
+pub fn recognize(pdf: &[u8]) -> Option<Recognized> {
     let text = text_of(pdf)?;
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
-    dnb(&lines).or_else(|| n26(&lines)).or_else(|| dkb(&lines))
+    match dnb(&lines).or_else(|| n26(&lines)).or_else(|| dkb(&lines)) {
+        Some(statement) => Some(Recognized::Statement(statement)),
+        None => bank_document::recognize(&lines).map(Recognized::BankDocument),
+    }
+}
+
+/// The statement `pdf` is, if the app recognizes it as one.
+pub fn recognize_statement(pdf: &[u8]) -> Option<Statement> {
+    match recognize(pdf)? {
+        Recognized::Statement(statement) => Some(statement),
+        Recognized::BankDocument(_) => None,
+    }
 }
 
 /// The text `pdf` holds, if it can be read. The reader panics on some broken
@@ -294,6 +320,8 @@ fn day_after(text: &str) -> Option<String> {
 #[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
+    use crate::test_app::document_sample;
+    use my_money_types::DocumentType;
 
     fn sample(name: &str) -> Vec<u8> {
         let path = format!(
@@ -320,7 +348,7 @@ mod tests {
     #[test]
     fn a_dnb_current_account_statement_is_recognized() {
         assert_eq!(
-            recognize(&sample("dnb-current")),
+            recognize_statement(&sample("dnb-current")),
             Some(Statement {
                 bank: Bank::Dnb,
                 number: "1234.56.78903".into(),
@@ -334,7 +362,7 @@ mod tests {
     #[test]
     fn a_dnb_savings_account_statement_is_recognized() {
         assert_eq!(
-            recognize(&sample("dnb-savings")),
+            recognize_statement(&sample("dnb-savings")),
             Some(Statement {
                 bank: Bank::Dnb,
                 number: "1234.60.11112".into(),
@@ -348,7 +376,7 @@ mod tests {
     #[test]
     fn a_dnb_statement_labelled_only_sparekonto_is_recognized() {
         assert_eq!(
-            recognize(&sample("dnb-sparekonto")),
+            recognize_statement(&sample("dnb-sparekonto")),
             Some(Statement {
                 bank: Bank::Dnb,
                 number: "1234.60.33334".into(),
@@ -362,7 +390,7 @@ mod tests {
     #[test]
     fn a_first_statement_names_no_previous_balance_and_so_no_start() {
         assert_eq!(
-            recognize(&sample("dnb-first")),
+            recognize_statement(&sample("dnb-first")),
             Some(Statement {
                 bank: Bank::Dnb,
                 number: "1234.70.22223".into(),
@@ -379,7 +407,7 @@ mod tests {
     #[test]
     fn an_n26_statement_is_of_the_owners_iban_not_of_another_n26_account_on_it() {
         assert_eq!(
-            recognize(&sample("n26")),
+            recognize_statement(&sample("n26")),
             Some(Statement {
                 bank: Bank::N26,
                 number: "DE11100110012600000001".into(),
@@ -393,7 +421,7 @@ mod tests {
     #[test]
     fn a_dkb_statement_in_the_layout_until_2023_is_recognized() {
         assert_eq!(
-            recognize(&sample("dkb-old")),
+            recognize_statement(&sample("dkb-old")),
             Some(Statement {
                 bank: Bank::Dkb,
                 number: "1012345678".into(),
@@ -407,7 +435,7 @@ mod tests {
     #[test]
     fn a_dkb_statement_in_the_layout_from_october_2023_is_recognized() {
         assert_eq!(
-            recognize(&sample("dkb-new")),
+            recognize_statement(&sample("dkb-new")),
             Some(Statement {
                 bank: Bank::Dkb,
                 number: "1012345678".into(),
@@ -416,6 +444,108 @@ mod tests {
                 opening: Some(money("EUR", 1_000_00)),
             })
         );
+    }
+
+    /// What the app reads of the sample bank document `name`.
+    fn read_bank_document(name: &str) -> (Bank, Option<String>, String, DocumentType) {
+        match recognize(&document_sample(name)) {
+            Some(Recognized::BankDocument(read)) => (
+                read.bank,
+                read.account.map(|account| account.number),
+                read.date,
+                read.document_type,
+            ),
+            other => panic!("{name} is read as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn bank_documents_are_recognized_by_bank_account_date_and_type() {
+        use DocumentType::*;
+        let some = |number: &str| Some(number.to_string());
+        let cases = [
+            // Of all accounts: about none of them; dated at the year's end.
+            ("dnb-tax-summary", Bank::Dnb, None, "2024-12-31", TaxSummary),
+            ("dkb-tax-summary", Bank::Dkb, None, "2017-12-31", TaxSummary),
+            (
+                "n26-fee-statement",
+                Bank::N26,
+                some("DE11100110012600000001"),
+                "2025-03-17",
+                FeeStatement,
+            ),
+            (
+                "dkb-fee-statement",
+                Bank::Dkb,
+                some("DE22120300001012345678"),
+                "2025-01-01",
+                FeeStatement,
+            ),
+            // Of the month it shows.
+            (
+                "dnb-depot-report",
+                Bank::Dnb,
+                some("1234.45.67890"),
+                "2024-04-30",
+                DepotReport,
+            ),
+            // The owner's account, not the one the money came from.
+            (
+                "dnb-transaction-notice",
+                Bank::Dnb,
+                some("1234.60.11112"),
+                "2024-08-27",
+                TransactionNotice,
+            ),
+            (
+                "dnb-interest-change",
+                Bank::Dnb,
+                some("1234.60.11112"),
+                "2025-06-25",
+                InterestChange,
+            ),
+            (
+                "dnb-change-of-terms",
+                Bank::Dnb,
+                None,
+                "2022-12-14",
+                ChangeOfTerms,
+            ),
+            (
+                "n26-terms",
+                Bank::N26,
+                None,
+                "2022-05-25",
+                TermsAndConditions,
+            ),
+            (
+                "dnb-letter",
+                Bank::Dnb,
+                some("1234.70.22223"),
+                "2024-07-10",
+                Letter,
+            ),
+        ];
+        for (name, bank, account, date, document_type) in cases {
+            assert_eq!(
+                read_bank_document(name),
+                (bank, account, date.to_string(), document_type),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_credit_card_statement_is_no_bank_document() {
+        assert_eq!(recognize(&document_sample("dkb-credit-card")), None);
+    }
+
+    #[test]
+    fn a_statement_is_recognized_as_a_statement_not_as_a_bank_document() {
+        assert!(matches!(
+            recognize(&sample("dnb-current")),
+            Some(Recognized::Statement(_))
+        ));
     }
 
     #[test]

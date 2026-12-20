@@ -2,7 +2,7 @@
 // upload-progress.spec.ts) and the filing (to-file.spec.ts) left it: DNB's
 // current account with its January statement and the letter filed by hand,
 // DNB's savings account with its statement of the year, N26's January
-// statement and DKB's two statements under the account made for them. Run
+// statement and its statement of fees (US-21), and DKB's two statements under the account made for them. Run
 // after the filing; it changes nothing.
 import { devices, expect, type Page, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
@@ -40,7 +40,7 @@ test("the menu leads to the archive, by bank and then by account, each newest fi
   await current.locator("summary").click();
   expect(await sign("transform")).not.toBe(closed);
   await expect(current.locator(".archive-documents li")).toHaveText([
-    "Bankdokument 20.02.2025",
+    "Brief 20.02.2025",
     "Kontoauszug 01.01.2025–31.01.2025",
   ]);
 });
@@ -50,10 +50,10 @@ test("a document opens with how it is filed and who filed it, and as its PDF", a
   const current = account(page, "DNB brukskonto");
   await current.locator("summary").click();
 
-  await current.getByRole("link", { name: "Bankdokument 20.02.2025" }).click();
+  await current.getByRole("link", { name: "Brief 20.02.2025" }).click();
 
   await expect(page).toHaveURL(/\/archive\/\d+$/);
-  await expect(page.locator("h1")).toHaveText("Bankdokument 20.02.2025");
+  await expect(page.locator("h1")).toHaveText("Brief 20.02.2025");
   await expect(page.locator(".filed-under")).toHaveText("Abgelegt unter: DNB · DNB brukskonto");
   await expect(page.locator(".filed-by")).toHaveText("Von Hand abgelegt.");
   await expect(page.locator(".uploaded")).toContainText("Hochgeladen als letter.pdf");
@@ -61,7 +61,7 @@ test("a document opens with how it is filed and who filed it, and as its PDF", a
   await expect(link).toHaveAttribute("target", "_blank");
   const response = await page.request.get((await link.getAttribute("href"))!);
   expect(response.headers()["content-type"]).toBe("application/pdf");
-  expect(response.headers()["content-disposition"]).toBe('inline; filename="2025-02-20.pdf"');
+  expect(response.headers()["content-disposition"]).toBe('inline; filename="2025-02-20_letter.pdf"');
   expect((await response.body()).subarray(0, 5).toString()).toBe("%PDF-");
 
   // Back to the account's documents.
@@ -78,6 +78,7 @@ test("an account's page leads to its documents in the archive", async ({ page })
 
   await expect(page).toHaveURL(new RegExp(`/archive\\?account=${ACCOUNTS.n26}$`));
   await expect(account(page, "N26 Konto").locator(".archive-documents li")).toHaveText([
+    "Entgeltaufstellung 17.03.2025",
     "Kontoauszug 01.01.2025–31.01.2025",
   ]);
   await expect(account(page, "DNB brukskonto").locator(".archive-documents")).toBeHidden();

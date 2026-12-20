@@ -50,6 +50,8 @@ test("a document the app did not recognize is filed by hand and leaves the list"
   await document.getByLabel("Bank", { exact: true }).selectOption("DNB");
   await document.getByLabel("Konto", { exact: true }).selectOption("DNB brukskonto");
   await document.getByLabel("Art", { exact: true }).selectOption({ label: "Bankdokument" });
+  // A bank document's type, as the app names those it recognizes (US-21).
+  await document.getByLabel("Dokumentart").selectOption({ label: "Brief" });
   await document.getByLabel("Datum").fill("2025-02-20");
   await document.getByRole("button", { name: "Ablegen" }).click();
 

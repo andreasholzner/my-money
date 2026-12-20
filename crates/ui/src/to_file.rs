@@ -1,13 +1,16 @@
 //! The documents to file (US-19): what the app could not file by itself,
 //! oldest upload first. Each opens as its PDF and is filed by hand: under a
 //! bank, an account or none, as a statement with its period or a bank
-//! document with its date. A statement whose number belongs to no account
-//! goes under an account without a number, which takes it, or under a new
-//! account. One uploaded by mistake is deleted.
+//! document with its type and date. A statement whose number belongs to no
+//! account goes under an account without a number, which takes it, or under
+//! a new account; a bank document whose number no account has (US-21) is
+//! filed by hand, filled in with what the app read of it. One uploaded by
+//! mistake is deleted.
 
 use dioxus::prelude::*;
 use my_money_types::{
-    AccountChoice, DocumentToFile, FileAs, FilingProblem, Kind, Period, document_pdf_path,
+    AccountChoice, DocumentToFile, DocumentType, FileAs, Filing, FilingProblem, Kind, Period,
+    document_pdf_path,
 };
 
 use crate::{api, use_language};
@@ -98,16 +101,24 @@ fn DocumentItem(
                     {texts.open_pdf}
                 }
             }
-            if document.read.is_some() {
-                ReadForm { id, accounts, filed }
-            } else {
-                HandForm {
-                    id,
-                    was: document.was.clone(),
-                    banks,
-                    accounts,
-                    filed,
-                }
+            match &document.read {
+                Some(read) if matches!(read.kind, Kind::Statement(_)) => rsx! {
+                    ReadForm { id, accounts, filed }
+                },
+                read => rsx! {
+                    HandForm {
+                        id,
+                        // A bank document the app read: filled in with that.
+                        was: document.was.clone().or_else(|| read.as_ref().map(|read| Filing {
+                            bank: read.bank.clone(),
+                            account: None,
+                            kind: read.kind.clone(),
+                        })),
+                        banks,
+                        accounts,
+                        filed,
+                    }
+                },
             }
             if let Some(message) = failed() {
                 p { role: "alert", {message} }
@@ -118,8 +129,8 @@ fn DocumentItem(
 }
 
 /// Filing a document the app did not recognize: bank, account or none,
-/// kind and its date or period; filled in with how it was filed before, if
-/// it was.
+/// kind and its date or period, and a bank document's type; filled in with
+/// how it was filed before, or with what the app read of it, if anything.
 #[component]
 fn HandForm(
     id: i64,
@@ -139,15 +150,28 @@ fn HandForm(
             .filter(|name| accounts.iter().any(|a| &a.name == name))
             .unwrap_or_default()
     });
-    let (was_statement, was_start, was_end, was_date) = match before.as_ref().map(|w| &w.kind) {
-        Some(Kind::Statement(period)) => (true, period.start.clone(), period.end.clone(), None),
-        Some(Kind::BankDocument(date)) => (false, None, String::new(), Some(date.clone())),
-        None => (true, None, String::new(), None),
-    };
+    let (was_statement, was_start, was_end, was_date, was_type) =
+        match before.as_ref().map(|w| &w.kind) {
+            Some(Kind::Statement(period)) => {
+                (true, period.start.clone(), period.end.clone(), None, None)
+            }
+            Some(Kind::BankDocument {
+                date,
+                document_type,
+            }) => (
+                false,
+                None,
+                String::new(),
+                Some(date.clone()),
+                *document_type,
+            ),
+            None => (true, None, String::new(), None, None),
+        };
     let mut statement = use_signal(|| was_statement);
     let mut start = use_signal(|| was_start.unwrap_or_default());
     let mut end = use_signal(|| was_end);
     let mut date = use_signal(|| was_date.unwrap_or_default());
+    let mut document_type = use_signal(|| was_type);
 
     let chosen_bank = move || {
         if bank() == NEW_BANK {
@@ -169,7 +193,10 @@ fn HandForm(
                 end: end(),
             })
         } else {
-            Kind::BankDocument(date())
+            Kind::BankDocument {
+                date: date(),
+                document_type: document_type(),
+            }
         };
         let how = FileAs::ByHand {
             bank: chosen_bank(),
@@ -253,6 +280,23 @@ fn HandForm(
                     }
                 }
             } else {
+                label {
+                    {texts.document_type}
+                    select {
+                        aria_label: texts.document_type,
+                        onchange: move |event| {
+                            document_type.set(DocumentType::from_code(&event.value()));
+                        },
+                        option { value: "", selected: document_type().is_none(), "—" }
+                        for choice in DocumentType::ALL {
+                            option {
+                                value: choice.code(),
+                                selected: document_type() == Some(choice),
+                                {texts.document_type_name(choice)}
+                            }
+                        }
+                    }
+                }
                 label {
                     {texts.date}
                     input {

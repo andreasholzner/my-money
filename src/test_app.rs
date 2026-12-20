@@ -24,6 +24,15 @@ pub fn sample(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
 
+/// The sample bank document `name` of `testdata/documents` (US-21).
+pub fn document_sample(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/testdata/documents/{name}.pdf",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
 /// An open account in NOK at `bank`, with `number` and no IBAN.
 pub fn account(name: &str, bank: &str, number: Option<&str>) -> Account {
     Account {

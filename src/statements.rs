@@ -1,7 +1,7 @@
 //! Uploading statements (US-17): a batch of PDFs in one request, each
-//! recognized (US-18) and filed in the statement archive under the account
-//! with its number, or kept in the list to file (US-19), with one line per
-//! file saying which.
+//! recognized (US-18, US-21) and filed in the statement archive under the
+//! account with its number, or kept in the list to file (US-19), with one
+//! line per file saying which.
 
 use axum::{
     Json,
@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::archive::{self, Document, NewDocument};
 use crate::ledger::Ledger;
-use crate::recognition::{self, Statement};
+use crate::recognition::{self, Recognized, Statement};
 
 /// The most one batch may weigh: 50 statements of a few hundred kilobytes
 /// each, and room to spare.
@@ -54,11 +54,12 @@ pub async fn upload(State(ledger): State<Ledger>, mut multipart: Multipart) -> R
 }
 
 /// Files one uploaded file, `bytes` named `file`: a recognized statement
-/// under the account with its number, or into the list to file if no
-/// account has it; anything else into the list to file (US-19). Unless it is
-/// kept already.
+/// or bank document under the account with its number, or into the list to
+/// file if no account has it; a bank document that names no account under
+/// its bank (US-21); anything else into the list to file (US-19). Unless it
+/// is kept already.
 async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<Outcome> {
-    if !bytes.starts_with(b"%PDF-") {
+    if !is_pdf(&bytes) {
         return Ok(Outcome::Refused(Refusal::NotPdf));
     }
     let sha256 = Sha256::digest(&bytes).to_vec();
@@ -66,24 +67,37 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
         return Ok(outcome);
     }
     let pdf = bytes.clone();
-    let statement = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?;
+    let recognized = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?;
+    let statement = match &recognized {
+        Some(Recognized::Statement(statement)) => Some(statement),
+        _ => None,
+    };
 
     // One file at a time: what is already there is looked up and the new one
     // filed without another upload between them.
     let _filing = ledger.filing().lock().await;
-    if let Some(outcome) = already_there(ledger, &sha256, statement.as_ref()).await? {
+    if let Some(outcome) = already_there(ledger, &sha256, statement).await? {
         return Ok(outcome);
     }
-    let path = match &statement {
-        Some(statement) => {
+    let path = match &recognized {
+        Some(Recognized::Statement(statement)) => {
             archive::statement_path(statement.bank.name(), &statement.iban, &statement.period)
         }
+        Some(Recognized::BankDocument(document)) => archive::bank_document_path(
+            document.bank.name(),
+            document
+                .account
+                .as_ref()
+                .map(|account| account.number.as_str()),
+            &document.date,
+            document.document_type,
+        ),
         None => archive::to_file_path(&sha256),
     };
     // A document filed by hand may be at that place already.
     let path = archive::free_path(ledger, &path).await?;
-    let new = match &statement {
-        Some(statement) => NewDocument {
+    let new = match &recognized {
+        Some(Recognized::Statement(statement)) => NewDocument {
             uploaded_name: file,
             sha256: &sha256,
             filing: Some("read"),
@@ -92,6 +106,19 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
             number: Some(&statement.number),
             iban: Some(&statement.iban),
             period: Some(&statement.period),
+            ..NewDocument::default()
+        },
+        Some(Recognized::BankDocument(document)) => NewDocument {
+            uploaded_name: file,
+            sha256: &sha256,
+            filing: Some("read"),
+            kind: Some("bank_document"),
+            bank: Some(document.bank.name()),
+            number: document.account.as_ref().map(|a| a.number.as_str()),
+            iban: document.account.as_ref().and_then(|a| a.iban.as_deref()),
+            date: Some(&document.date),
+            document_type: Some(document.document_type),
+            ..NewDocument::default()
         },
         None => NewDocument {
             uploaded_name: file,
@@ -110,10 +137,20 @@ async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<O
     })
 }
 
+/// Whether `bytes` are a PDF: its header within the first 1024 bytes, as
+/// PDF readers look for it. DNB's online bank puts a bit of HTML before it
+/// in many of its documents (US-21).
+fn is_pdf(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(1024)]
+        .windows(5)
+        .any(|window| window == b"%PDF-")
+}
+
 /// What became of a file whose content hashes to `sha256`, if it is kept
 /// already: the same bytes are the same document, whatever it is filed as
 /// now, and a `statement` of the same account and period is the same
-/// statement (US-18), filed or in the list to file (US-19).
+/// statement (US-18), filed or in the list to file (US-19). A bank document
+/// is the same only as the same bytes (US-21).
 async fn already_there(
     ledger: &Ledger,
     sha256: &[u8],
@@ -153,7 +190,7 @@ mod tests {
     use super::*;
     use crate::test_app::{upload, *};
     use my_money_types::{
-        Filing, Kind, Outcome, Period, Place, ReadStatement, Refusal, UploadLine,
+        DocumentType, Filing, Kind, Outcome, Period, Place, ReadDocument, Refusal, UploadLine,
     };
 
     fn period(start: &str, end: &str) -> Period {
@@ -224,10 +261,10 @@ mod tests {
                 line("brev.pdf", Outcome::ToFile(None)),
                 line(
                     "dkb.pdf",
-                    Outcome::ToFile(Some(ReadStatement {
+                    Outcome::ToFile(Some(ReadDocument {
                         bank: "DKB".into(),
                         number: "1012345678".into(),
-                        period: period("2023-07-05", "2023-10-04"),
+                        kind: Kind::Statement(period("2023-07-05", "2023-10-04")),
                     }))
                 ),
                 line("januar.pdf", Outcome::Filed(dnb_current())),
@@ -309,10 +346,10 @@ mod tests {
         assert_eq!(
             lines[0].outcome,
             Outcome::AlreadyThere {
-                place: Place::ToFile(Some(ReadStatement {
+                place: Place::ToFile(Some(ReadDocument {
                     bank: "DNB".into(),
                     number: "1234.56.78903".into(),
-                    period: period("2025-01-01", "2025-01-31"),
+                    kind: Kind::Statement(period("2025-01-01", "2025-01-31")),
                 })),
                 file: "januar.pdf".into(),
             }
@@ -422,6 +459,16 @@ mod tests {
         app.ledger.close().await.unwrap();
     }
 
+    #[test]
+    fn a_pdf_may_have_something_before_its_header_as_dnbs_online_bank_puts_there() {
+        let mut dnb = b"\n\t<table><tr><td><a href=\"#\">Skriv ut</a></td></tr></table>\n".to_vec();
+        dnb.extend_from_slice(&document_sample("dnb-interest-change"));
+        assert!(is_pdf(&dnb));
+        assert!(is_pdf(b"%PDF-1.4"));
+        assert!(!is_pdf(&[&[b' '; 1024][..], b"%PDF-1.4"].concat()));
+        assert!(!is_pdf(b"not a PDF"));
+    }
+
     #[tokio::test]
     async fn a_batch_may_weigh_far_more_than_a_form() {
         let app = app(&history(accounts())).await;
@@ -433,6 +480,159 @@ mod tests {
         assert_eq!(
             lines,
             vec![line("tung.bin", Outcome::Refused(Refusal::NotPdf))]
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    fn bank_document_of(date: &str, document_type: DocumentType) -> Kind {
+        Kind::bank_document(date, Some(document_type))
+    }
+
+    #[tokio::test]
+    async fn a_bank_document_is_filed_under_the_account_it_names_or_else_under_its_bank() {
+        let app = app(&history(accounts())).await;
+
+        let lines = upload(
+            &app,
+            &[
+                ("rente.pdf", &document_sample("dnb-interest-change")),
+                ("gebyrer.pdf", &document_sample("n26-fee-statement")),
+                ("entgelte.pdf", &document_sample("dkb-fee-statement")),
+                // Of every account: of none.
+                ("årsoppgave.pdf", &document_sample("dnb-tax-summary")),
+                ("preise.pdf", &document_sample("n26-terms")),
+            ],
+        )
+        .await;
+
+        let filed = |bank: &str, account: Option<&str>, kind: Kind| {
+            Outcome::Filed(Filing {
+                bank: bank.into(),
+                account: account.map(Into::into),
+                kind,
+            })
+        };
+        assert_eq!(
+            lines.into_iter().map(|l| l.outcome).collect::<Vec<_>>(),
+            vec![
+                filed(
+                    "DNB",
+                    Some("DNB Sparekonto Pluss"),
+                    bank_document_of("2025-06-25", DocumentType::InterestChange)
+                ),
+                filed(
+                    "N26",
+                    Some("N26 Konto"),
+                    bank_document_of("2025-03-17", DocumentType::FeeStatement)
+                ),
+                filed(
+                    "DKB",
+                    Some("DKB-Cash"),
+                    bank_document_of("2025-01-01", DocumentType::FeeStatement)
+                ),
+                filed(
+                    "DNB",
+                    None,
+                    bank_document_of("2024-12-31", DocumentType::TaxSummary)
+                ),
+                filed(
+                    "N26",
+                    None,
+                    bank_document_of("2022-05-25", DocumentType::TermsAndConditions)
+                ),
+            ]
+        );
+        assert_eq!(
+            archive(&app).await,
+            vec![
+                "DKB/DE22120300001012345678/2025-01-01_fee_statement.pdf".to_string(),
+                "DNB/12346011112/2025-06-25_interest_change.pdf".into(),
+                "DNB/2024-12-31_tax_summary.pdf".into(),
+                "N26/2022-05-25_terms_and_conditions.pdf".into(),
+                "N26/DE11100110012600000001/2025-03-17_fee_statement.pdf".into(),
+            ]
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bank_document_naming_an_account_the_ledger_does_not_have_waits_to_be_filed() {
+        let app = app(&history(accounts())).await;
+
+        let lines = upload(
+            &app,
+            &[
+                ("fastrente.pdf", &document_sample("dnb-letter")),
+                // A statement of a credit card: not yet recognized (US-79).
+                ("visa.pdf", &document_sample("dkb-credit-card")),
+            ],
+        )
+        .await;
+
+        assert_eq!(
+            lines,
+            vec![
+                line(
+                    "fastrente.pdf",
+                    Outcome::ToFile(Some(ReadDocument {
+                        bank: "DNB".into(),
+                        number: "1234.70.22223".into(),
+                        kind: bank_document_of("2024-07-10", DocumentType::Letter),
+                    }))
+                ),
+                line("visa.pdf", Outcome::ToFile(None)),
+            ]
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bank_document_is_already_there_only_as_the_same_bytes() {
+        let app = app(&history(accounts())).await;
+        upload(
+            &app,
+            &[("rente.pdf", &document_sample("dnb-interest-change"))],
+        )
+        .await;
+        let mut other = document_sample("dnb-interest-change");
+        let at = other.windows(4).position(|w| w == b"2,50").unwrap();
+        other[at..at + 4].copy_from_slice(b"2,60");
+
+        let lines = upload(
+            &app,
+            &[
+                ("rente kopi.pdf", &document_sample("dnb-interest-change")),
+                // Of the same bank, account, type and day, but another one.
+                ("rente 2.pdf", &other),
+            ],
+        )
+        .await;
+
+        let kind = bank_document_of("2025-06-25", DocumentType::InterestChange);
+        let filing = Filing {
+            bank: "DNB".into(),
+            account: Some("DNB Sparekonto Pluss".into()),
+            kind,
+        };
+        assert_eq!(
+            lines,
+            vec![
+                line(
+                    "rente kopi.pdf",
+                    Outcome::AlreadyThere {
+                        place: Place::Filed(filing.clone()),
+                        file: "rente.pdf".into(),
+                    }
+                ),
+                line("rente 2.pdf", Outcome::Filed(filing)),
+            ]
+        );
+        assert_eq!(
+            archive(&app).await,
+            vec![
+                "DNB/12346011112/2025-06-25_interest_change-2.pdf".to_string(),
+                "DNB/12346011112/2025-06-25_interest_change.pdf".into(),
+            ]
         );
         app.ledger.close().await.unwrap();
     }
@@ -467,9 +667,11 @@ mod tests {
     /// another file of the same statement; none is refused or left to file,
     /// and of each the opening balance is read (US-19). How to run it is in
     /// `docs/deployment.md`, "The check on the real statements".
-    #[tokio::test]
-    #[ignore = "needs the owner's real statements and KMyMoney file"]
-    async fn real_statements_are_each_filed_under_an_account() {
+    /// The app over the accounts converted from the owner's KMyMoney file
+    /// and category mapping, named in `MY_MONEY_KMYMONEY` and
+    /// `MY_MONEY_MAPPING`, and every PDF in the folders named in `folders`
+    /// (separated by `:`) and below, in order.
+    async fn real_app(folders: &str) -> (App, Vec<std::path::PathBuf>) {
         let var =
             |name: &str| std::env::var_os(name).unwrap_or_else(|| panic!("{name} is not set"));
         let file =
@@ -481,10 +683,17 @@ mod tests {
         let converted = crate::convert::convert(&file, &mapping).unwrap().history;
         let app = app(&history(converted.accounts)).await;
         let mut pdfs = Vec::new();
-        for folder in std::env::split_paths(&var("MY_MONEY_STATEMENTS")) {
+        for folder in std::env::split_paths(&var(folders)) {
             pdfs_in(&folder, &mut pdfs);
         }
         pdfs.sort();
+        (app, pdfs)
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the owner's real statements and KMyMoney file"]
+    async fn real_statements_are_each_filed_under_an_account() {
+        let (app, pdfs) = real_app("MY_MONEY_STATEMENTS").await;
 
         let mut refused = Vec::new();
         let mut filed: std::collections::BTreeMap<String, usize> = Default::default();
@@ -494,7 +703,7 @@ mod tests {
             let name = pdf.file_name().unwrap().to_string_lossy().to_string();
             let bytes = std::fs::read(pdf).unwrap();
             // What a new account made from it would start at (US-19).
-            if recognition::recognize(&bytes).is_some_and(|s| s.opening.is_none()) {
+            if recognition::recognize_statement(&bytes).is_some_and(|s| s.opening.is_none()) {
                 no_opening.push(pdf.display().to_string());
             }
             let line = upload(&app, &[(&name, &bytes)]).await;
@@ -524,6 +733,86 @@ mod tests {
         assert_eq!(refused, Vec::<String>::new());
         assert_eq!(no_opening, Vec::<String>::new());
         assert_eq!(filed.values().sum::<usize>() + already_there, pdfs.len());
+        app.ledger.close().await.unwrap();
+    }
+
+    /// US-21 on the owner's real documents, which never go into the repo:
+    /// run on the notebook as the check on the real statements, with the
+    /// folders of DNB's, N26's and DKB's documents in `MY_MONEY_DOCUMENTS`:
+    ///
+    /// ```text
+    /// MY_MONEY_DOCUMENTS=… MY_MONEY_KMYMONEY=… MY_MONEY_MAPPING=… \
+    ///     cargo test --lib real_bank_documents -- --ignored --nocapture
+    /// ```
+    ///
+    /// It lists every document that is not a statement the app recognized:
+    /// a bank document with its filing, or one left to file, for the owner to
+    /// look through. None is refused, and no statement is taken for a bank
+    /// document. How to run it is in `docs/deployment.md`, "The check on the
+    /// real documents".
+    #[tokio::test]
+    #[ignore = "needs the owner's real documents and KMyMoney file"]
+    async fn real_bank_documents_are_listed_with_their_filing() {
+        let (app, pdfs) = real_app("MY_MONEY_DOCUMENTS").await;
+        let describe = |place: &Place| match place {
+            Place::Filed(filing) => {
+                let (when, what) = match &filing.kind {
+                    Kind::Statement(period) => (
+                        format!("{:?}–{}", period.start, period.end),
+                        "statement".to_string(),
+                    ),
+                    Kind::BankDocument {
+                        date,
+                        document_type,
+                    } => (
+                        date.clone(),
+                        document_type.map_or("-".into(), |t| t.code().to_string()),
+                    ),
+                };
+                let account = filing.account.as_deref().unwrap_or("(the bank's own)");
+                format!("{} · {account} · {what} · {when}", filing.bank)
+            }
+            Place::ToFile(None) => "LEFT TO FILE".to_string(),
+            Place::ToFile(Some(read)) => format!(
+                "LEFT TO FILE, read as {} {} {:?}",
+                read.bank, read.number, read.kind
+            ),
+        };
+        let (mut statements, mut documents, mut left, mut problems) = (0, 0, 0, Vec::new());
+        for pdf in &pdfs {
+            let name = pdf.file_name().unwrap().to_string_lossy().to_string();
+            let bytes = std::fs::read(pdf).unwrap();
+            let line = upload(&app, &[(&name, &bytes)]).await;
+            let place = match &line[0].outcome {
+                Outcome::Filed(filing) => Place::Filed(filing.clone()),
+                Outcome::ToFile(read) => Place::ToFile(read.clone()),
+                Outcome::AlreadyThere { file, .. } => {
+                    println!("{}: already there as {file}", pdf.display());
+                    continue;
+                }
+                Outcome::Refused(refusal) => {
+                    problems.push(format!("{}: refused, {refusal:?}", pdf.display()));
+                    continue;
+                }
+            };
+            let read = recognition::recognize(&bytes);
+            match (&place, &read) {
+                (_, Some(Recognized::Statement(_))) => {
+                    statements += 1;
+                    continue;
+                }
+                (Place::Filed(filing), _) if matches!(filing.kind, Kind::Statement(_)) => {
+                    problems.push(format!("{}: filed as a statement", pdf.display()));
+                }
+                (Place::Filed(_), _) => documents += 1,
+                (Place::ToFile(_), _) => left += 1,
+            }
+            println!("{}: {}", pdf.display(), describe(&place));
+        }
+        println!(
+            "{documents:4} bank documents filed, {left} left to file, {statements} statements"
+        );
+        assert_eq!(problems, Vec::<String>::new());
         app.ledger.close().await.unwrap();
     }
 }

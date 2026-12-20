@@ -88,7 +88,7 @@ fn filed_under<'a>(
 fn newest_first_key(entry: &ArchiveEntry) -> Reverse<(String, String, i64)> {
     let (day, start) = match &entry.kind {
         Kind::Statement(period) => (period.end.clone(), period.start.clone().unwrap_or_default()),
-        Kind::BankDocument(date) => (date.clone(), date.clone()),
+        Kind::BankDocument { date, .. } => (date.clone(), date.clone()),
     };
     Reverse((day, start, entry.id))
 }
@@ -168,7 +168,7 @@ mod tests {
             "how": "by_hand",
             "bank": "DNB",
             "account": account,
-            "kind": {"bank_document": date},
+            "kind": {"bank_document": {"date": date}},
         });
         let response = request(app, "POST", &my_money_types::filing_path(id), Some(&how)).await;
         assert_eq!(response.status(), axum::http::StatusCode::NO_CONTENT);
@@ -241,7 +241,7 @@ mod tests {
                             "DNB brukskonto",
                             false,
                             vec![
-                                Kind::BankDocument("2025-02-20".into()),
+                                Kind::bank_document("2025-02-20", None),
                                 statement("2025-01-01", "2025-01-31"),
                             ]
                         ),
@@ -251,7 +251,7 @@ mod tests {
                             vec![statement("2025-01-01", "2025-12-31")]
                         ),
                     ],
-                    vec![Kind::BankDocument("2024-11-02".into())],
+                    vec![Kind::bank_document("2024-11-02", None)],
                 ),
                 (
                     "N26",
@@ -316,7 +316,7 @@ mod tests {
             ),
             ("brev.pdf", false, Some(current))
         );
-        assert_eq!(by_hand.filing.kind, Kind::BankDocument("2025-02-20".into()));
+        assert_eq!(by_hand.filing.kind, Kind::bank_document("2025-02-20", None));
         // The archive leads to the same account.
         let archive: Archive = get_json(&app, ARCHIVE_PATH).await;
         assert_eq!(archive.banks[0].accounts[0].id, current);

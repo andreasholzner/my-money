@@ -1,13 +1,14 @@
-//! The statement archive's documents (US-17 to US-19): each a file under the
+//! The statement archive's documents (US-17 to US-21): each a file under the
 //! archive's folder, and a row saying how it is filed. A recognized statement
 //! is filed under the account whose number its own matches, found anew each
-//! time: converting again replaces the accounts but not the archive. A
+//! time: converting again replaces the accounts but not the archive; so is a
+//! recognized bank document, or under its bank if it names no account. A
 //! document the owner filed by hand is under the account of its name, or
 //! none. A document with no account to be under waits in the list to file.
 
 use std::io::Write;
 
-use my_money_types::{Filing, Kind, Period, Place, ReadStatement};
+use my_money_types::{DocumentType, Filing, Kind, Period, Place, ReadDocument};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::ledger::Ledger;
@@ -33,25 +34,40 @@ pub struct Document {
     pub period_start: Option<String>,
     pub period_end: Option<String>,
     pub date: Option<String>,
+    /// A bank document's type, as [`DocumentType::code`] names it.
+    pub document_type: Option<String>,
 }
 
 impl Document {
-    /// Whether the app read its filing from it: a recognized statement.
+    /// Whether the app read its filing from it: a recognized statement or
+    /// bank document.
     pub fn is_read(&self) -> bool {
         self.filing.as_deref() == Some("read")
+    }
+
+    /// Whether it is a statement the app recognized: one whose number no
+    /// account has is filed by giving an account that number (US-19).
+    pub fn is_read_statement(&self) -> bool {
+        self.is_read() && self.kind.as_deref() == Some("statement")
     }
 
     /// Where it is, with the ledger's `accounts` as they are now.
     pub fn place(&self, accounts: &[Account]) -> Place {
         match self.filing.as_deref() {
             Some("read") => {
-                let (number, iban) = (self.number.clone().unwrap_or_default(), self.iban());
-                match account_of(accounts, &number, iban) {
-                    Some(account) => Place::Filed(Filing {
+                let filed = |account: Option<&Account>| {
+                    Place::Filed(Filing {
                         bank: self.bank.clone().unwrap_or_default(),
-                        account: Some(account.name.clone()),
+                        account: account.map(|account| account.name.clone()),
                         kind: self.kind(),
-                    }),
+                    })
+                };
+                // A bank document that names no account is under its bank.
+                let Some(number) = &self.number else {
+                    return filed(None);
+                };
+                match account_of(accounts, number, self.iban()) {
+                    Some(account) => filed(Some(account)),
                     None => Place::ToFile(self.read()),
                 }
             }
@@ -84,12 +100,12 @@ impl Document {
         })
     }
 
-    /// What the app read of it, if it is a recognized statement.
-    pub fn read(&self) -> Option<ReadStatement> {
-        self.is_read().then(|| ReadStatement {
+    /// What the app read of it, if it recognized it.
+    pub fn read(&self) -> Option<ReadDocument> {
+        self.is_read().then(|| ReadDocument {
             bank: self.bank.clone().unwrap_or_default(),
             number: self.number.clone().unwrap_or_default(),
-            period: self.period(),
+            kind: self.kind(),
         })
     }
 
@@ -106,7 +122,13 @@ impl Document {
 
     fn kind(&self) -> Kind {
         match self.kind.as_deref() {
-            Some("bank_document") => Kind::BankDocument(self.date.clone().unwrap_or_default()),
+            Some("bank_document") => Kind::BankDocument {
+                date: self.date.clone().unwrap_or_default(),
+                document_type: self
+                    .document_type
+                    .as_deref()
+                    .and_then(DocumentType::from_code),
+            },
             _ => Kind::Statement(self.period()),
         }
     }
@@ -188,9 +210,10 @@ fn plain(text: &str) -> String {
         .to_uppercase()
 }
 
-/// Whether an account's number, as KMyMoney has it, is that of a statement
+/// Whether an account's number, as KMyMoney has it, is that of a document
 /// printing `number` and `iban`: spaces and dots don't count, and an account
-/// number matches the IBAN it is contained in (US-18).
+/// number matches the IBAN it is contained in (US-18), as a number printed
+/// without its IBAN matches the account's IBAN it is contained in (US-21).
 pub fn has_number(account: &str, number: &str, iban: &str) -> bool {
     let account = plain(account);
     if account.is_empty() {
@@ -199,8 +222,23 @@ pub fn has_number(account: &str, number: &str, iban: &str) -> bool {
     if account == plain(number) || account == plain(iban) {
         return true;
     }
+    if iban.trim().is_empty() {
+        let number = plain(number);
+        return number.bytes().all(|b| b.is_ascii_digit())
+            && account.len() >= 5
+            && account[..2].bytes().all(|b| b.is_ascii_uppercase())
+            && contained_in(&number, &account);
+    }
     let iban = plain(iban);
     if !account.bytes().all(|b| b.is_ascii_digit()) || iban.len() < 5 {
+        return false;
+    }
+    contained_in(&account, &iban)
+}
+
+/// Whether the account number `digits` is the one within `iban`.
+fn contained_in(digits: &str, iban: &str) -> bool {
+    if digits.is_empty() || iban.len() < 5 {
         return false;
     }
     // The account number within the IBAN: a German one is the last ten
@@ -211,7 +249,7 @@ pub fn has_number(account: &str, number: &str, iban: &str) -> bool {
         _ => &iban[4..],
     };
     let significant = |digits: &str| digits.trim_start_matches('0').to_string();
-    !significant(&account).is_empty() && significant(&account) == significant(contained)
+    !significant(digits).is_empty() && significant(digits) == significant(contained)
 }
 
 /// A document about to be recorded: what is known of it.
@@ -221,22 +259,48 @@ pub struct NewDocument<'a> {
     pub uploaded_name: &'a str,
     /// The hash of its bytes: the same bytes are the same document.
     pub sha256: &'a [u8],
-    /// `read` for a recognized statement, else `None`: to file.
+    /// `read` for a recognized document, else `None`: to file.
     pub filing: Option<&'a str>,
-    /// What the app read of a recognized statement: `statement`, its bank,
-    /// its number as printed, its IBAN and its period. `None` for anything
-    /// else.
+    /// What the app read of a recognized document: `statement` or
+    /// `bank_document`, its bank, the number it prints as printed, the IBAN,
+    /// and a statement's period or a bank document's date and type. `None`
+    /// for anything else.
     pub kind: Option<&'a str>,
     pub bank: Option<&'a str>,
     pub number: Option<&'a str>,
     pub iban: Option<&'a str>,
     pub period: Option<&'a Period>,
+    pub date: Option<&'a str>,
+    pub document_type: Option<DocumentType>,
 }
 
 /// Where a recognized statement goes in the archive: by bank and IBAN,
 /// named for its period, or for its last day if it is the account's first.
 pub fn statement_path(bank: &str, iban: &str, period: &Period) -> String {
     format!("{bank}/{iban}/{}", period_name(period))
+}
+
+/// Where a recognized bank document goes in the archive: by bank and, if it
+/// names one, by the account's number, named for its date and type.
+pub fn bank_document_path(
+    bank: &str,
+    number: Option<&str>,
+    date: &str,
+    document_type: DocumentType,
+) -> String {
+    let name = bank_document_name(date, Some(document_type));
+    match number {
+        Some(number) => format!("{bank}/{}/{name}", folder_name(&plain(number))),
+        None => format!("{bank}/{name}"),
+    }
+}
+
+/// A bank document's file name: its date, and its type if it has one.
+fn bank_document_name(date: &str, document_type: Option<DocumentType>) -> String {
+    match document_type {
+        Some(document_type) => format!("{date}_{}.pdf", document_type.code()),
+        None => format!("{date}.pdf"),
+    }
 }
 
 /// Where a document not filed yet goes: by its content, which is unique.
@@ -257,7 +321,10 @@ fn period_name(period: &Period) -> String {
 pub fn by_hand_path(bank: &str, account: Option<&Account>, kind: &Kind) -> String {
     let name = match kind {
         Kind::Statement(period) => period_name(period),
-        Kind::BankDocument(date) => format!("{date}.pdf"),
+        Kind::BankDocument {
+            date,
+            document_type,
+        } => bank_document_name(date, *document_type),
     };
     let folder = account.map(|account| {
         [&account.iban, &account.number]
@@ -342,8 +409,8 @@ pub async fn store(
     let mut tx = ledger.pool().begin().await?;
     sqlx::query(
         "INSERT INTO document (path, sha256, uploaded_name, uploaded_at, filing, kind, bank, \
-                               number, iban, period_start, period_end) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               number, iban, period_start, period_end, date, document_type) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(path)
     .bind(new.sha256)
@@ -360,6 +427,8 @@ pub async fn store(
     .bind(new.iban)
     .bind(new.period.and_then(|p| p.start.as_deref()))
     .bind(new.period.map(|p| p.end.as_str()))
+    .bind(new.date)
+    .bind(new.document_type.map(DocumentType::code))
     .execute(&mut *tx)
     .await?;
     let moved = target.clone();
@@ -470,6 +539,14 @@ mod tests {
             statement.1
         ));
         assert!(!has_number("", statement.0, statement.1));
+    }
+
+    #[test]
+    fn a_number_printed_without_its_iban_matches_the_accounts_iban() {
+        assert!(has_number("NO91 1226 5604 461", "1226.56.04461", ""));
+        assert!(has_number("1226.56.04461", "12265604461", ""));
+        assert!(!has_number("NO91 1226 5604 462", "1226.56.04461", ""));
+        assert!(!has_number("DE81120300001003088091", "", ""));
     }
 
     #[test]

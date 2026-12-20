@@ -2,8 +2,8 @@
 //! payees and account names are shown as they are, never translated.
 
 use my_money_types::{
-    Filing, GroupKind, Kind, Language, Outcome, Period, Place, ReadStatement, Refusal, ThingToDo,
-    Upstream, Version,
+    DocumentType, Filing, GroupKind, Kind, Language, Outcome, Period, Place, ReadDocument, Refusal,
+    ThingToDo, Upstream, Version,
 };
 
 pub struct Texts {
@@ -117,6 +117,10 @@ pub struct Texts {
     pub kind: &'static str,
     pub statement: &'static str,
     pub bank_document: &'static str,
+    /// What a bank document is about (US-21), and the name of each type,
+    /// in the order of [`DocumentType::ALL`].
+    pub document_type: &'static str,
+    pub document_types: [&'static str; 8],
     pub date: &'static str,
     /// A statement's period: from, left empty for an account's first, and
     /// to.
@@ -263,6 +267,17 @@ const GERMAN: Texts = Texts {
     kind: "Art",
     statement: "Kontoauszug",
     bank_document: "Bankdokument",
+    document_type: "Dokumentart",
+    document_types: [
+        "Steuerbescheinigung",
+        "Entgeltaufstellung",
+        "Depotbericht",
+        "Buchungsmitteilung",
+        "Zinsänderung",
+        "Vertragsänderung",
+        "Bedingungen",
+        "Brief",
+    ],
     date: "Datum",
     period_from: "Von (leer beim ersten Kontoauszug)",
     period_to: "Bis",
@@ -400,6 +415,17 @@ const NORWEGIAN: Texts = Texts {
     kind: "Type",
     statement: "Kontoutskrift",
     bank_document: "Bankdokument",
+    document_type: "Dokumenttype",
+    document_types: [
+        "Årsoppgave",
+        "Gebyroppgave",
+        "Beholdningsoversikt",
+        "Transaksjonsmelding",
+        "Renteendring",
+        "Vilkårsendring",
+        "Vilkår",
+        "Brev",
+    ],
     date: "Dato",
     period_from: "Fra (tom for den første kontoutskriften)",
     period_to: "Til",
@@ -503,41 +529,70 @@ impl Texts {
     }
 
     /// What the app read of a document to file: a statement's bank, number
-    /// and period, which no account has, or that it was not recognized.
-    pub fn read(&self, language: Language, read: &Option<ReadStatement>) -> String {
+    /// and period, or a bank document's bank, number, type and date, which
+    /// no account has; or that it was not recognized.
+    pub fn read(&self, language: Language, read: &Option<ReadDocument>) -> String {
         match read {
             Some(read) => format!(
                 "{} · {} · {}, {}",
                 read.bank,
                 read.number,
-                self.period(language, &read.period),
+                self.when(language, &read.kind),
                 self.no_account_with_number
             ),
             None => self.not_recognized.to_string(),
         }
     }
 
-    /// Bank, account and period or date of a filed document.
+    /// Bank, account and period, or type and date, of a filed document.
     pub fn filing(&self, language: Language, filing: &Filing) -> String {
         let account = filing.account.as_deref().unwrap_or(self.general_documents);
-        let when = match &filing.kind {
-            Kind::Statement(period) => self.period(language, period),
-            Kind::BankDocument(date) => language.format_date(date),
-        };
+        let when = self.when(language, &filing.kind);
         format!("{} · {account} · {when}", filing.bank)
     }
 
+    /// A statement's period; a bank document's type, if it has one, and
+    /// date: "Zinsänderung 25.06.2025".
+    fn when(&self, language: Language, kind: &Kind) -> String {
+        match kind {
+            Kind::Statement(period) => self.period(language, period),
+            Kind::BankDocument {
+                date,
+                document_type: Some(document_type),
+            } => format!(
+                "{} {}",
+                self.document_type_name(*document_type),
+                language.format_date(date)
+            ),
+            Kind::BankDocument { date, .. } => language.format_date(date),
+        }
+    }
+
     /// A document as the archive lists it (US-20): "Kontoauszug
-    /// 01.01.2025–31.01.2025", "Bankdokument 20.02.2025".
+    /// 01.01.2025–31.01.2025", "Zinsänderung 25.06.2025" (US-21), or for a
+    /// bank document of no type "Bankdokument 20.02.2025".
     pub fn entry(&self, language: Language, kind: &Kind) -> String {
         match kind {
             Kind::Statement(period) => {
                 format!("{} {}", self.statement, self.period(language, period))
             }
-            Kind::BankDocument(date) => {
+            Kind::BankDocument {
+                document_type: Some(_),
+                ..
+            } => self.when(language, kind),
+            Kind::BankDocument { date, .. } => {
                 format!("{} {}", self.bank_document, language.format_date(date))
             }
         }
+    }
+
+    /// A bank document's type, by name.
+    pub fn document_type_name(&self, document_type: DocumentType) -> &'static str {
+        let at = DocumentType::ALL
+            .iter()
+            .position(|t| *t == document_type)
+            .expect("every type is one of all");
+        self.document_types[at]
     }
 
     /// A statement's period: "01.01.2025–31.01.2025", or for a first
@@ -711,7 +766,7 @@ mod tests {
                 &Outcome::Filed(Filing {
                     bank: "DNB".into(),
                     account: Some("DNB brukskonto".into()),
-                    kind: Kind::BankDocument("2025-02-20".into()),
+                    kind: Kind::bank_document("2025-02-20", None),
                 })
             ),
             "Abgelegt: DNB · DNB brukskonto · 20.02.2025"
@@ -722,14 +777,52 @@ mod tests {
         );
     }
 
-    fn dkb_read() -> ReadStatement {
-        ReadStatement {
+    fn dkb_read() -> ReadDocument {
+        ReadDocument {
             bank: "DKB".into(),
             number: "1012345678".into(),
-            period: Period {
+            kind: Kind::Statement(Period {
                 start: Some("2023-07-05".into()),
                 end: "2023-10-04".into(),
-            },
+            }),
+        }
+    }
+
+    #[test]
+    fn a_bank_document_says_what_type_it_is_in_either_language() {
+        let interest = Kind::bank_document("2025-06-25", Some(DocumentType::InterestChange));
+        let german = texts(Language::German);
+        assert_eq!(
+            german.entry(Language::German, &interest),
+            "Zinsänderung 25.06.2025"
+        );
+        assert_eq!(
+            german.outcome(
+                Language::German,
+                &Outcome::Filed(Filing {
+                    bank: "DNB".into(),
+                    account: Some("DNB Sparekonto".into()),
+                    kind: interest.clone(),
+                })
+            ),
+            "Abgelegt: DNB · DNB Sparekonto · Zinsänderung 25.06.2025"
+        );
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            norwegian.outcome(
+                Language::Norwegian,
+                &Outcome::ToFile(Some(ReadDocument {
+                    bank: "DNB".into(),
+                    number: "1234.70.22223".into(),
+                    kind: Kind::bank_document("2024-07-10", Some(DocumentType::Letter)),
+                }))
+            ),
+            "Til arkivering: DNB · 1234.70.22223 · Brev 10.07.2024, ingen konto med dette nummeret"
+        );
+        for language in [Language::German, Language::Norwegian] {
+            let names: std::collections::HashSet<_> =
+                texts(language).document_types.into_iter().collect();
+            assert_eq!(names.len(), DocumentType::ALL.len(), "{language:?}");
         }
     }
 
@@ -809,7 +902,7 @@ mod tests {
             "Kontoauszug 01.01.2025–31.01.2025"
         );
         assert_eq!(
-            german.entry(Language::German, &Kind::BankDocument("2025-02-20".into())),
+            german.entry(Language::German, &Kind::bank_document("2025-02-20", None)),
             "Bankdokument 20.02.2025"
         );
         let norwegian = texts(Language::Norwegian);

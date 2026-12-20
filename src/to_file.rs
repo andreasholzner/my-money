@@ -7,7 +7,9 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use my_money_types::{AccountChoice, DocumentToFile, FileAs, FilingProblem, Kind, Period, ToFile};
+use my_money_types::{
+    AccountChoice, DocumentToFile, DocumentType, FileAs, FilingProblem, Kind, Period, ToFile,
+};
 
 use crate::archive;
 use crate::ledger::Ledger;
@@ -136,7 +138,7 @@ async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result
             bank,
             account,
             kind,
-        } if !document.is_read() => {
+        } if !document.is_read_statement() => {
             by_hand(
                 ledger,
                 &document,
@@ -147,10 +149,10 @@ async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result
             )
             .await
         }
-        FileAs::UnderAccount { account } if document.is_read() => {
+        FileAs::UnderAccount { account } if document.is_read_statement() => {
             under_account(ledger, &document, &accounts, &account).await
         }
-        FileAs::NewAccount { name } if document.is_read() => {
+        FileAs::NewAccount { name } if document.is_read_statement() => {
             new_account(ledger, &document, &accounts, name.trim()).await
         }
         _ => Ok(Err(FilingProblem::Invalid.into())),
@@ -185,7 +187,7 @@ async fn new_account(
     .await?;
     // Read again: the ledger keeps only how a statement is filed.
     let pdf = tokio::fs::read(ledger.archive_dir().join(&first.path)).await?;
-    let read = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?;
+    let read = tokio::task::spawn_blocking(move || recognition::recognize_statement(&pdf)).await?;
     let Some(opening) = read.and_then(|statement| statement.opening) else {
         return Ok(Err(FilingProblem::NoOpeningBalance.into()));
     };
@@ -249,9 +251,10 @@ async fn under_account(
     Ok(Ok(()))
 }
 
-/// Files a document the app did not recognize as the owner says: under
-/// `bank`, the account named `account` or none, as `kind`. Only filed: a
-/// statement filed by hand is never imported.
+/// Files a document the app did not recognize, or a bank document it did
+/// whose number no account has (US-21), as the owner says: under `bank`, the
+/// account named `account` or none, as `kind`. Only filed: a statement filed
+/// by hand is never imported.
 async fn by_hand(
     ledger: &Ledger,
     document: &archive::Document,
@@ -275,25 +278,36 @@ async fn by_hand(
                     .as_deref()
                     .is_none_or(|s| is_date(s) && s <= end.as_str())
         }
-        Kind::BankDocument(date) => is_date(date),
+        Kind::BankDocument { date, .. } => is_date(date),
     };
     if bank.is_empty() || !dates_fit {
         return Ok(Err(FilingProblem::Invalid.into()));
     }
     let path = archive::free_path(ledger, &archive::by_hand_path(bank, account, &kind)).await?;
-    let (kind_name, start, end, date) = match &kind {
+    let (kind_name, start, end, date, document_type) = match &kind {
         Kind::Statement(period) => (
             "statement",
             period.start.as_deref(),
             Some(period.end.as_str()),
             None,
+            None,
         ),
-        Kind::BankDocument(date) => ("bank_document", None, None, Some(date.as_str())),
+        Kind::BankDocument {
+            date,
+            document_type,
+        } => (
+            "bank_document",
+            None,
+            None,
+            Some(date.as_str()),
+            document_type.map(DocumentType::code),
+        ),
     };
     archive::move_file(ledger, &document.path, &path, || async {
         sqlx::query(
             "UPDATE document SET filing = 'by_hand', kind = ?, bank = ?, account = ?, \
-                                 period_start = ?, period_end = ?, date = ?, path = ? \
+                                 period_start = ?, period_end = ?, date = ?, document_type = ?, \
+                                 path = ? \
              WHERE id = ?",
         )
         .bind(kind_name)
@@ -302,6 +316,7 @@ async fn by_hand(
         .bind(start)
         .bind(end)
         .bind(date)
+        .bind(document_type)
         .bind(&path)
         .bind(document.id)
         .execute(ledger.pool())
@@ -366,8 +381,8 @@ mod tests {
     use crate::test_app::*;
     use axum::http::{StatusCode, header};
     use my_money_types::{
-        AccountChoice, Filing, FilingProblem, Kind, Outcome, Period, Place, ReadStatement,
-        TO_FILE_PATH, ToFile,
+        AccountChoice, DocumentType, Filing, FilingProblem, Kind, Outcome, Period, Place,
+        ReadDocument, TO_FILE_PATH, ToFile,
     };
 
     /// The accounts without DKB's number, so its statements wait to be
@@ -379,14 +394,14 @@ mod tests {
         accounts
     }
 
-    fn dkb_read() -> ReadStatement {
-        ReadStatement {
+    fn dkb_read() -> ReadDocument {
+        ReadDocument {
             bank: "DKB".into(),
             number: "1012345678".into(),
-            period: Period {
+            kind: Kind::Statement(Period {
                 start: Some("2023-07-05".into()),
                 end: "2023-10-04".into(),
-            },
+            }),
         }
     }
 
@@ -560,7 +575,7 @@ mod tests {
             "how": "by_hand",
             "bank": "DNB",
             "account": "DNB brukskonto",
-            "kind": {"bank_document": "2025-02-20"},
+            "kind": {"bank_document": {"date": "2025-02-20"}},
         });
         assert_eq!(
             file(&app, ids[0], as_bank_document.clone()).await.0,
@@ -607,9 +622,56 @@ mod tests {
                 place: Place::Filed(Filing {
                     bank: "DNB".into(),
                     account: Some("DNB brukskonto".into()),
-                    kind: Kind::BankDocument("2025-02-20".into()),
+                    kind: Kind::bank_document("2025-02-20", None),
                 }),
                 file: "brev.pdf".into(),
+            }
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_recognized_bank_document_of_an_account_the_ledger_lacks_is_filed_by_hand_with_its_type()
+     {
+        let app = app(&history(without_dkb())).await;
+        upload(&app, &[("fastrente.pdf", &document_sample("dnb-letter"))]).await;
+        let list = to_file(&app).await;
+        let id = list.documents[0].id;
+        assert_eq!(
+            list.documents[0].read,
+            Some(ReadDocument {
+                bank: "DNB".into(),
+                number: "1234.70.22223".into(),
+                kind: Kind::bank_document("2024-07-10", Some(DocumentType::Letter)),
+            })
+        );
+
+        // Not a statement: no account takes its number.
+        let under_account = serde_json::json!({"how": "under_account", "account": "Bargeld"});
+        assert_eq!(
+            file(&app, id, under_account).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let by_hand = serde_json::json!({
+            "how": "by_hand",
+            "bank": "DNB",
+            "account": null,
+            "kind": {"bank_document": {"date": "2024-07-10", "document_type": "letter"}},
+        });
+        assert_eq!(file(&app, id, by_hand).await.0, StatusCode::NO_CONTENT);
+
+        assert!(to_file(&app).await.documents.is_empty());
+        assert_eq!(archive(&app).await, vec!["DNB/2024-07-10_letter.pdf"]);
+        let lines = upload(&app, &[("fastrente.pdf", &document_sample("dnb-letter"))]).await;
+        assert_eq!(
+            lines[0].outcome,
+            Outcome::AlreadyThere {
+                place: Place::Filed(Filing {
+                    bank: "DNB".into(),
+                    account: None,
+                    kind: Kind::bank_document("2024-07-10", Some(DocumentType::Letter)),
+                }),
+                file: "fastrente.pdf".into(),
             }
         );
         app.ledger.close().await.unwrap();
@@ -631,7 +693,7 @@ mod tests {
         let dkb_id = id_of(&app, &sample("dkb-new")).await;
         let filed_id = id_of(&app, &sample("dnb-current")).await;
         let by_hand = |bank: &str, account: Option<&str>, kind: serde_json::Value| serde_json::json!({"how": "by_hand", "bank": bank, "account": account, "kind": kind});
-        let day = serde_json::json!({"bank_document": "2025-02-20"});
+        let day = serde_json::json!({"bank_document": {"date": "2025-02-20"}});
         let invalid = (
             StatusCode::UNPROCESSABLE_ENTITY,
             serde_json::to_string(&FilingProblem::Invalid).unwrap(),
@@ -643,7 +705,7 @@ mod tests {
             by_hand(
                 "DNB",
                 None,
-                serde_json::json!({"bank_document": "2025-02-30"}),
+                serde_json::json!({"bank_document": {"date": "2025-02-30"}}),
             ),
             by_hand(
                 "DNB",
@@ -824,7 +886,7 @@ mod tests {
                 "how": "by_hand",
                 "bank": "DNB",
                 "account": account,
-                "kind": {"bank_document": "2025-02-20"},
+                "kind": {"bank_document": {"date": "2025-02-20"}},
             })
         };
         file(&app, ids[0], under(Some("Bargeld"))).await;
@@ -850,7 +912,7 @@ mod tests {
                 Some(Filing {
                     bank: "DNB".into(),
                     account: Some("Bargeld".into()),
-                    kind: Kind::BankDocument("2025-02-20".into()),
+                    kind: Kind::bank_document("2025-02-20", None),
                 })
             )]
         );

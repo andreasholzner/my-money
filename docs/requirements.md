@@ -61,7 +61,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-18](#us-18--recognize-uploaded-documents)                | ✅    | Recognize uploaded documents                | [Statements](#statements)         |
 | [US-19](#us-19--ask-when-recognition-fails)                  | ✅    | Ask when recognition fails                  | [Statements](#statements)         |
 | [US-20](#us-20--statement-archive)                           | ✅    | Statement archive                           | [Statements](#statements)         |
-| [US-21](#us-21--file-bank-documents)                         | 📋    | File bank documents                         | [Statements](#statements)         |
+| [US-21](#us-21--file-bank-documents)                         | 🚧    | File bank documents                         | [Statements](#statements)         |
 | [US-22](#us-22--refile-a-document)                           | 📋    | Refile a document                           | [Statements](#statements)         |
 | [US-23](#us-23--import-dnb-current-account-statements)       | 📋    | Import DNB current account statements       | [Statements](#statements)         |
 | [US-24](#us-24--import-dnb-savings-account-statements)       | 📋    | Import DNB savings account statements       | [Statements](#statements)         |
@@ -439,7 +439,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-21 — File bank documents
 
-**Planned 📋** — As the owner, I want other documents from my banks stored and filed by bank and account, without being read, so all my finance documents are in one place.
+**In progress 🚧** — As the owner, I want other documents from my banks stored and filed by bank and account, without being read, so all my finance documents are in one place.
 
 **Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per type; the real documents never go into the repo.
 - Bank documents of DNB, N26 and DKB are recognized on upload: the bank, the account if the document names one, the date, and a type such as annual tax summary, depot report, change of terms or letter, as found in the owner's folder. What they say is not read.
@@ -448,7 +448,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - The rule for what is already there (US-18) applies as for statements.
 - Run locally over the owner's folder of real documents, the bank documents of these banks are listed as recognized, with their filing, or as left to file; the owner looks through the list and finds nothing filed wrong.
 
-**Notes:** Reshaped to the bank documents of the banks whose statements US-18 recognizes; those of all other banks follow in US-79 (owner, 2026-12-19). DKB's credit card statements are statements of the card account, not bank documents; they come with US-79.
+**Notes:** Reshaped to the bank documents of the banks whose statements US-18 recognizes; those of all other banks follow in US-79 (owner, 2026-12-19). DKB's credit card statements are statements of the card account, not bank documents; they come with US-79. The types, as found in the owner's folder: tax summary, fee statement, depot report, transaction notice, interest change, change of terms, terms and conditions, letter (owner, 2026-12-20). A recognized bank document naming an account that no account of the ledger has goes into the list of documents to file, like a statement (owner, 2026-12-20). Only the same bytes count as already there for a bank document: two documents of one bank, account, type and day may differ, and the same one in German and English is kept twice (owner, 2026-12-20).
 
 ### US-22 — Refile a document
 

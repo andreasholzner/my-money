@@ -1,0 +1,48 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 503 >>
+stream
+BT /F1 9 Tf 11 TL 40 800 Td
+(Herrn) Tj T*
+(Max Mustermann) Tj T*
+(Musterstraﬂe 1) Tj T*
+(12345 Musterstadt) Tj T*
+(14460 Potsdam) Tj T*
+( Kontakt & Notfallservice:) Tj T*
+(Tel.: 030 120 300 00) Tj T*
+(www.DKB.de) Tj T*
+(Seite 1 von 2) Tj T*
+(Ihre Abrechnung vom 22.08.2016 bis 22.09.2016) Tj T*
+( Karteninhaber: Max Mustermann) Tj T*
+(4748 43XX XXXX 1234DKB-VISA-Card:) Tj T*
+(Abrechnungsdatum: 22. September 2016) Tj T*
+(Saldo letzte Abrechnung22.08.16 -100,00) Tj T*
+(Deutsche Kreditbank AG) Tj T*
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000338 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+891
+%%EOF

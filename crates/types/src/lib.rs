@@ -594,11 +594,12 @@ pub struct UploadLine {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
-    /// Recognized and filed in the statement archive (US-18).
+    /// Recognized and filed in the statement archive (US-18, US-21).
     Filed(Filing),
     /// Kept whole, in the list of documents to file (US-19): what the app
-    /// read of it, if it is a statement whose number belongs to no account.
-    ToFile(Option<ReadStatement>),
+    /// read of it, if it is a statement or bank document whose number
+    /// belongs to no account.
+    ToFile(Option<ReadDocument>),
     /// The same file, or a statement of the same account and period, is
     /// kept already: this one, uploaded as `file`, is not kept.
     AlreadyThere { place: Place, file: String },
@@ -612,7 +613,7 @@ pub enum Outcome {
 pub enum Place {
     Filed(Filing),
     /// In the list, with what the app read of it, if anything.
-    ToFile(Option<ReadStatement>),
+    ToFile(Option<ReadDocument>),
 }
 
 /// Why an uploaded file was not kept.
@@ -639,18 +640,91 @@ pub struct Filing {
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Statement(Period),
-    /// Any other document of a bank, of one day (`YYYY-MM-DD`).
-    BankDocument(String),
+    /// Any other document of a bank, of one day (`YYYY-MM-DD`), of a type
+    /// (US-21) if the app recognized it or the owner gave one.
+    BankDocument {
+        date: String,
+        #[serde(default)]
+        document_type: Option<DocumentType>,
+    },
 }
 
-/// What the app read of a statement whose number belongs to no account.
+impl Kind {
+    /// A bank document of `date` and `document_type`.
+    pub fn bank_document(date: &str, document_type: Option<DocumentType>) -> Kind {
+        Kind::BankDocument {
+            date: date.into(),
+            document_type,
+        }
+    }
+}
+
+/// What a bank document is about (US-21), as found in the owner's folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentType {
+    /// What the bank reports to the tax authorities for a year:
+    /// Steuerbescheinigung, årsoppgave.
+    TaxSummary,
+    /// The fees and interest of a year or quarter: Entgeltaufstellung,
+    /// gebyroppgave.
+    FeeStatement,
+    /// What a depot holds: Halvårsoppgave, Beholdningsoversikt.
+    DepotReport,
+    /// One payment in or out, or a trade: Melding om kreditering.
+    TransactionNotice,
+    /// A change of an account's or a loan's interest rate.
+    InterestChange,
+    /// A change of the terms, prices or conditions of the bank's services.
+    ChangeOfTerms,
+    /// Terms, price lists and information sheets as such.
+    TermsAndConditions,
+    /// Anything else the bank wrote.
+    Letter,
+}
+
+impl DocumentType {
+    /// Every type, in the order the app offers them.
+    pub const ALL: [DocumentType; 8] = [
+        DocumentType::TaxSummary,
+        DocumentType::FeeStatement,
+        DocumentType::DepotReport,
+        DocumentType::TransactionNotice,
+        DocumentType::InterestChange,
+        DocumentType::ChangeOfTerms,
+        DocumentType::TermsAndConditions,
+        DocumentType::Letter,
+    ];
+
+    /// Its name in code and in the ledger: `tax_summary`.
+    pub fn code(self) -> &'static str {
+        match self {
+            DocumentType::TaxSummary => "tax_summary",
+            DocumentType::FeeStatement => "fee_statement",
+            DocumentType::DepotReport => "depot_report",
+            DocumentType::TransactionNotice => "transaction_notice",
+            DocumentType::InterestChange => "interest_change",
+            DocumentType::ChangeOfTerms => "change_of_terms",
+            DocumentType::TermsAndConditions => "terms_and_conditions",
+            DocumentType::Letter => "letter",
+        }
+    }
+
+    /// The type with this [`DocumentType::code`].
+    pub fn from_code(code: &str) -> Option<DocumentType> {
+        DocumentType::ALL.into_iter().find(|t| t.code() == code)
+    }
+}
+
+/// What the app read of a recognized document whose number belongs to no
+/// account: a statement (US-18) or a bank document (US-21).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ReadStatement {
-    /// The bank's name, as the app recognizes its statements.
+pub struct ReadDocument {
+    /// The bank's name, as the app recognizes its documents.
     pub bank: String,
-    /// As the statement prints it.
+    /// The account's number, as the document prints it.
     pub number: String,
-    pub period: Period,
+    pub kind: Kind,
 }
 
 /// The list of documents to file (US-19), with what filing one offers.
@@ -672,8 +746,9 @@ pub struct DocumentToFile {
     pub file: String,
     /// In UTC as RFC 3339 to the second.
     pub uploaded_at: String,
-    /// A statement whose number belongs to no account: what the app read.
-    pub read: Option<ReadStatement>,
+    /// A recognized document whose number belongs to no account: what the
+    /// app read.
+    pub read: Option<ReadDocument>,
     /// How it was filed by hand, under an account the ledger has no more.
     pub was: Option<Filing>,
 }

@@ -1,6 +1,6 @@
-// US-17, US-18, US-19: several statements chosen at once on the upload
-// screen, each recognized and filed under the account with its number, or
-// kept to file, one line per file. The phone's own file picker is checked by
+// US-17, US-18, US-19, US-21: several statements and a bank document chosen
+// at once on the upload screen, each recognized and filed under the account
+// with its number, or kept to file, one line per file. The phone's own file picker is checked by
 // the owner. What is kept to file is filed in to-file.spec.ts.
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -8,7 +8,8 @@ import { ACCOUNTS } from "../fixture";
 import { REPO } from "../server";
 
 const sample = (name: string) => path.join(REPO, "testdata", "statements", `${name}.pdf`);
-const letter = path.join(REPO, "testdata", "documents", "letter.pdf");
+const document = (name: string) => path.join(REPO, "testdata", "documents", `${name}.pdf`);
+const letter = document("letter");
 
 test("the menu leads to the upload screen, where a batch gets a line per file", async ({ page }) => {
   await page.goto("/");
@@ -19,7 +20,13 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
 
   await page
     .getByLabel("PDFs auswählen")
-    .setInputFiles([sample("dnb-current"), sample("n26"), sample("dnb-savings"), letter]);
+    .setInputFiles([
+      sample("dnb-current"),
+      sample("n26"),
+      sample("dnb-savings"),
+      letter,
+      document("n26-fee-statement"),
+    ]);
 
   const lines = page.locator(".upload-lines li");
   await expect(lines).toHaveText([
@@ -27,6 +34,7 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
     "n26.pdfAbgelegt: N26 · N26 Konto · 01.01.2025–31.01.2025",
     "dnb-savings.pdfZum Ablegen: DNB · 1234.60.11112 · 01.01.2025–31.12.2025, kein Konto mit dieser Nummer",
     "letter.pdfZum Ablegen: nicht erkannt",
+    "n26-fee-statement.pdfAbgelegt: N26 · N26 Konto · Entgeltaufstellung 17.03.2025",
   ]);
   await expect(lines.nth(0)).toHaveClass("filed");
   await expect(lines.nth(2)).toHaveClass("to-file");

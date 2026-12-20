@@ -68,6 +68,22 @@ them:
 Otherwise it names each PDF that failed, and why. Run it after a change to the recognizer, and
 after adding a missing account number in KMyMoney.
 
+### The check on the real documents (US-21)
+
+The bank documents (tax summaries, fee statements, letters, …) are checked the same way, on the
+folders of all of DNB's, N26's and DKB's documents, statements included, in `MY_MONEY_DOCUMENTS`:
+
+```sh
+MY_MONEY_DOCUMENTS="<DNB folder>:<N26 folder>:<DKB folder>" \
+MY_MONEY_KMYMONEY=data/Penger.kmy MY_MONEY_MAPPING=data/categories.toml \
+    cargo test --release --lib real_bank_documents -- --ignored --nocapture
+```
+
+It prints a line for every PDF that is not a statement the app recognized: filed, with its bank,
+account (or "the bank's own"), type and date; or "LEFT TO FILE", with what the app read of it if
+it names an account the ledger does not have. Look through the list for anything filed wrong. It
+passes unless a PDF is refused, or one is filed as a statement it did not recognize.
+
 Note that `./data` also holds the KMyMoney file; the app only adds `ledger.db` and `archive/`
 beside it. Set `MY_MONEY_DATA_DIR` to keep a trial run apart.
 
