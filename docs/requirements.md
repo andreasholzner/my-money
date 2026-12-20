@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-23–US-49, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-23–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -120,6 +120,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-77](#us-77--reload-into-a-new-deployment)                | ✅    | Reload into a new deployment                | [Platform](#platform)             |
 | [US-78](#us-78--remind-of-commits-not-deployed)              | ✅    | Remind of commits not deployed              | [Platform](#platform)             |
 | [US-79](#us-79--recognize-documents-of-all-banks)            | 📋    | Recognize documents of all banks            | [Statements](#statements)         |
+| [US-80](#us-80--accounts-without-imported-statements)        | 📋    | Accounts without imported statements        | [Transfers](#transfers)           |
+| [US-81](#us-81--import-bhw-statements)                       | ⏳    | Import BHW statements                       | [Statements](#statements)         |
 
 ### Maintaining this file
 
@@ -575,6 +577,12 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Notes:** The owner's vision: every bank-related document in the app (owner, 2026-12-19). Split off from US-18, which recognizes only statements of DNB, N26 and DKB (owner, 2026-12-19). The owner's folder holds about 1,800 PDFs: by far most from ING Diba, Minveo, DKB, DNB, HypoVereinsbank and 1822direkt, then BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot; statements, credit card statements, annual tax summaries, depot reports and letters. Best done one sender at a time, the largest first; anything still unrecognized is filed by asking (US-19). The bank documents of DNB, N26 and DKB are US-21. Only filed here: checking old statements against the converted history is US-63. Tax papers and other documents not from a bank are not covered.
 
+### US-81 — Import BHW statements
+
+**Backlog ⏳** — As the owner, I want transactions imported from BHW statements, so the BHW Dispo maXX account needs no transfers derived from other accounts.
+
+**Notes:** The owner intends to write this importer later; until then BHW Dispo maXX is an account without imported statements (US-80) (owner, 2026-12-20).
+
 ## Reconciliation
 
 ### US-31 — Check a statement's completeness
@@ -723,29 +731,81 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want the two legs of a transfer between my accounts in the same currency matched automatically when unambiguous, so transfers are not counted as income or spending.
 
+**Acceptance criteria:**
+- Money going out of one of the owner's accounts and the same amount coming into another of them, in the same currency, with booking dates at most 5 days apart, are matched as one transfer when exactly one candidate fits on each side.
+- An automatic transfer is marked as such. Neither leg counts as income or spending, gets a payee or a category, or goes to the review list (US-40).
+- Where more than one candidate fits, the legs are proposed as a transfer instead (US-47).
+- Matching runs whenever a statement is imported, replaced or read again; a leg is in at most one transfer.
+
 ### US-45 — Exchange rates on demand
 
 **Planned 📋** — As the owner, I want exchange rates fetched when a view needs them and kept, so conversions work without a schedule.
 
+**Acceptance criteria:**
+- Exchange rates come from Norges Bank, whose daily rates are against NOK. A rate is fetched when a match or a view needs it and kept for good; a day without a rate (weekend, holiday) uses the last banking day before it.
+- Without a connection, what needs a missing rate says so and works again once the rate can be fetched.
+
 **Decisions:** US-45 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
+
+**Notes:** Norges Bank rather than the ECB, as the main account is in NOK (owner, 2026-12-20).
 
 ### US-46 — Match transfers between currencies
 
 **Planned 📋** — As the owner, I want the two legs of a NOK↔EUR transfer matched automatically when their amounts fit the day's exchange rate and there is only one candidate, so cross-currency transfers need no work.
 
+**Acceptance criteria:**
+- Money going out of one of the owner's accounts in one currency and coming into another in a different one, with booking dates at most 5 days apart, is matched as one transfer when the two amounts are within 3% of each other at the reference rate of the day the money left (US-45), and exactly one candidate fits on each side.
+- Otherwise, with more candidates or a larger difference, the legs are proposed as a transfer (US-47).
+
+**Notes:** Rare: seven in all of KMyMoney, recently DKB to DNB in 2022 and twice in 2025 (owner, 2026-12-20).
+
 ### US-47 — Review proposed transfers
 
 **Planned 📋** — As the owner, I want to confirm or reject a proposed transfer when the match is ambiguous, so wrong matches are not made silently.
+
+**Acceptance criteria:**
+- A list of the proposed transfers shows each leg with its candidates; one is confirmed, or all are rejected. A rejected leg goes to the review list as income or spending (US-40).
+- Two transactions can also be joined into a transfer by hand, and a transfer can be undone; both legs then go to the review list.
+- In the review list, a transaction can be set to a transfer to one of the owner's accounts instead of a category. This is remembered per payee like a category (US-38, US-39), so the next such transaction is matched by itself.
+- The things to do have a line with the number of proposed transfers, leading to the list.
 
 ### US-48 — Open transfers
 
 **Planned 📋** — As the owner, I want a transfer leg whose other statement is not imported yet kept as an open transfer, so it is neither income nor spending meanwhile.
 
+**Acceptance criteria:**
+- A leg is an open transfer when the other party's account number or IBAN in it (US-23) is one of the owner's accounts, or when its payee was set to a transfer to an own account before (US-47); its other leg is not imported yet.
+- An open transfer counts neither as income nor as spending; the transaction list shows it as a transfer to that account with the other leg missing.
+- Once a statement of the other account is imported, its other leg is matched to it by the rules of US-44 and US-46.
+- The things to do have a line with the number of open transfers older than 14 days, leading to their list.
+- A transfer to an account without imported statements is never open: its other leg is derived at once (US-80).
+
 ### US-49 — Record the exchange cost
 
 **Planned 📋** — As the owner, I want the exchange cost of a cross-currency transfer recorded as spending under its own category, so the bank's exchange rate does not make money vanish.
 
-**Notes:** As done in KMyMoney.
+**Acceptance criteria:**
+- For every transfer between currencies from 2025 on, the exchange cost is the difference between the incoming leg and the outgoing leg valued at the reference rate of the day the money left (US-45). It is spending in the currency of the outgoing leg; a rare gain is negative spending.
+- It is under the category "Wechselkurskosten" / "Vekslingskostnad", which the app creates and which can be renamed like any other (US-43).
+- It is derived: never entered, and computed again whenever the transfer or the rate changes. It shows with the transfer's details.
+- The converted history stays as it is, without exchange costs.
+
+**Notes:** KMyMoney recorded no exchange cost: it kept the rate the bank used, and has no category for it (owner, 2026-12-20).
+
+### US-80 — Accounts without imported statements
+
+**Planned 📋** — As the owner, I want transfers to an account whose statements are not imported booked on that account too, so its balance stays right without statements.
+
+**Acceptance criteria:**
+- An account can be marked "no statements imported" on its page.
+- A transfer to or from such an account, matched or confirmed from the other account's statement (US-44–US-47), also books the leg on it, marked as derived from that statement.
+- When such an account is closed and its balance is not zero, the remainder is booked on the closing date as the account's result, a gain or a loss, under a category the owner chooses once, and marked as derived. The closing date is that of the last transfer out, or one the owner sets.
+- When statements of such an account are imported later, its derived legs give way to the imported transactions from the first imported statement's period on, with interpretations carried over as in US-27.
+- Transactions are never entered by hand.
+
+**Decisions:** US-80 → [ADR-0008](adr/0008-facts-come-only-from-statements.md)
+
+**Notes:** For BHW Dispo maXX until its importer exists (US-81), the DNB ASK until step 4 (US-55), and the Minveo depot, a robo-advisor whose own transactions KMyMoney never held: only the money paid in and out, and at closing in 2025 the gain as one entry. Entering transactions by hand was discussed and dropped: the closing remainder is the only thing missing, and it follows from the facts (owner, 2026-12-20).
 
 ## Looking back
 
