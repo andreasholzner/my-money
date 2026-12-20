@@ -410,7 +410,9 @@ mod tests {
         let accounts: Vec<_> = lines
             .iter()
             .map(|line| match &line.outcome {
-                Outcome::Filed(filing) => filing.account.as_deref().unwrap(),
+                Outcome::Filed(filing) | Outcome::Imported { filing, .. } => {
+                    filing.account.as_deref().unwrap()
+                }
                 other => panic!("{} is not filed: {other:?}", line.file),
             })
             .collect();

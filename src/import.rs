@@ -46,7 +46,7 @@ pub struct PrintedTransaction {
 }
 
 /// Every importer there is, as recorded with a statement none of them reads
-/// (US-24–US-26 add theirs): it is read again once there are others.
+/// (US-25 and US-26 add theirs): it is read again once there are others.
 const IMPORTERS: &str = dnb::IMPORTER;
 
 /// What the importer of `pdf`'s kind of statement reads of it; `None` if
@@ -72,7 +72,7 @@ mod tests {
 
     fn read_in_full(pdf: &[u8]) -> StatementRead {
         let reading = read(pdf).expect("an importer for it");
-        assert_eq!(reading.importer, "dnb-1");
+        assert_eq!(reading.importer, "dnb-2");
         reading.result.expect("read in full")
     }
 
@@ -279,9 +279,117 @@ mod tests {
         );
     }
 
+    /// A transaction's booking date, amount and statement text.
+    type Booked<'a> = (&'a str, i64, &'a str);
+
+    /// What `read` gives of a statement: its number, balances, and each
+    /// transaction's booking date, amount and statement text.
+    fn summary(read: &StatementRead) -> (Option<i64>, i64, i64, Vec<Booked<'_>>) {
+        (
+            read.number,
+            read.opening.amount,
+            read.closing.amount,
+            read.transactions
+                .iter()
+                .map(|t| (t.booking_date.as_str(), t.amount, t.statement_text.as_str()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_dnb_sparekonto_pluss_statement_over_a_year_is_read() {
+        let read = read_in_full(&sample("dnb-savings"));
+
+        assert_eq!(
+            summary(&read),
+            (
+                Some(1),
+                100_000_00,
+                152_250_00,
+                vec![
+                    (
+                        "2025-04-01",
+                        50_000_00,
+                        "Kontoregulering nr. 301\nMobil Overføring"
+                    ),
+                    ("2025-09-11", 1_200_000_00, "Lån"),
+                    (
+                        "2025-09-11",
+                        -1_250_000_00,
+                        "Giro\nEksempel Eiendomsmegling AS"
+                    ),
+                    ("2025-12-31", 52_250_00, "Renter"),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn a_dnb_sparekonto_statement_is_read() {
+        let read = read_in_full(&sample("dnb-sparekonto"));
+
+        assert_eq!(
+            summary(&read),
+            (
+                Some(1),
+                100_000_00,
+                152_250_00,
+                vec![
+                    (
+                        "2025-06-30",
+                        -3_120_45,
+                        "Kontoregulering nr. 302\nOverføring Mellom Egne Konti"
+                    ),
+                    (
+                        "2025-07-22",
+                        170_000_00,
+                        "Kontoregulering nr.1234567\nDNB Bank Asa\n7654321"
+                    ),
+                    (
+                        "2025-10-02",
+                        -120_000_00,
+                        "Overføring innland nr. 303\nKari Nordmann"
+                    ),
+                    ("2025-12-31", 5_370_45, "Renter"),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn a_dnb_fastrenteinnskudd_statement_of_a_new_account_is_read() {
+        let read = read_in_full(&sample("dnb-fastrente"));
+
+        assert_eq!(
+            summary(&read),
+            (
+                Some(1),
+                0,
+                76_538_63,
+                vec![
+                    (
+                        "2025-06-07",
+                        75_000_00,
+                        "Overføring innland\nKari Nordmann\nFastrenteinnskudd"
+                    ),
+                    ("2025-12-01", 1_538_63, "Renter"),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn credited_interest_keeps_its_value_date_in_the_next_year() {
+        let read = read_in_full(&sample("dnb-savings"));
+
+        let mut interest = line("2025-12-31", "2025-12-31", 52_250_00, "Renter", "122897000");
+        interest.facts.value_date = Some("2026-01-01".into());
+        assert_eq!(read.transactions[3], interest);
+    }
+
     #[test]
     fn statements_without_an_importer_are_not_read() {
-        for name in ["dnb-savings", "dnb-sparekonto", "n26", "dkb-new", "dkb-old"] {
+        for name in ["n26", "dkb-new", "dkb-old"] {
             assert_eq!(read(&sample(name)), None, "{name}");
         }
         assert_eq!(read(b"not a PDF"), None);

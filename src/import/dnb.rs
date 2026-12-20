@@ -8,8 +8,10 @@
 //! tjenester og omkostninger".
 //!
 //! The money account of the aksjesparekonto is read the same way: DNB
-//! labelled it a Brukskonto from March 2025 on. Savings accounts are not
-//! read yet (US-24).
+//! labelled it a Brukskonto from March 2025 on. So are the statements of
+//! savings accounts (US-24), Sparekonto, Sparekonto Pluss and
+//! Fastrenteinnskudd, though they cover up to a year: their table is the
+//! same.
 
 use std::sync::LazyLock;
 
@@ -22,12 +24,18 @@ use crate::recognition::amount;
 
 /// The importer and its version, recorded with every statement it reads:
 /// raised whenever what it reads changes (US-28).
-pub const IMPORTER: &str = "dnb-1";
+pub const IMPORTER: &str = "dnb-2";
 
 /// How far a word may stand from its column's edge, in points.
 const SLACK: f64 = 2.0;
 
-/// What `rows` say, if they are a DNB statement of a current account.
+/// The kinds of account, as a statement's heading names them, whose
+/// statements are read: "sparekonto" takes in "Sparekonto Pluss" and the
+/// "Aksjesparekonto" too.
+const KINDS: &[&str] = &["brukskonto", "sparekonto", "fastrenteinnskudd"];
+
+/// What `rows` say, if they are a DNB statement of a current or savings
+/// account.
 pub fn read(rows: &[Row]) -> Option<Reading> {
     if !rows.iter().any(|row| row.text().contains("DNBANOKKXXX")) {
         return None;
@@ -37,17 +45,17 @@ pub fn read(rows: &[Row]) -> Option<Reading> {
             .strip_prefix("Kontoutskrift for")
             .map(str::to_lowercase)
     })?;
-    if !(heading.contains("brukskonto") || heading.contains("aksjesparekonto")) {
+    if !KINDS.iter().any(|kind| heading.contains(kind)) {
         return None;
     }
     Some(Reading {
         importer: IMPORTER,
-        result: read_current_account(rows),
+        result: read_statement(rows),
     })
 }
 
 /// The statement `rows` are, read in full, or why not.
-fn read_current_account(rows: &[Row]) -> Result<StatementRead, ImportProblem> {
+fn read_statement(rows: &[Row]) -> Result<StatementRead, ImportProblem> {
     let texts: Vec<String> = rows.iter().map(Row::text).collect();
     let after = |label: &str| {
         texts

@@ -498,7 +498,7 @@ mod tests {
                 opening: nok(12_345_67),
                 closing: nok(33_952_25),
                 transactions: 18,
-                importer: "dnb-1".into(),
+                importer: "dnb-2".into(),
             })
         );
         app.ledger.close().await.unwrap();
@@ -620,6 +620,95 @@ mod tests {
             page.rows
                 .iter()
                 .all(|row| row.date.as_str() >= "2025-01-01")
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_savings_account_statement_over_a_year_is_imported_as_it_is_filed() {
+        let app = app(&history(accounts())).await;
+
+        let lines = upload(&app, &[("sparing.pdf", &sample("dnb-savings"))]).await;
+
+        assert!(
+            matches!(
+                lines[0].outcome,
+                Outcome::Imported {
+                    transactions: 4,
+                    ..
+                }
+            ),
+            "{lines:?}"
+        );
+        let page = transactions(&app, "DNB Sparekonto Pluss").await;
+        let rows: Vec<(&str, i64)> = page
+            .rows
+            .iter()
+            .map(|row| (row.date.as_str(), row.amount))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("2025-12-31", 52_250_00),
+                ("2025-09-11", -1_250_000_00),
+                ("2025-09-11", 1_200_000_00),
+                ("2025-04-01", 50_000_00),
+            ]
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_fixed_term_deposits_first_statement_is_imported_as_it_is_filed() {
+        let mut accounts = accounts();
+        accounts.push(account(
+            "DNB Fastrenteinnskudd",
+            "DNB",
+            Some("1234.60.55556"),
+        ));
+        let app = app(&history(accounts)).await;
+
+        let lines = upload(&app, &[("fastrente.pdf", &sample("dnb-fastrente"))]).await;
+
+        assert!(
+            matches!(
+                lines[0].outcome,
+                Outcome::Imported {
+                    transactions: 2,
+                    ..
+                }
+            ),
+            "{lines:?}"
+        );
+        let page = transactions(&app, "DNB Fastrenteinnskudd").await;
+        assert_eq!(page.account.balance, 76_538_63);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_savings_account_statement_filed_while_no_importer_read_it_is_read_from_the_archive()
+    {
+        let app = app(&history(accounts())).await;
+        upload(&app, &[("sparing.pdf", &sample("dnb-savings"))]).await;
+        // As it was filed before DNB's importer read savings accounts.
+        let document = id_of(&app, &sample("dnb-savings")).await;
+        let account = account_id(&app, "DNB Sparekonto Pluss").await;
+        super::forget(&app.ledger, document).await.unwrap();
+        sqlx::query(
+            "INSERT INTO statement_import (document_id, account_id, no_importer_among) \
+             VALUES (?, ?, 'dnb-1')",
+        )
+        .bind(document)
+        .bind(account)
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+
+        super::catch_up(&app.ledger).await.unwrap();
+
+        assert_eq!(
+            transactions(&app, "DNB Sparekonto Pluss").await.rows.len(),
+            4
         );
         app.ledger.close().await.unwrap();
     }
