@@ -639,7 +639,7 @@ mod tests {
 
     fn dkb_read_in_full(pdf: &[u8]) -> StatementRead {
         let reading = read(pdf).expect("an importer for it");
-        assert_eq!(reading.importer, "dkb-1");
+        assert_eq!(reading.importer, "dkb-2");
         reading.result.expect("read in full")
     }
 
@@ -720,17 +720,26 @@ mod tests {
 
     #[test]
     fn a_dkb_card_payment_in_another_currency_keeps_its_amount_there_the_rate_and_the_fee() {
+        // The rate in euros for one of the other currency, as the other
+        // banks' are, though DKB prints it the other way round.
         let read = dkb_read_in_full(&sample("dkb-new"));
 
         for (at, kind, used, original, rate, fee) in [
-            (3, "Kartenzahlung FW", "2023-09-30", 31_73, "1.05555560", 66),
+            (
+                3,
+                "Kartenzahlung FW",
+                "2023-09-30",
+                31_73,
+                "0.9473683812",
+                66,
+            ),
             // The rate and the fee over two lines.
             (
                 4,
                 "Kartenzahlung onl FW",
                 "2023-09-29",
                 37_99,
-                "1.06226840",
+                "0.9413816696",
                 72,
             ),
         ] {
@@ -859,7 +868,7 @@ mod tests {
                     currency: "NOK".into(),
                     amount: 7_797_00
                 }),
-                exchange_rate: Some("9.80392160".into()),
+                exchange_rate: Some("0.1019999997".into()),
                 card_fee: Some(17_50),
                 ..Facts::default()
             }

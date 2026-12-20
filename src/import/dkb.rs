@@ -35,7 +35,7 @@ use crate::recognition::{amount, date};
 
 /// The importer and its version, recorded with every statement it reads:
 /// raised whenever what it reads changes (US-28).
-pub const IMPORTER: &str = "dkb-1";
+pub const IMPORTER: &str = "dkb-2";
 
 /// How far a word may stand from its column's edge, in points.
 const SLACK: f64 = 2.0;
@@ -446,8 +446,7 @@ static ORIGINAL: LazyLock<Regex> = LazyLock::new(|| {
 /// transaction, its first line without a date that follows; a settlement's
 /// value date, where the table has no column for it; for a card
 /// payment, when the card was used, and in another currency, the amount
-/// there, the rate and DKB's fee. The rate is as DKB prints it, in the
-/// other currency for one euro.
+/// there, the rate and DKB's fee.
 fn pick_out(transaction: &mut PrintedTransaction) {
     let text = &transaction.statement_text;
     let first = text.lines().next().unwrap_or_default();
@@ -479,7 +478,26 @@ fn pick_out(transaction: &mut PrintedTransaction) {
             currency: found[2].to_string(),
             amount: original,
         });
-        facts.exchange_rate = Some(format!("{}.{}", &found[3], &found[4]));
+        facts.exchange_rate = in_euros(&format!("{}.{}", &found[3], &found[4]));
         facts.card_fee = found.get(6).and_then(|fee| amount(fee.as_str()));
     }
+}
+
+/// How many significant digits a rate turned around keeps: far more than
+/// any amount needs, the rate as printed staying in the statement text.
+const RATE_DIGITS: i32 = 10;
+
+/// DKB's rate, printed as the other currency for one euro ("1.05555560"),
+/// turned around into euros for one of the other ("0.9473683812"), as
+/// every rate is kept.
+fn in_euros(printed: &str) -> Option<String> {
+    let printed: f64 = printed.parse().ok()?;
+    if printed <= 0.0 {
+        return None;
+    }
+    let rate = 1.0 / printed;
+    let decimals = (RATE_DIGITS - 1 - rate.log10().floor() as i32).max(0) as usize;
+    let rate = format!("{rate:.decimals$}");
+    let rate = rate.trim_end_matches('0').trim_end_matches('.');
+    Some(rate.to_string())
 }
