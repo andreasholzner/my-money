@@ -31,7 +31,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 |------|---------|----------|
 | 2    | US-23–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
-| 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
+| 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
 ## Story index
 
@@ -122,6 +122,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-79](#us-79--recognize-documents-of-all-banks)            | 📋    | Recognize documents of all banks            | [Statements](#statements)         |
 | [US-80](#us-80--accounts-without-imported-statements)        | 📋    | Accounts without imported statements        | [Transfers](#transfers)           |
 | [US-81](#us-81--import-bhw-statements)                       | ⏳    | Import BHW statements                       | [Statements](#statements)         |
+| [US-82](#us-82--import-minveo-statements)                    | 📋    | Import Minveo statements                    | [Securities](#securities)         |
 
 ### Maintaining this file
 
@@ -805,7 +806,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Decisions:** US-80 → [ADR-0008](adr/0008-facts-come-only-from-statements.md)
 
-**Notes:** For BHW Dispo maXX until its importer exists (US-81), the DNB ASK until step 4 (US-55), and the Minveo depot, a robo-advisor whose own transactions KMyMoney never held: only the money paid in and out, and at closing in 2025 the gain as one entry. Entering transactions by hand was discussed and dropped: the closing remainder is the only thing missing, and it follows from the facts (owner, 2026-12-20).
+**Notes:** For BHW Dispo maXX until its importer exists (US-81), the DNB ASK until step 4 (US-55), and the Minveo depot until step 4 (US-82), a robo-advisor whose own transactions KMyMoney never held: only the money paid in and out, and at closing in 2025 the gain as one entry. Entering transactions by hand was discussed and dropped: the closing remainder is the only thing missing, and it follows from the facts (owner, 2026-12-20).
 
 ## Looking back
 
@@ -940,3 +941,9 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 **Planned 📋** — As the owner, I want my securities in the backup's beancount file with units, cost and prices, so fava shows holdings, value and gains without the app.
 
 **Notes:** Split off from US-9, which exports securities only as money paid and received (owner, 2026-12-18). Lots are booked first in, first out as in US-57; prices come from US-58–US-60.
+
+### US-82 — Import Minveo statements
+
+**Planned 📋** — As the owner, I want the Minveo depot's history from 2020 to its closing in 2025 imported from its monthly statements, so the robo-advisor's trades, fees and return are in the ledger and not only the money paid in and out.
+
+**Notes:** The owner's folder holds a "Vermögensübersicht" for every month from July 2020 to May 2025: a statement of the depot's cash account (Verrechnungskonto, with its own IBAN), with opening balance and every booking (buys, sells, distributions, deposits, Minveo's fee, DAB's charges), and the units and prices of every security at the month end. The units of each trade are in trade notices only for 2020–2021 and May 2024–May 2025; otherwise they come from the month-end differences, and from "Abgeschlossene Geschäfte" for 2023 and 2024. The documents are filed by US-79 first. A single exception to the cutover: these statements replace KMyMoney's Minveo history (deposits, payouts and the gain at closing) and the derived legs of US-80 (owner, 2026-12-20).
