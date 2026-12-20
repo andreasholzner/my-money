@@ -66,14 +66,16 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
     "785113779",
   ]);
 
-  // US-25: so are N26's, with the other party's IBAN and BIC and the
-  // reference from the lines below it.
+  // US-25: so are N26's, with the other party, the kind of transaction, the
+  // other party's IBAN and BIC and the reference from the lines below it.
   await page.goto(`/accounts/${ACCOUNTS.n26}`);
   const debit = page.locator(".transactions li.row").filter({ hasText: "Beitrag 2025" });
   await expect(debit.locator(".amount")).toHaveText("-98,00");
   await debit.locator(".line").click();
   await expect(debit.locator(".details dd")).toContainText([
     "02.01.2025",
+    "Sektion Musterstadt des Deutschen Alpenvereins (DAV) e. V.",
+    "Lastschriften",
     "DE22100100100000012345",
     "PBNKDEFFXXX",
     "123456 - Beitrag 2025",

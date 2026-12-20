@@ -237,13 +237,35 @@ static ORIGINAL: LazyLock<Regex> = LazyLock::new(|| {
         .expect("a valid pattern")
 });
 
+/// The kinds of transaction other than a card payment, as N26 names them.
+const KINDS: &[&str] = &["Lastschriften", "Gutschriften", "Belastungen"];
+
+/// A card payment's kind and the bank's category: "Mastercard •
+/// Lebensmittel".
+const CARD: &str = "Mastercard";
+
 /// Picks out of a transaction's text what it says reliably: the other
-/// party's IBAN and BIC, and the reference, all of the lines below them;
-/// for a card payment in another currency, the amount there and the rate
-/// it was changed at.
+/// party, over the lines down to the kind of transaction; the kind, and for
+/// a card payment the bank's category; the other party's IBAN and BIC, and
+/// the reference, all of the lines below them; for a card payment in
+/// another currency, the amount there and the rate it was changed at.
 fn pick_out(transaction: &mut PrintedTransaction) {
     let lines: Vec<&str> = transaction.statement_text.lines().collect();
     let facts = &mut transaction.facts;
+    let kind = lines.iter().enumerate().skip(1).find_map(|(at, line)| {
+        if KINDS.contains(line) {
+            return Some((at, *line, None));
+        }
+        let category = line.strip_prefix(CARD)?.strip_prefix(" • ")?;
+        Some((at, CARD, Some(category)))
+    });
+    // Without a kind, only the first line is surely the other party's.
+    let party_lines = kind.map_or(1, |(at, _, _)| at);
+    facts.other_party = Some(lines[..party_lines].join(" "));
+    if let Some((_, kind, category)) = kind {
+        facts.kind = Some(kind.to_string());
+        facts.bank_category = category.map(str::to_string);
+    }
     if let Some(at) = lines.iter().position(|line| IBAN.is_match(line)) {
         let found = IBAN.captures(lines[at]).expect("a match");
         facts.iban = Some(found[1].to_string());
@@ -251,7 +273,7 @@ fn pick_out(transaction: &mut PrintedTransaction) {
         let reference = lines[at + 1..].join(" ");
         facts.reference = (!reference.is_empty()).then_some(reference);
     }
-    let card = lines.iter().any(|line| line.starts_with("Mastercard •"));
+    let card = facts.kind.as_deref() == Some(CARD);
     if card
         && let Some(found) = lines.iter().find_map(|line| ORIGINAL.captures(line))
         && let Some(amount) = amount(&format!("{},{}", &found[1], &found[2]))

@@ -239,9 +239,10 @@ async fn add(
         let facts = &transaction.facts;
         sqlx::query(
             "INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id, \
-                              date_of_use, value_date, iban, bic, reference, original_amount, \
-                              original_currency, exchange_rate, card_fee, archive_reference) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              date_of_use, value_date, other_party, kind, bank_category, \
+                              iban, bic, reference, original_amount, original_currency, \
+                              exchange_rate, card_fee, archive_reference) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(txn)
         .bind(account)
@@ -250,6 +251,9 @@ async fn add(
         .bind(document)
         .bind(&facts.date_of_use)
         .bind(&facts.value_date)
+        .bind(&facts.other_party)
+        .bind(&facts.kind)
+        .bind(&facts.bank_category)
         .bind(&facts.iban)
         .bind(&facts.bic)
         .bind(&facts.reference)
@@ -733,6 +737,24 @@ mod tests {
         let page = transactions(&app, "N26 Konto").await;
         assert_eq!(page.account.balance, 1_114_01 - 1_000_00);
         assert_eq!(page.rows[0].date, "2025-01-31");
+        // What its importer picks out comes back with each transaction.
+        let card = page
+            .rows
+            .iter()
+            .find(|row| row.date == "2025-01-04")
+            .unwrap();
+        assert_eq!(
+            (
+                card.facts.other_party.as_deref(),
+                card.facts.kind.as_deref(),
+                card.facts.bank_category.as_deref()
+            ),
+            (
+                Some("REWE Markt GmbH"),
+                Some("Mastercard"),
+                Some("Lebensmittel")
+            )
+        );
         app.ledger.close().await.unwrap();
     }
 

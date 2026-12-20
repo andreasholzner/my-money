@@ -525,6 +525,13 @@ pub struct Facts {
     pub date_of_use: Option<String>,
     /// `YYYY-MM-DD`: from when interest counts.
     pub value_date: Option<String>,
+    /// The other party's name, as printed: a shop, a person, a company.
+    pub other_party: Option<String>,
+    /// The kind of transaction, as the bank names it: "Lastschriften",
+    /// "Mastercard".
+    pub kind: Option<String>,
+    /// The bank's own category of a card payment: "Lebensmittel".
+    pub bank_category: Option<String>,
     /// The other party's.
     pub iban: Option<String>,
     pub bic: Option<String>,

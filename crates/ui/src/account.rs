@@ -427,6 +427,9 @@ fn facts_shown(
         shown.push((texts.card_fee, language.format_money(fee, currency)));
     }
     for (label, value) in [
+        (texts.other_party, &facts.other_party),
+        (texts.transaction_kind, &facts.kind),
+        (texts.bank_category, &facts.bank_category),
         ("IBAN", &facts.iban),
         ("BIC", &facts.bic),
         (texts.reference, &facts.reference),

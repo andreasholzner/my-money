@@ -499,7 +499,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - N26 statements are imported as in US-23: the booking date ("Verbuchungsdatum") and value date ("Wertstellung"); the other party, its IBAN and BIC, the kind of transaction and the reference from descriptions over several lines.
 - Run locally over every N26 statement from 2025 on in the owner's folder, each one is imported, and its opening balance plus its transactions gives its closing balance.
 
-**Notes:** Descriptions span several lines (payee, IBAN, reference).
+**Notes:** Descriptions span several lines (payee, IBAN, reference). As much as the statement prints is kept as details of its own, so nothing is lost: the other party, the kind of transaction and, for a card payment, the bank's category too, besides IBAN, BIC and reference (owner, 2026-12-20). The value date's line is left out of the statement text; a line with no IBAN above it is not taken as a reference (owner, 2026-12-20).
 
 ### US-26 — Import DKB statements
 

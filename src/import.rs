@@ -504,12 +504,30 @@ mod tests {
     }
 
     #[test]
-    fn an_n26_direct_debit_keeps_the_other_partys_iban_and_bic_and_the_reference() {
+    fn an_n26_direct_debit_keeps_the_other_party_the_kind_iban_bic_and_reference() {
         let facts = n26_facts(0);
 
-        assert_eq!(facts.iban.as_deref(), Some("DE22100100100000012345"));
-        assert_eq!(facts.bic.as_deref(), Some("PBNKDEFFXXX"));
-        assert_eq!(facts.reference.as_deref(), Some("123456 - Beitrag 2025"));
+        assert_eq!(
+            facts,
+            Facts {
+                value_date: Some("2025-01-02".into()),
+                // Its name over two lines, as one.
+                other_party: Some(
+                    "Sektion Musterstadt des Deutschen Alpenvereins (DAV) e. V.".into()
+                ),
+                kind: Some("Lastschriften".into()),
+                iban: Some("DE22100100100000012345".into()),
+                bic: Some("PBNKDEFFXXX".into()),
+                reference: Some("123456 - Beitrag 2025".into()),
+                ..Facts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn an_n26_transfer_keeps_its_kind() {
+        assert_eq!(n26_facts(3).kind.as_deref(), Some("Gutschriften"));
+        assert_eq!(n26_facts(4).kind.as_deref(), Some("Belastungen"));
     }
 
     #[test]
@@ -521,13 +539,16 @@ mod tests {
     }
 
     #[test]
-    fn an_n26_card_payment_has_no_iban_or_reference() {
+    fn an_n26_card_payment_keeps_the_banks_category_but_has_no_iban_or_reference() {
         let facts = n26_facts(1);
 
         assert_eq!(
             facts,
             Facts {
                 value_date: Some("2025-01-04".into()),
+                other_party: Some("REWE Markt GmbH".into()),
+                kind: Some("Mastercard".into()),
+                bank_category: Some("Lebensmittel".into()),
                 ..Facts::default()
             }
         );
@@ -549,13 +570,14 @@ mod tests {
     }
 
     #[test]
-    fn an_n26_transfer_without_a_kind_or_an_iban_picks_out_nothing() {
+    fn an_n26_transfer_without_a_kind_or_an_iban_keeps_only_its_other_party() {
         let facts = n26_facts(6);
 
         assert_eq!(
             facts,
             Facts {
                 value_date: Some("2025-01-24".into()),
+                other_party: Some("\"TransferWise Europe SA\"".into()),
                 ..Facts::default()
             }
         );

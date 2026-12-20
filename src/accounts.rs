@@ -172,6 +172,9 @@ struct Leg {
     balance: i64,
     date_of_use: Option<String>,
     value_date: Option<String>,
+    other_party: Option<String>,
+    kind: Option<String>,
+    bank_category: Option<String>,
     iban: Option<String>,
     bic: Option<String>,
     reference: Option<String>,
@@ -188,6 +191,9 @@ impl Leg {
         Facts {
             date_of_use: self.date_of_use.clone(),
             value_date: self.value_date.clone(),
+            other_party: self.other_party.clone(),
+            kind: self.kind.clone(),
+            bank_category: self.bank_category.clone(),
             iban: self.iban.clone(),
             bic: self.bic.clone(),
             reference: self.reference.clone(),
@@ -305,7 +311,8 @@ async fn read_page(
     // compares as it should.
     let legs: Vec<Leg> = sqlx::query_as(
         "SELECT leg.id, txn.id AS txn_id, txn.date, payee.name AS payee, leg.amount, \
-                leg.statement_text, leg.date_of_use, leg.value_date, leg.iban, leg.bic, \
+                leg.statement_text, leg.date_of_use, leg.value_date, leg.other_party, \
+                leg.kind, leg.bank_category, leg.iban, leg.bic, \
                 leg.reference, leg.original_amount, leg.original_currency, \
                 leg.exchange_rate, leg.card_fee, leg.archive_reference, \
                 sum(leg.amount) OVER (ORDER BY txn.date, txn.id, leg.id) AS balance \
