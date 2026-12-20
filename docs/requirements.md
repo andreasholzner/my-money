@@ -580,19 +580,43 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want each statement's opening balance plus its transactions checked against its closing balance, so a misread statement is found.
 
+**Acceptance criteria:**
+- Every imported statement is checked when it is imported and whenever it is read again (US-28): its opening balance plus all its transactions must give its closing balance, to the cent. For a statement that starts before the cutover, its transactions before 1.1.2025 count too, though only the later ones are imported (US-23).
+- A statement that fails is flagged (US-34). The flag cannot be accepted by hand: it is cleared only by reading the statement again with a fixed importer.
+
 ### US-32 — Check continuity between statements
 
 **Planned 📋** — As the owner, I want each statement's opening balance checked against the previous statement's closing balance, so a missing statement is found.
+
+**Acceptance criteria:**
+- Every imported statement's opening balance must equal the closing balance of the account's statement before it, by period. A replaced statement (US-27) is skipped; the first statement after the cutover is checked by US-33 instead.
+- The check runs again for the neighbours whenever a statement of the account is imported, replaced or read again, so uploading a missing statement clears the flag by itself.
+- A statement that fails is flagged (US-34) on the later of the two statements.
 
 ### US-33 — Check the first statement against KMyMoney
 
 **Planned 📋** — As the owner, I want the first statement after the cutover checked against KMyMoney's balance on 31.12.2024, so the conversion and the imports fit together.
 
+**Acceptance criteria:**
+- For each account with history from KMyMoney, the first imported statement's balance on 31.12.2024 must equal the account's balance in the ledger on that day: its opening balance, plus for a statement that starts before the cutover its transactions booked up to 31.12.2024.
+- The check runs again after every conversion (US-13) and whenever that statement is imported, replaced or read again.
+- A statement that fails is flagged (US-34). An account opened after the cutover has no such check: it starts at the opening balance of its first statement (US-19).
+
 ### US-34 — Flag unreconciled statements
 
 **Planned 📋** — As the owner, I want a statement that fails a check imported anyway but flagged with the difference and the likely reason until resolved, so nothing blocks my work and nothing is hidden.
 
-**Notes:** Transactions from a statement that fails the completeness check are marked as possibly changing.
+**Acceptance criteria:**
+- A statement that fails a check (US-31–US-33) is imported anyway and flagged with the check, the difference and a likely reason:
+  - completeness: "probably read with the wrong sign" with the transaction, if the difference is twice one transaction's amount; "probably read twice" with the transaction, if it equals one transaction's amount; otherwise "probably a transaction not read";
+  - continuity: "statement missing" with the period or number, if the periods or statement numbers leave a gap (as in US-30); "periods overlap", if they overlap; otherwise only the difference;
+  - against KMyMoney: "probably in KMyMoney" with the transaction, if one transaction of the account's last month in KMyMoney equals the difference; otherwise only the difference.
+- The things to do have a line with the number of flagged statements, leading to their list. The flag and its reason show on the statement in the statement archive and on the account's page.
+- The transactions of a statement that fails the completeness check are marked as possibly changing, in the transaction list and in their details.
+- A failed continuity check or check against KMyMoney can be accepted by the owner with a reason of their own, such as "DNB issued no statement for March"; the flag is then gone and the reason shows with the statement. Accepting is an interpretation and can be taken back. A failed completeness check cannot be accepted.
+- A flag clears by itself as soon as its check passes: after an importer fix (US-28), an uploaded missing statement or a conversion with KMyMoney fixed.
+
+**Notes:** Transactions from a statement that fails the completeness check are marked as possibly changing. Facts cannot be edited, so a flag clears by what changes them; accepting is only for what nothing can fix, such as a statement the bank never issued or an old difference in KMyMoney. A statement that does not add up always means the importer is wrong, so it cannot be accepted (owner, 2026-12-20). Only simple likely reasons, from the difference itself (owner, 2026-12-20).
 
 ## Categorizing
 
