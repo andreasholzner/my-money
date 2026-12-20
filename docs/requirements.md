@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-21–US-49, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-22–US-49, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -61,7 +61,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-18](#us-18--recognize-uploaded-documents)                | ✅    | Recognize uploaded documents                | [Statements](#statements)         |
 | [US-19](#us-19--ask-when-recognition-fails)                  | ✅    | Ask when recognition fails                  | [Statements](#statements)         |
 | [US-20](#us-20--statement-archive)                           | ✅    | Statement archive                           | [Statements](#statements)         |
-| [US-21](#us-21--file-bank-documents)                         | 🚧    | File bank documents                         | [Statements](#statements)         |
+| [US-21](#us-21--file-bank-documents)                         | ✅    | File bank documents                         | [Statements](#statements)         |
 | [US-22](#us-22--refile-a-document)                           | 📋    | Refile a document                           | [Statements](#statements)         |
 | [US-23](#us-23--import-dnb-current-account-statements)       | 📋    | Import DNB current account statements       | [Statements](#statements)         |
 | [US-24](#us-24--import-dnb-savings-account-statements)       | 📋    | Import DNB savings account statements       | [Statements](#statements)         |
@@ -439,7 +439,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-21 — File bank documents
 
-**In progress 🚧** — As the owner, I want other documents from my banks stored and filed by bank and account, without being read, so all my finance documents are in one place.
+**Done ✅** — As the owner, I want other documents from my banks stored and filed by bank and account, without being read, so all my finance documents are in one place.
 
 **Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per type; the real documents never go into the repo.
 - Bank documents of DNB, N26 and DKB are recognized on upload: the bank, the account if the document names one, the date, and a type such as annual tax summary, depot report, change of terms or letter, as found in the owner's folder. What they say is not read.

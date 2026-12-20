@@ -100,7 +100,19 @@ _Avoid_: Memo, description, notes
 Any document from a bank that is not a statement, such as an annual tax summary, a change of terms or a notice about a security. Kept in the statement archive, filed by bank and, where it concerns one, by account.
 _German_: Bankdokument
 _Norwegian_: bankdokument
-_Avoid_: Letter, attachment, file
+_Avoid_: Letter (one type of bank document only), attachment, file
+
+**Fee statement**:
+A bank document listing the fees charged, and on Norwegian accounts the interest paid, on an account or a depot over a year or a quarter. A type of bank document, not a statement: it has no balances and no transactions to import.
+_German_: Entgeltaufstellung
+_Norwegian_: gebyroppgave
+_Avoid_: Statement of fees, fee report
+
+**Letter**:
+A bank document that is none of the other types of bank document, such as a notice that a fixed-term deposit ends or news about the online bank. Never means bank documents in general.
+_German_: Brief
+_Norwegian_: brev
+_Avoid_: Message, notice, mail
 
 **Statement archive**:
 The collection of all statements as PDFs, kept together with the ledger and filed by bank, account and period as soon as a statement is uploaded. Replaces the folder hierarchy the user used to maintain by hand.
