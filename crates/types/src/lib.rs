@@ -520,6 +520,10 @@ pub struct TransactionRow {
     /// The account's balance once this transaction is counted.
     pub balance: i64,
     pub category: Categorized,
+    /// Whether the category was taken over from KMyMoney (US-29), until
+    /// the owner changes it.
+    #[serde(default)]
+    pub category_from_kmymoney: bool,
     /// For a transfer: the other account's side of it.
     pub transfer: Option<OtherSide>,
     /// The details, shown when the row is tapped.
@@ -1203,6 +1207,7 @@ mod tests {
             amount: -100_00,
             balance: 0,
             category: Categorized::None,
+            category_from_kmymoney: false,
             transfer: None,
             statement_text: statement_text.map(Into::into),
             splits: vec![],

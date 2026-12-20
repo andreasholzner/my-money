@@ -69,7 +69,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-26](#us-26--import-dkb-statements)                       | ✅    | Import DKB statements                       | [Statements](#statements)         |
 | [US-27](#us-27--import-a-statement-only-once)                | ✅    | Import a statement only once                | [Statements](#statements)         |
 | [US-28](#us-28--re-import-after-an-importer-fix)             | ✅    | Re-import after an importer fix             | [Statements](#statements)         |
-| [US-29](#us-29--check-the-importers-against-kmymoney)        | 📋    | Check the importers against KMyMoney        | [Statements](#statements)         |
+| [US-29](#us-29--check-the-importers-against-kmymoney)        | 🚧    | Check the importers against KMyMoney        | [Statements](#statements)         |
 | [US-30](#us-30--show-missing-statements)                     | 📋    | Show missing statements                     | [Statements](#statements)         |
 | [US-31](#us-31--check-a-statements-completeness)             | 📋    | Check a statement's completeness            | [Reconciliation](#reconciliation) |
 | [US-32](#us-32--check-continuity-between-statements)         | 📋    | Check continuity between statements         | [Reconciliation](#reconciliation) |
@@ -539,7 +539,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-29 — Check the importers against KMyMoney
 
-**Planned 📋** — As the owner, I want the transactions imported from the January–March 2025 statements compared with KMyMoney, so I can trust the importers before retiring KMyMoney.
+**In progress 🚧** — As the owner, I want the transactions imported from the January–March 2025 statements compared with KMyMoney, so I can trust the importers before retiring KMyMoney.
 
 **Acceptance criteria:** the owner runs the check and looks through its result; nothing of it is kept in the repo.
 - One command on the notebook reads the KMyMoney file and every DNB, N26 and DKB statement in the owner's folder, of any year, and compares them per account: transactions are paired by booking date and amount. It lists, by account and year, the transactions only on one side and the month ends where the balances differ.
@@ -548,7 +548,9 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - A difference where KMyMoney is wrong is fixed in KMyMoney, followed by converting again (US-13); one where an importer is wrong is fixed in the importer. The app never corrects the history itself.
 - Done when every difference is explained: for January–March 2025 by a fix, for the years before also as "KMyMoney is known to differ here, left as is".
 
-**Notes:** KMyMoney was reconciled up to 31.03.2025. The statements before 2025 are compared too, though only filed in the app: in theory they match, and that gives more confidence in the importers (owner, 2026-12-20). KMyMoney's categories for January–March 2025 are taken over so that quarter is not categorized twice, a one-time exception to setting interpretations through the app's controls (owner, 2026-12-20).
+**Notes:** KMyMoney was reconciled up to 31.03.2025. The statements before 2025 are compared too, though only filed in the app: in theory they match, and that gives more confidence in the importers (owner, 2026-12-20). KMyMoney's categories for January–March 2025 are taken over so that quarter is not categorized twice, a one-time exception to setting interpretations through the app's controls (owner, 2026-12-20). Only the days the statements in the folder cover are compared, up to 31.03.2025; a statement replaced by a later issued one is left out (US-27). A category the owner set is never replaced by KMyMoney's; one taken over before is replaced by the next run. Converting again drops what was taken over and the pairs: the check is run again after it (2026-12-20).
+
+**Decisions:** US-29 → [ADR-0008](adr/0008-facts-come-only-from-statements.md)
 
 ### US-30 — Show missing statements
 

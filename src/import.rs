@@ -12,6 +12,7 @@ mod standing;
 mod store;
 
 pub use again::{pending as read_again_pending, read_again, to_read_again};
+pub(crate) use standing::{Candidate, set_aside};
 pub(crate) use store::catch_up_locked;
 pub use store::{Import, catch_up, import_filed, import_of, not_imported, not_imported_count};
 

@@ -139,6 +139,7 @@ body:has(.transactions) { max-width: 80rem; }
 .transactions .chosen .line { background: #eaf4f0; }
 .transactions .text { color: #777; }
 .transactions .category { color: #555; }
+.transactions .category .origin { font-size: 0.8em; color: #888; }
 .transactions .balance { color: #555; }
 .details { margin: 0; padding: 0.5rem 0 0.75rem 1rem; background: #f7f7f7; border-bottom: 1px solid #eee; }
 .details dt { font-weight: bold; margin-top: 0.25rem; }

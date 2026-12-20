@@ -27,6 +27,7 @@ use crate::backup;
 use crate::conversion;
 use crate::filed;
 use crate::import;
+use crate::kmymoney_pairs;
 use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recovery::RecoveryCode;
@@ -79,6 +80,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             conversion::PATH,
             post(conversion::replace).layer(DefaultBodyLimit::max(conversion::BODY_LIMIT)),
         )
+        .route(kmymoney_pairs::PATH, post(kmymoney_pairs::take))
         .with_state(ledger.clone())
         // Made with the router, so a dismissed line is held for as long as
         // this run of the server.

@@ -22,6 +22,7 @@ use crate::api_key::{self, ApiKey};
 use crate::backup;
 use crate::config::Password;
 use crate::conversion;
+use crate::kmymoney_pairs;
 use crate::ledger::Ledger;
 use crate::recovery::{self, RecoveryCode};
 use crate::totp::{self, Secret};
@@ -442,8 +443,8 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 /// language switch and the home-screen files are open, so a route added later is locked without
 /// anyone remembering to.
 /// Without a valid session a page leads to the login screen and an API call
-/// is refused; the backup and the conversion also open to the API key
-/// (US-8, US-13). Until the
+/// is refused; the backup, the conversion and the check against KMyMoney
+/// also open to the API key (US-8, US-13, US-29). Until the
 /// second factor is set up, a session opens only its setup: the password
 /// alone is not to open the app for longer than that.
 pub async fn gate(State(auth): State<Auth>, request: Request, next: Next) -> Response {
@@ -453,9 +454,12 @@ pub async fn gate(State(auth): State<Auth>, request: Request, next: Next) -> Res
     }
     let is_api = path == "/api" || path.starts_with("/api/");
     // The API key opens the routes of the owner's programs and nothing else:
-    // the backup (US-8) and the conversion from KMyMoney (US-13). Sent with
+    // the backup (US-8), the conversion from KMyMoney (US-13) and the check
+    // against it (US-29). Sent with
     // any other route it counts for nothing: that route wants a session.
-    if (path.starts_with(backup::PATH_PREFIX) || path == conversion::PATH)
+    if (path.starts_with(backup::PATH_PREFIX)
+        || path == conversion::PATH
+        || path == kmymoney_pairs::PATH)
         && let Some(key) = bearer_token(request.headers())
     {
         return match auth.is_api_key(key).await {

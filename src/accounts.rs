@@ -15,6 +15,7 @@ use my_money_types::{
     SplitLine, TransactionPage, TransactionQuery, TransactionRow,
 };
 
+use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
 use crate::language::Language;
 use crate::ledger::Ledger;
 
@@ -346,7 +347,7 @@ async fn read_page(
     let splits: Vec<SplitRow> = sqlx::query_as(&format!(
         "SELECT split.txn_id, parent.{name_column} AS parent, category.{name_column} AS name, \
                 split.amount, \
-                split.currency \
+                split.currency, split.origin \
          FROM split JOIN category ON category.id = split.category_id \
               LEFT JOIN category AS parent ON parent.id = category.parent_id \
          WHERE split.txn_id IN (SELECT value FROM json_each(?)) \
@@ -370,9 +371,9 @@ async fn read_page(
     let rows = page
         .into_iter()
         .map(|leg| {
-            let splits: Vec<SplitLine> = splits
-                .iter()
-                .filter(|split| split.txn_id == leg.txn_id)
+            let splits_of = splits.iter().filter(|split| split.txn_id == leg.txn_id);
+            let splits: Vec<SplitLine> = splits_of
+                .clone()
                 .map(|split| SplitLine {
                     category: match &split.parent {
                         Some(parent) => format!("{parent} › {}", split.name),
@@ -389,6 +390,9 @@ async fn read_page(
                 },
                 parts => Categorized::Split { parts: parts.len() },
             };
+            let category_from_kmymoney = splits_of
+                .clone()
+                .any(|split| split.origin.as_deref() == Some(KMYMONEY_ORIGIN));
             let transfer = others
                 .iter()
                 .find(|other| other.txn_id == leg.txn_id)
@@ -406,6 +410,7 @@ async fn read_page(
                 amount: leg.amount,
                 balance: leg.balance,
                 category,
+                category_from_kmymoney,
                 transfer,
                 statement_text: leg.statement_text.clone(),
                 splits,
@@ -437,6 +442,7 @@ struct SplitRow {
     name: String,
     amount: i64,
     currency: String,
+    origin: Option<String>,
 }
 
 /// A transaction's leg on another account than the one listed.

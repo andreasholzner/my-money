@@ -15,6 +15,8 @@ pub mod history;
 pub mod http;
 pub mod import;
 pub mod kmymoney;
+pub mod kmymoney_check;
+pub mod kmymoney_pairs;
 pub mod language;
 pub mod ledger;
 pub mod mapping;

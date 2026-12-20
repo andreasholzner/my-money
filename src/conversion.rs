@@ -180,10 +180,12 @@ fn is_a_history_date(date: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes the ledger's whole content, the imported transactions too and
-/// what was read of their statements.
+/// Removes the ledger's whole content, the imported transactions too,
+/// what was read of their statements and the pairs of the check against
+/// KMyMoney (US-29), which name its accounts and categories.
 async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     for table in [
+        "kmymoney_pair",
         "statement_import",
         "trade",
         "split",

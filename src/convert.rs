@@ -337,7 +337,7 @@ fn units(split: &kmymoney::Split, transaction: &str) -> anyhow::Result<i64> {
         .ok_or_else(|| anyhow!("the transaction {transaction} moves units finer than millionths"))
 }
 
-fn money(amount: Ratio, transaction: &str) -> anyhow::Result<i64> {
+pub(crate) fn money(amount: Ratio, transaction: &str) -> anyhow::Result<i64> {
     amount.scaled(MINOR_UNITS).ok_or_else(|| {
         anyhow!("the transaction {transaction} has an amount that is not whole cents")
     })
@@ -455,7 +455,7 @@ pub fn report(differences: &[Difference]) -> String {
     text
 }
 
-fn money_text(cents: i64) -> String {
+pub(crate) fn money_text(cents: i64) -> String {
     let sign = if cents < 0 { "-" } else { "" };
     format!("{sign}{}.{:02}", cents.abs() / 100, cents.abs() % 100)
 }

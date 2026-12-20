@@ -374,8 +374,20 @@ fn one_line(text: Option<&str>) -> String {
 
 /// The row's category; for a split the number of its parts, on a wide line
 /// their categories; for a transfer the other account, leading to the same
-/// transfer there.
+/// transfer there. A category taken over from KMyMoney is marked as such.
 fn category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
+    let named = named_category(row, line, texts);
+    if row.category_from_kmymoney {
+        rsx! {
+            {named}
+            span { class: "origin", " · {texts.from_kmymoney}" }
+        }
+    } else {
+        named
+    }
+}
+
+fn named_category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
     match (&row.category, &row.transfer) {
         (Categorized::One { name }, _) => rsx! { {name.clone()} },
         (Categorized::Split { .. }, _) if line == Line::Wide => {
