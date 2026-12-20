@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-27–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-28–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -67,7 +67,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-24](#us-24--import-dnb-savings-account-statements)       | ✅    | Import DNB savings account statements       | [Statements](#statements)         |
 | [US-25](#us-25--import-n26-statements)                       | ✅    | Import N26 statements                       | [Statements](#statements)         |
 | [US-26](#us-26--import-dkb-statements)                       | ✅    | Import DKB statements                       | [Statements](#statements)         |
-| [US-27](#us-27--import-a-statement-only-once)                | 🚧    | Import a statement only once                | [Statements](#statements)         |
+| [US-27](#us-27--import-a-statement-only-once)                | ✅    | Import a statement only once                | [Statements](#statements)         |
 | [US-28](#us-28--re-import-after-an-importer-fix)             | 🚧    | Re-import after an importer fix             | [Statements](#statements)         |
 | [US-29](#us-29--check-the-importers-against-kmymoney)        | 📋    | Check the importers against KMyMoney        | [Statements](#statements)         |
 | [US-30](#us-30--show-missing-statements)                     | 📋    | Show missing statements                     | [Statements](#statements)         |
@@ -513,15 +513,15 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-27 — Import a statement only once
 
-**In progress 🚧** — As the owner, I want uploading the same statement again to change nothing, so batches can overlap safely.
+**Done ✅** — As the owner, I want uploading the same statement again to change nothing, so batches can overlap safely.
 
 **Acceptance criteria:**
 - Uploading a batch that was uploaded before changes nothing in the ledger: each of its statements is already there (US-18).
-- A statement issued later than one already imported of the same account, whose period covers that one's whole period, replaces it: the older one's transactions leave the ledger and the newer one's are imported. Interpretations stay on every transaction still there (same booking date, amount and statement text); one that is gone while carrying an interpretation is shown, as in US-28. Which one is newer goes by the date printed on it, not by the order of upload.
+- A statement issued later than one already imported of the same account, whose period covers that one's whole period, replaces it: the older one's transactions leave the ledger and the newer one's are imported. Interpretations stay on every transaction still there (same booking date, amount and statement text). Which one is newer goes by the date printed on it, not by the order of upload.
 - The replaced statement stays in the archive, marked "replaced by" the newer one, which it links to; the continuity check (US-32) skips it. A statement uploaded after the one that replaces it is filed as replaced and not imported.
 - A statement whose period overlaps an imported one's only in part is filed but not imported, with the reason "overlaps statement …", among the statements not imported (US-23).
 
-**Notes:** A later statement covering an earlier one is taken as its correction, as DKB did with statement 6/2023 (US-18). A partial overlap is not resolved: until one occurs, it is not worth guessing which statement holds which transaction (owner, 2026-12-20). A statement its importer cannot read in full neither replaces another nor keeps one out of the ledger until it is read (2026-12-20). Still open: showing a transaction that is gone while carrying an interpretation waits for US-28; until US-41 no interpretation can be set on an imported transaction (2026-12-20).
+**Notes:** A later statement covering an earlier one is taken as its correction, as DKB did with statement 6/2023 (US-18). A partial overlap is not resolved: until one occurs, it is not worth guessing which statement holds which transaction (owner, 2026-12-20). A statement its importer cannot read in full neither replaces another nor keeps one out of the ledger until it is read (2026-12-20). Showing a transaction that is gone while carrying an interpretation moved to US-41, as until then no interpretation can be set on an imported transaction (owner, 2026-12-20).
 
 ### US-28 — Re-import after an importer fix
 
@@ -698,6 +698,9 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - Choosing a category offers first the categories used most for this payee, then those used most overall, then the whole tree; a search box searches the German and the Norwegian names alike.
 - A category can be set or changed on any transaction, history from KMyMoney included, from its details and from the review list, on the desktop and on the phone.
 - A category set or changed by the owner is no longer marked automatic or proposed.
+- When a later issued statement replaces one in the ledger (US-27), a transaction of the replaced one that is gone while carrying an interpretation is shown with it on the upload's line, as in US-28.
+
+**Notes:** The last criterion moved here from US-27, as before this story no interpretation can be set on an imported transaction (owner, 2026-12-20).
 
 ### US-42 — Split a transaction
 
