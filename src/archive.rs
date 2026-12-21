@@ -23,6 +23,8 @@ mod interface_tests;
 pub use write::{
     NotDone, Recorded, Source, delete, file_by_hand, record, record_issued, send_back,
 };
+#[cfg(test)]
+pub use write::{forget_issue_dates, record_as_read_by};
 
 /// The archive's folder for documents not filed yet.
 const TO_FILE_FOLDER: &str = "to-file";

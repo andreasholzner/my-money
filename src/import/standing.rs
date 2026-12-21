@@ -462,11 +462,10 @@ mod tests {
         let app = app(&history(accounts())).await;
         // Issued on 03.02.2025, its period ending on 31.01.2025.
         upload(&app, &[("n26.pdf", &sample("n26"))]).await;
-        sqlx::query("UPDATE document SET issued = NULL")
-            .execute(app.ledger.pool())
+        app.ledger
+            .change(async |ledger| Ok(crate::archive::forget_issue_dates(ledger).await?))
             .await
             .unwrap();
-        app.ledger.change(async |_| Ok(())).await.unwrap();
         // Covering it, but issued earlier: no correction of it.
         let earlier = changed_all(
             "n26",

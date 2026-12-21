@@ -425,6 +425,7 @@ pub async fn pending(State(ledger): State<Ledger>) -> Response {
 // Amounts in cents, written as whole units and hundredths: 1_234_50.
 #[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
+    use super::{Recognized, recognition};
     use crate::test_app::*;
     use axum::http::StatusCode;
     use my_money_types::{
@@ -441,6 +442,16 @@ mod tests {
 
     async fn run(app: &App, sql: &str) {
         sqlx::query(sql).execute(app.ledger.pool()).await.unwrap();
+    }
+
+    /// Records the document `id` as an older recognizer read it: `recognized`.
+    async fn read_by_older(app: &App, id: i64, recognized: &Recognized) {
+        app.ledger
+            .change(async |ledger| {
+                crate::archive::record_as_read_by(ledger, id, recognized, "dnb-0").await
+            })
+            .await
+            .unwrap();
     }
 
     fn dnb_current() -> Filing {
@@ -691,13 +702,11 @@ mod tests {
         .await;
         // As an older recognizer read its period wrong, and filed it so.
         let right = "DNB/NO1212345678903/2025-01-01_2025-01-31.pdf";
-        let wrong = "DNB/NO1212345678903/2025-01-02_2025-01-31.pdf";
-        let archive_dir = app.ledger.archive_dir().to_owned();
-        std::fs::rename(archive_dir.join(right), archive_dir.join(wrong)).unwrap();
-        run(&app, &format!(
-            "UPDATE document SET period_start = '2025-01-02', path = '{wrong}', recognizer = 'dnb-0' \
-             WHERE id = {january}"
-        )).await;
+        let mut wrongly = recognition::recognize(&sample("dnb-current")).unwrap();
+        if let Recognized::Statement(statement) = &mut wrongly {
+            statement.period.start = Some("2025-01-02".into());
+        }
+        read_by_older(&app, january, &wrongly).await;
 
         let result = read_again(&app).await;
 
@@ -734,17 +743,8 @@ mod tests {
         // A letter, as an older recognizer took it for January's statement.
         upload(&app, &[("brev.pdf", &bank_document())]).await;
         let letter = id_of(&app, &bank_document()).await;
-        run(
-            &app,
-            &format!(
-                "UPDATE document SET filing = 'read', kind = 'statement', bank = 'DNB', \
-                    number = '1234.56.78903', iban = 'NO1212345678903', \
-                    period_start = '2025-01-01', period_end = '2025-01-31', \
-                    issued = '2025-01-31', recognizer = 'dnb-0' \
-             WHERE id = {letter}"
-            ),
-        )
-        .await;
+        let january = recognition::recognize(&sample("dnb-current")).unwrap();
+        read_by_older(&app, letter, &january).await;
 
         let result = read_again(&app).await;
 

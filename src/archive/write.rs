@@ -423,3 +423,36 @@ pub async fn delete(ledger: &Changing<'_>, id: i64) -> anyhow::Result<Result<(),
     .await?;
     Ok(Ok(()))
 }
+
+/// Records `recognized` for the document `id` as the recognizer `recognizer`
+/// read it, an older one than the app has: how documents read before a
+/// deploy are, for the tests of reading them again (US-28).
+#[cfg(test)]
+pub async fn record_as_read_by(
+    ledger: &Changing<'_>,
+    id: i64,
+    recognized: &Recognized,
+    recognizer: &str,
+) -> anyhow::Result<()> {
+    let document = placed(ledger, id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no document {id}"))?
+        .document;
+    record(ledger, Source::Archived(&document), Some(recognized)).await?;
+    sqlx::query("UPDATE document SET recognizer = ? WHERE id = ?")
+        .bind(recognizer)
+        .bind(id)
+        .execute(ledger.pool())
+        .await?;
+    Ok(())
+}
+
+/// Forgets every statement's issue date: how statements filed before it was
+/// kept are, for the tests of reading it (US-27).
+#[cfg(test)]
+pub async fn forget_issue_dates(ledger: &Changing<'_>) -> sqlx::Result<()> {
+    sqlx::query("UPDATE document SET issued = NULL")
+        .execute(ledger.pool())
+        .await?;
+    Ok(())
+}

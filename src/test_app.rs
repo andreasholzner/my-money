@@ -198,11 +198,13 @@ pub fn another_bank_document(n: u8) -> Vec<u8> {
 
 /// The id of the document kept with the bytes `of`.
 pub async fn id_of(app: &App, of: &[u8]) -> i64 {
-    sqlx::query_scalar("SELECT id FROM document WHERE sha256 = ?")
-        .bind(<sha2::Sha256 as sha2::Digest>::digest(of).to_vec())
-        .fetch_one(app.ledger.pool())
+    let sha256 = <sha2::Sha256 as sha2::Digest>::digest(of).to_vec();
+    crate::archive::with_hash(&app.ledger, &sha256)
         .await
         .unwrap()
+        .expect("kept")
+        .document
+        .id
 }
 
 /// The sample `name`, with `to` put in place of `from` in its text: the
