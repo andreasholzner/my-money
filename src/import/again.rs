@@ -375,18 +375,13 @@ async fn imported_legs(
     )
     .fetch_all(ledger.pool())
     .await?;
-    let name_column = match language {
-        Language::German => "name_de",
-        Language::Norwegian => "name_no",
-    };
-    let splits: Vec<(i64, Option<String>, String)> = sqlx::query_as(&format!(
-        "SELECT split.txn_id, parent.{name_column}, category.{name_column} \
-         FROM split JOIN category ON category.id = split.category_id \
-              LEFT JOIN category AS parent ON parent.id = category.parent_id \
+    let names = crate::category::names(ledger, language).await?;
+    let splits: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT split.txn_id, split.category_id FROM split \
          WHERE split.txn_id IN (SELECT txn_id FROM leg WHERE document_id IS NOT NULL) \
            AND (split.origin IS NULL OR split.origin NOT IN (?, ?)) \
-         ORDER BY split.id"
-    ))
+         ORDER BY split.id",
+    )
     // A category the app came to itself (US-38, US-39) is nothing the
     // owner set.
     .bind(AUTOMATIC_ORIGIN)
@@ -398,10 +393,12 @@ async fn imported_legs(
         .map(|row| {
             let categories: Vec<String> = splits
                 .iter()
-                .filter(|(txn, _, _)| *txn == row.txn_id)
-                .map(|(_, parent, name)| match parent {
-                    Some(parent) => format!("{parent} › {name}"),
-                    None => name.clone(),
+                .filter(|(txn, _)| *txn == row.txn_id)
+                .map(|(_, category)| {
+                    names
+                        .get(category)
+                        .map(|(name, _)| name.clone())
+                        .unwrap_or_default()
                 })
                 .collect();
             let interpretation =

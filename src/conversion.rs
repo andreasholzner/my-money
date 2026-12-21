@@ -14,7 +14,7 @@ use axum::{
 use sqlx::{Sqlite, SqliteConnection};
 
 use crate::history::{
-    Category, FiguresBuilder, History, LAST_DAY, Refusal, Upload, category_name, differences,
+    Category, FiguresBuilder, History, LAST_DAY, Refusal, Upload, category_names, differences,
 };
 use crate::ledger::Ledger;
 
@@ -104,7 +104,7 @@ fn keeps_the_rules(history: &History) -> Result<(), String> {
         }
     }
     for (position, category) in history.categories.iter().enumerate() {
-        keeps_category_rules(history, position, category)?;
+        keeps_category_rules(position, category)?;
     }
     for price in &history.prices {
         if price.security >= history.securities.len() {
@@ -144,26 +144,19 @@ fn keeps_the_rules(history: &History) -> Result<(), String> {
     Ok(())
 }
 
-/// Both names (US-14), and a parent only one level up, listed before.
-fn keeps_category_rules(
-    history: &History,
-    position: usize,
-    category: &Category,
-) -> Result<(), String> {
+/// Both names (US-14), and a parent listed before, at any depth (US-43).
+fn keeps_category_rules(position: usize, category: &Category) -> Result<(), String> {
     if category.name_de.trim().is_empty() || category.name_no.trim().is_empty() {
         return Err(format!(
             "the category {:?} / {:?} lacks a German or a Norwegian name",
             category.name_de, category.name_no
         ));
     }
-    if let Some(parent) = category.parent {
-        let is_top_level = parent < position && history.categories[parent].parent.is_none();
-        if !is_top_level {
-            return Err(format!(
-                "the category {:?} is nested more than one level, or under no category",
-                category.name_de
-            ));
-        }
+    if category.parent.is_some_and(|parent| parent >= position) {
+        return Err(format!(
+            "the category {:?} is under no category listed before it",
+            category.name_de
+        ));
     }
     Ok(())
 }
@@ -390,17 +383,16 @@ async fn figures(db: &mut SqliteConnection) -> anyhow::Result<crate::history::Fi
     for (security, date, units) in &units {
         builder.units(security, date, *units);
     }
-    let splits: Vec<(Option<String>, String, String, String, i64)> = sqlx::query_as(
-        "SELECT parent.name_de, category.name_de, split.currency, txn.date, split.amount \
-         FROM split JOIN txn ON txn.id = split.txn_id \
-         JOIN category ON category.id = split.category_id \
-         LEFT JOIN category AS parent ON parent.id = category.parent_id",
+    let names = category_names(&mut *db).await?;
+    let splits: Vec<(i64, String, String, i64)> = sqlx::query_as(
+        "SELECT split.category_id, split.currency, txn.date, split.amount \
+         FROM split JOIN txn ON txn.id = split.txn_id",
     )
     .fetch_all(&mut *db)
     .await?;
-    for (parent, category, currency, date, amount) in &splits {
-        let category = category_name(parent.as_deref(), category);
-        builder.category(&category, currency, date, *amount);
+    for (category, currency, date, amount) in &splits {
+        let category = names.get(category).map(String::as_str).unwrap_or_default();
+        builder.category(category, currency, date, *amount);
     }
     Ok(builder.build())
 }
@@ -692,11 +684,11 @@ mod tests {
         after_cutover.history.transactions[0].date = "2025-01-01".into();
         let mut no_norwegian_name = upload();
         no_norwegian_name.history.categories[1].name_no = " ".into();
-        let mut nested_twice = upload();
-        nested_twice.history.categories.push(Category {
+        let mut under_one_after = upload();
+        under_one_after.history.categories.push(Category {
             name_de: "Brot".into(),
             name_no: "Brød".into(),
-            parent: Some(1),
+            parent: Some(2),
         });
         let mut unknown_account = upload();
         unknown_account.history.transactions[0].legs[0].account = 3;
@@ -716,7 +708,7 @@ mod tests {
         for (case, wrong) in [
             ("after the cutover", after_cutover),
             ("no Norwegian name", no_norwegian_name),
-            ("nested twice", nested_twice),
+            ("under one listed after", under_one_after),
             ("unknown account", unknown_account),
             ("unknown category", unknown_category),
             ("not a date", not_a_date),
@@ -728,6 +720,30 @@ mod tests {
         }
         let stored = ledger_figures(&ledger).await.unwrap();
         assert!(differences(&figures(), &stored).is_empty(), "{stored:?}");
+        ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn categories_nest_to_any_depth_and_their_totals_are_named_in_full() {
+        let (app, ledger, key, _data) = app().await;
+        let mut deeper = upload();
+        deeper.history.categories.push(Category {
+            name_de: "Brot".into(),
+            name_no: "Brød".into(),
+            parent: Some(1),
+        });
+        deeper.history.transactions[0].splits[0].category = 2;
+        deeper.figures.category_totals =
+            vec![figure("Haushalt:Lebensmittel:Brot (NOK)", "2024", -45_000)];
+
+        let (status, body) = send(&app, Some(&key), &deeper).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let stored = ledger_figures(&ledger).await.unwrap();
+        assert!(
+            differences(&deeper.figures, &stored).is_empty(),
+            "{stored:?}"
+        );
         ledger.close().await.unwrap();
     }
 

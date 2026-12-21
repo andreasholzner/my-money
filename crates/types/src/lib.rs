@@ -306,6 +306,82 @@ pub struct CategorySet {
     pub name: String,
 }
 
+/// The category tree, to change (US-43): a `GET` answers the
+/// [`CategoryTree`], by name in the device's language; a `POST` of a
+/// [`CategoryNames`] creates a category, answered `201` with the
+/// [`CategoryCreated`]. `404` if there is no such parent, `409` if one
+/// beside it has either name, whatever its case, `422` if a name is empty.
+pub const CATEGORIES_PATH: &str = "/api/categories";
+
+/// One category of the tree (US-43): a `PUT` of a [`CategoryNames`]
+/// renames it and moves it, its subcategories along; a `DELETE` deletes
+/// it, its transactions left without a category. `404` if there is no
+/// such category or parent, `409` if one beside it has either name,
+/// whatever its case, `422` if a name is empty, if it would be under
+/// itself or one of its own subcategories, or, to delete, if it has
+/// subcategories.
+pub const CATEGORY_TREE_ROUTE: &str = "/api/categories/{category_id}";
+
+/// [`CATEGORY_TREE_ROUTE`] for one category.
+pub fn category_tree_path(category_id: i64) -> String {
+    CATEGORY_TREE_ROUTE.replace("{category_id}", &category_id.to_string())
+}
+
+/// Where a category is merged into another (US-43): a `POST` of a
+/// [`CategoryMerge`]; its transactions and what was learned from them go
+/// to the other, which remains. `404` if either is not there, `422` if
+/// they are the same or it has subcategories.
+pub const CATEGORY_MERGE_ROUTE: &str = "/api/categories/{category_id}/merge";
+
+/// [`CATEGORY_MERGE_ROUTE`] for one category.
+pub fn category_merge_path(category_id: i64) -> String {
+    CATEGORY_MERGE_ROUTE.replace("{category_id}", &category_id.to_string())
+}
+
+/// Every category, as a tree: each followed by its subcategories, by name
+/// in the device's language, whatever its case.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CategoryTree {
+    pub categories: Vec<CategoryNode>,
+}
+
+/// A category of the tree, with both its own names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryNode {
+    pub id: i64,
+    pub parent_id: Option<i64>,
+    pub name_de: String,
+    pub name_no: String,
+    /// How deep it is in the tree: 0 at the top.
+    pub depth: usize,
+    /// How many transactions have a part in it, the history's included,
+    /// a category the app guessed too; not those of its subcategories.
+    pub transactions: u64,
+    /// Whether it has subcategories: then it is neither merged nor
+    /// deleted.
+    pub has_subcategories: bool,
+}
+
+/// A category's names and where it is: under `parent_id`, or at the top.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryNames {
+    pub parent_id: Option<i64>,
+    pub name_de: String,
+    pub name_no: String,
+}
+
+/// The category created.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryCreated {
+    pub id: i64,
+}
+
+/// The category another is merged into, which remains.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryMerge {
+    pub into: i64,
+}
+
 /// Where one transaction is split into parts (US-42), by the id of one of
 /// its rows: a `PUT` of [`SplitParts`] splits it, or changes its split,
 /// answered with the parts as set in the device's language; a `DELETE`

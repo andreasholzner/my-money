@@ -4,16 +4,18 @@
 
 use gloo_net::http::Request;
 use my_money_types::{
-    ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, CategoryChoice,
-    CategoryChoices, CategorySet, Check, DEVICE_PATH, Device, FLAGGED_PATH, FileAs, FilingProblem,
-    FlaggedStatements, MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported,
-    NumberProblem, OVERVIEW_PATH, Overview, PAYEE_LIST_PATH, PAYEES_PATH, PartChoice, PayeeChoice,
-    PayeeList, PayeeMerge, PayeeName, Payees, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH,
-    ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine,
-    SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery,
-    ToFile, ToReadAgain, TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version,
-    accepted_path, account_number_path, category_path, dismiss_path, document_path, filing_path,
-    payee_merge_path, payee_name_path, payee_path, split_path, transactions_path,
+    ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, CATEGORIES_PATH,
+    CategoryChoice, CategoryChoices, CategoryMerge, CategoryNames, CategorySet, CategoryTree,
+    Check, DEVICE_PATH, Device, FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements,
+    MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH,
+    Overview, PAYEE_LIST_PATH, PAYEES_PATH, PartChoice, PayeeChoice, PayeeList, PayeeMerge,
+    PayeeName, Payees, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review,
+    ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet,
+    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
+    TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version, accepted_path,
+    account_number_path, category_merge_path, category_path, category_tree_path, dismiss_path,
+    document_path, filing_path, payee_merge_path, payee_name_path, payee_path, split_path,
+    transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -198,6 +200,78 @@ pub async fn merge_payee(id: i64, into: i64) -> Result<(), Failed> {
     let response = Request::post(&payee_merge_path(id))
         .json(&PayeeMerge { into })
         .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// The category tree, to change (US-43).
+pub async fn category_tree() -> Result<CategoryTree, Failed> {
+    get(CATEGORIES_PATH).await
+}
+
+/// Why a category was not created or changed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NotSaved {
+    /// One beside it has either name.
+    Taken,
+    /// A German or a Norwegian name is missing: the screen finds that
+    /// before asking.
+    NoName,
+    /// It would be under itself or one of its own subcategories; the server
+    /// says so of a missing name too, which the screen asks for first.
+    UnderItself,
+    Failed,
+}
+
+/// What the server answered a change of the category tree (US-43).
+fn saved(response: &gloo_net::http::Response) -> Result<(), NotSaved> {
+    match response.status() {
+        409 => Err(NotSaved::Taken),
+        422 => Err(NotSaved::UnderItself),
+        _ => checked(response).map_err(|_| NotSaved::Failed),
+    }
+}
+
+/// Creates a category of `names` (US-43).
+pub async fn create_category(names: &CategoryNames) -> Result<(), NotSaved> {
+    let response = Request::post(CATEGORIES_PATH)
+        .json(names)
+        .map_err(|_| NotSaved::Failed)?
+        .send()
+        .await
+        .map_err(|_| NotSaved::Failed)?;
+    saved(&response)
+}
+
+/// Renames the category `id` and moves it, its subcategories along (US-43).
+pub async fn change_category(id: i64, names: &CategoryNames) -> Result<(), NotSaved> {
+    let response = Request::put(&category_tree_path(id))
+        .json(names)
+        .map_err(|_| NotSaved::Failed)?
+        .send()
+        .await
+        .map_err(|_| NotSaved::Failed)?;
+    saved(&response)
+}
+
+/// Merges the category `id` into the category `into`, which remains
+/// (US-43).
+pub async fn merge_category(id: i64, into: i64) -> Result<(), Failed> {
+    let response = Request::post(&category_merge_path(id))
+        .json(&CategoryMerge { into })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Deletes the category `id`, its transactions left without a category
+/// (US-43).
+pub async fn delete_category(id: i64) -> Result<(), Failed> {
+    let response = Request::delete(&category_tree_path(id))
         .send()
         .await
         .map_err(|_| Failed)?;

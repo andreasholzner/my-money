@@ -266,3 +266,19 @@ pub async fn get_json<T: DeserializeOwned>(app: &App, path: &str) -> T {
     assert_eq!(response.status(), StatusCode::OK, "GET {path}");
     serde_json::from_str(&text(response).await).unwrap()
 }
+
+/// Sends KMyMoney's pairs (US-29) as the check command does, with an API
+/// key.
+pub async fn send_pairs(app: &App, pairs: Vec<crate::kmymoney_pairs::Pair>) {
+    let auth = crate::auth::Auth::new(app.ledger.clone(), Password::new("x".into()).unwrap());
+    let key = auth.make_api_key().await.unwrap().as_str().to_string();
+    let request = Request::post(crate::kmymoney_pairs::PATH)
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&crate::kmymoney_pairs::Pairs { pairs }).unwrap(),
+        ))
+        .unwrap();
+    let response = send(&app.router, request).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}

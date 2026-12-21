@@ -27,7 +27,7 @@ pub struct Upload {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct History {
     pub accounts: Vec<Account>,
-    /// Top-level categories come before their children.
+    /// Each category comes after its parent.
     pub categories: Vec<Category>,
     pub securities: Vec<Security>,
     pub prices: Vec<Price>,
@@ -57,7 +57,7 @@ pub struct Account {
 pub struct Category {
     pub name_de: String,
     pub name_no: String,
-    /// The position of its parent, a top-level category listed before it.
+    /// The position of its parent, listed before it.
     pub parent: Option<usize>,
 }
 
@@ -157,12 +157,41 @@ pub struct Figure {
     pub value: i64,
 }
 
-/// A category's name as the figures report it: `Parent:Name`, in German.
-pub fn category_name(parent: Option<&str>, name: &str) -> String {
-    match parent {
-        None => name.to_string(),
-        Some(parent) => format!("{parent}:{name}"),
-    }
+/// A category's name as the figures report it: its German names from the
+/// top down, `Parent:Name`, at any depth.
+pub fn category_name<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    names.into_iter().collect::<Vec<_>>().join(":")
+}
+
+/// Every category's name as the figures report it ([`category_name`]), by
+/// its id in the ledger.
+pub(crate) async fn category_names(
+    db: &mut sqlx::SqliteConnection,
+) -> sqlx::Result<std::collections::HashMap<i64, String>> {
+    let all: std::collections::HashMap<i64, (Option<i64>, String)> =
+        sqlx::query_as::<_, (i64, Option<i64>, String)>(
+            "SELECT id, parent_id, name_de FROM category",
+        )
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(|(id, parent, name)| (id, (parent, name)))
+        .collect();
+    let path = |id: i64| {
+        let mut names = Vec::new();
+        let mut at = Some(id);
+        // At most as deep as there are categories, a loop or not.
+        while let Some((parent, name)) = at.and_then(|id| all.get(&id)) {
+            names.push(name.as_str());
+            if names.len() > all.len() {
+                break;
+            }
+            at = *parent;
+        }
+        names.reverse();
+        category_name(names)
+    };
+    Ok(all.keys().map(|&id| (id, path(id))).collect())
 }
 
 /// Adds up movements into [`Figures`]: the command does it from the

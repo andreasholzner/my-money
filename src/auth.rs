@@ -80,6 +80,8 @@ pub const MISSING_PATH: &str = "/missing";
 pub const FLAGGED_PATH: &str = "/flagged";
 /// The payees (US-37), a screen of the single-page app.
 pub const PAYEES_PATH: &str = "/payees";
+/// The categories (US-43), a screen of the single-page app.
+pub const CATEGORIES_PATH: &str = "/categories";
 /// The transactions to review (US-40), a screen of the single-page app.
 pub const REVIEW_PATH: &str = "/review";
 /// The statement archive (US-20), a screen of the single-page app, also

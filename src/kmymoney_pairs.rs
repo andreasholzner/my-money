@@ -16,7 +16,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 
-use crate::history::category_name;
+use crate::history::category_names;
 use crate::ledger::Ledger;
 
 /// A split's `origin` when its category was taken over from KMyMoney.
@@ -111,15 +111,11 @@ async fn take_in(tx: &mut SqliteConnection, pairs: &Pairs) -> sqlx::Result<Resul
         .await?
         .into_iter()
         .collect();
-    let categories: HashMap<String, i64> = sqlx::query_as::<_, (Option<String>, String, i64)>(
-        "SELECT parent.name_de, category.name_de, category.id \
-         FROM category LEFT JOIN category AS parent ON parent.id = category.parent_id",
-    )
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .map(|(parent, name, id)| (category_name(parent.as_deref(), &name), id))
-    .collect();
+    let categories: HashMap<String, i64> = category_names(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|(id, name)| (name, id))
+        .collect();
     for pair in &pairs.pairs {
         if !accounts.contains_key(&pair.account) {
             return Ok(Err(format!("the ledger has no account {:?}", pair.account)));

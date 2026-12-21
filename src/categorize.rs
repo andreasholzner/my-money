@@ -219,14 +219,12 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
 #[cfg(test)]
 #[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode, header};
+    use axum::http::StatusCode;
     use my_money_types::{
         Categorized, Guess, TransactionPage, TransactionRow, payee_path, transactions_path,
     };
 
-    use crate::config::Password;
-    use crate::kmymoney_pairs::{Pair, PairSplit, Pairs};
+    use crate::kmymoney_pairs::{Pair, PairSplit};
 
     use crate::history::{Category, History, Leg, Split, Transaction};
     use crate::test_app::{self, App, sample};
@@ -396,18 +394,6 @@ mod tests {
         }
     }
 
-    async fn send_pairs(app: &App, pairs: Vec<Pair>) {
-        let auth = crate::auth::Auth::new(app.ledger.clone(), Password::new("x".into()).unwrap());
-        let key = auth.make_api_key().await.unwrap().as_str().to_string();
-        let request = Request::post(crate::kmymoney_pairs::PATH)
-            .header(header::AUTHORIZATION, format!("Bearer {key}"))
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(serde_json::to_vec(&Pairs { pairs }).unwrap()))
-            .unwrap();
-        let response = test_app::send(&app.router, request).await;
-        assert_eq!(response.status(), StatusCode::OK);
-    }
-
     #[tokio::test]
     async fn kmymoneys_pairs_count_once_each_kmymoney_transaction() {
         let app = app(vec![earlier(
@@ -426,7 +412,7 @@ mod tests {
             "Ishavskraft AS",
             "Strom",
         );
-        send_pairs(&app, vec![november.clone()]).await;
+        test_app::send_pairs(&app, vec![november.clone()]).await;
         assert_eq!(category(&app, -472_91).await, (one("Strom"), PROPOSED));
 
         // One of February, whose statement is not imported: a second one.
@@ -437,7 +423,7 @@ mod tests {
             "Ishavskraft AS",
             "Strom",
         );
-        send_pairs(&app, vec![november, february]).await;
+        test_app::send_pairs(&app, vec![november, february]).await;
         assert_eq!(category(&app, -472_91).await, (one("Strom"), AUTOMATIC));
     }
 
@@ -466,7 +452,7 @@ mod tests {
             "Lebensmittel",
         );
         january.take_over = true;
-        send_pairs(&app, vec![january]).await;
+        test_app::send_pairs(&app, vec![january]).await;
 
         let row = imported(&app, -472_91).await;
         assert_eq!(row.category, one("Lebensmittel"));
@@ -503,7 +489,7 @@ mod tests {
             "Strom",
         );
         january.take_over = true;
-        send_pairs(&app, vec![january]).await;
+        test_app::send_pairs(&app, vec![january]).await;
         assert!(imported(&app, -209_70).await.category_from_kmymoney);
 
         assert_eq!(category(&app, -472_91).await, (one("Strom"), AUTOMATIC));
@@ -665,7 +651,7 @@ mod tests {
 
         // A second earlier one alike, as KMyMoney's pair of a month not
         // imported brings.
-        send_pairs(
+        test_app::send_pairs(
             &app,
             vec![pair(
                 "2025-02-28",

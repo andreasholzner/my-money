@@ -15,7 +15,7 @@ use crate::kmymoney::{self, AccountKind};
 /// and every KMyMoney category is mapped at most once.
 #[derive(Debug)]
 pub struct Mapping {
-    /// Top-level categories before their children.
+    /// Each after its parent.
     categories: Vec<Category>,
     by_kmymoney: HashMap<String, usize>,
 }
@@ -32,7 +32,8 @@ struct MappingFile {
 struct MappedCategory {
     de: String,
     no: String,
-    /// The German name of a top-level category.
+    /// The parent's German names from the top down, `Wohnen:Nebenkosten`;
+    /// of a top-level one, its German name alone.
     parent: Option<String>,
     /// The KMyMoney categories, as `Group:Category:Subcategory`, that become
     /// this one.
@@ -43,38 +44,49 @@ struct MappedCategory {
 impl Mapping {
     pub fn parse(text: &str) -> anyhow::Result<Mapping> {
         let file: MappingFile = toml::from_str(text)?;
-        let mut top_level: HashMap<&str, usize> = HashMap::new();
-        for mapped in file.category.iter().filter(|c| c.parent.is_none()) {
-            top_level.insert(&mapped.de, top_level.len());
+        // Each listed after its parent, else in the file's order: a pass
+        // takes those whose parent was taken before, until none is left.
+        let mut positions: HashMap<String, usize> = HashMap::new();
+        let mut ordered: Vec<(&MappedCategory, Option<usize>)> = Vec::new();
+        let mut left: Vec<&MappedCategory> = file.category.iter().collect();
+        while !left.is_empty() {
+            let before = left.len();
+            left.retain(|mapped| {
+                let parent = match &mapped.parent {
+                    None => None,
+                    Some(parent) => match positions.get(parent) {
+                        Some(position) => Some(*position),
+                        None => return true,
+                    },
+                };
+                let path = match &mapped.parent {
+                    None => mapped.de.clone(),
+                    Some(parent) => format!("{parent}:{}", mapped.de),
+                };
+                positions.entry(path).or_insert(ordered.len());
+                ordered.push((mapped, parent));
+                false
+            });
+            if left.len() == before {
+                let mapped = left[0];
+                bail!(
+                    "{:?} is under {:?}, which is no category",
+                    mapped.de,
+                    mapped.parent.as_deref().unwrap_or_default()
+                );
+            }
         }
-        // Top-level categories first, each child after them, in the file's order.
-        let ordered = file
-            .category
-            .iter()
-            .filter(|c| c.parent.is_none())
-            .chain(file.category.iter().filter(|c| c.parent.is_some()));
         let mut categories = Vec::new();
         let mut by_kmymoney = HashMap::new();
         let mut names_de = HashSet::new();
         let mut names_no = HashSet::new();
-        for mapped in ordered {
+        for (mapped, parent) in ordered {
             if mapped.de.trim().is_empty() {
                 bail!("the category {:?} has no German name", mapped.no);
             }
             if mapped.no.trim().is_empty() {
                 bail!("the category {:?} has no Norwegian name", mapped.de);
             }
-            let parent = match &mapped.parent {
-                None => None,
-                Some(parent) => match top_level.get(parent.as_str()) {
-                    Some(position) => Some(*position),
-                    None if file.category.iter().any(|c| &c.de == parent) => bail!(
-                        "{:?} is under {parent:?}, which is under another: categories nest one level",
-                        mapped.de
-                    ),
-                    None => bail!("{:?} is under {parent:?}, which is no category", mapped.de),
-                },
-            };
             if !names_de.insert((parent, mapped.de.as_str())) {
                 bail!("the German name {:?} twice in one place", mapped.de);
             }
@@ -116,11 +128,18 @@ impl Mapping {
         self.by_kmymoney.keys().map(String::as_str)
     }
 
-    /// The category's name as the figures report it: `Parent:Name`, German.
+    /// The category's name as the figures report it: `Parent:Name`, its
+    /// German names from the top down.
     pub fn name(&self, category: usize) -> String {
-        let category = &self.categories[category];
-        let parent = category.parent.map(|p| self.categories[p].name_de.as_str());
-        crate::history::category_name(parent, &category.name_de)
+        let mut names = Vec::new();
+        let mut at = Some(category);
+        // Parents come before their children: no loop.
+        while let Some(category) = at.map(|at| &self.categories[at]) {
+            names.push(category.name_de.as_str());
+            at = category.parent;
+        }
+        names.reverse();
+        crate::history::category_name(names)
     }
 }
 
@@ -180,11 +199,11 @@ pub const HEADER: &str = "\
 # cutover use. Change it and convert again, until the app is used for real.
 #
 # Every category has a German name (`de`) and a Norwegian one (`no`). A
-# category is either top-level or under one (`parent`, its German name):
-# categories nest one level. `kmymoney` lists the KMyMoney categories that
-# become this one; each may be listed once. Where the draft could not pair
-# the German and the Norwegian tree, it copied the name over and marked it
-# \"not paired: check\".
+# category is either top-level or under another (`parent`, its German names
+# from the top down: \"Wohnen:Nebenkosten\"), at any depth. `kmymoney`
+# lists the KMyMoney categories that become this one; each may be listed
+# once. Where the draft could not pair the German and the Norwegian tree, it
+# copied the name over and marked it \"not paired: check\".
 ";
 
 /// A new category the draft proposes.
@@ -197,49 +216,52 @@ struct Proposal {
 
 /// Drafts the mapping from the categories used up to the cutover, pairing
 /// KMyMoney's German and Norwegian trees by the words of its category
-/// templates. Below the top group, a category becomes top-level and a
-/// deeper one a child of the category it is under at the top.
+/// templates. Below the top group, a category becomes top-level, and a
+/// deeper one stays as deep under the categories it is under.
 pub fn draft(file: &kmymoney::File) -> anyhow::Result<String> {
-    // Keyed by (German parent, German name); top-level under "".
+    // Keyed by (German parent path, German name); top-level under "".
     let mut proposals: BTreeMap<(String, String), Proposal> = BTreeMap::new();
     let paths = used_categories(file)?;
     for path in &paths {
         let segments: Vec<&str> = path.split(':').collect();
         let german = !NORWEGIAN_GROUPS.contains(&segments[0]);
         let names = &segments[if segments.len() > 1 { 1 } else { 0 }..];
-        let (parent, name) = match names {
-            [name] => (None, *name),
-            [parent, .., name] => (Some(*parent), *name),
-            [] => unreachable!("a path has a name"),
-        };
-        let parent = parent.map(|parent| bilingual(parent, german));
-        let (de, no, paired) = bilingual(name, german);
-        if let Some((parent_de, parent_no, parent_paired)) = &parent {
-            let entry = proposals
-                .entry((String::new(), parent_de.clone()))
-                .or_default();
-            if entry.no.is_empty() || (!entry.paired && *parent_paired) {
-                entry.no = parent_no.clone();
-                entry.paired = *parent_paired;
+        let mut parent = String::new();
+        for (level, name) in names.iter().enumerate() {
+            let (de, no, paired) = bilingual(name, german);
+            let entry = proposals.entry((parent.clone(), de.clone())).or_default();
+            if entry.no.is_empty() || (!entry.paired && paired) {
+                entry.no = no;
+                entry.paired = paired;
             }
+            if level + 1 == names.len() {
+                entry.kmymoney.push(path.clone());
+            }
+            parent = if parent.is_empty() {
+                de
+            } else {
+                format!("{parent}:{de}")
+            };
         }
-        let key = (parent.map(|p| p.0).unwrap_or_default(), de);
-        let entry = proposals.entry(key).or_default();
-        if entry.no.is_empty() || (!entry.paired && paired) {
-            entry.no = no;
-            entry.paired = paired;
-        }
-        entry.kmymoney.push(path.clone());
     }
 
     let mut text = String::from(HEADER);
-    for ((parent, de), proposal) in proposals.iter().filter(|((p, _), _)| p.is_empty()) {
-        write_proposal(&mut text, parent, de, proposal);
-        for ((parent, de), proposal) in proposals.iter().filter(|((p, _), _)| p == de) {
-            write_proposal(&mut text, parent, de, proposal);
-        }
-    }
+    write_under(&mut text, &proposals, "");
     Ok(text)
+}
+
+/// Writes the proposals under the parent path `parent`, each followed by
+/// its own.
+fn write_under(text: &mut String, proposals: &BTreeMap<(String, String), Proposal>, parent: &str) {
+    for ((_, de), proposal) in proposals.iter().filter(|((p, _), _)| p == parent) {
+        write_proposal(text, parent, de, proposal);
+        let path = if parent.is_empty() {
+            de.clone()
+        } else {
+            format!("{parent}:{de}")
+        };
+        write_under(text, proposals, &path);
+    }
 }
 
 fn write_proposal(text: &mut String, parent: &str, de: &str, proposal: &Proposal) {
@@ -406,9 +428,14 @@ de = \"Wohnen\"
 no = \"Bolig\"
 
 [[category]]
+de = \"Nebenkosten\"
+no = \"Ekstra kostnader\"
+parent = \"Wohnen\"
+
+[[category]]
 de = \"Strom\"
 no = \"Strøm\"
-parent = \"Wohnen\"
+parent = \"Wohnen:Nebenkosten\"
 kmymoney = [\"Aufwendungen:Wohnen:Nebenkosten:Strom\"]
 "
             )
@@ -426,8 +453,31 @@ kmymoney = [\"Aufwendungen:Wohnen:Nebenkosten:Strom\"]
         let strom = mapping
             .category_of("Aufwendungen:Wohnen:Nebenkosten:Strom")
             .unwrap();
-        assert_eq!(mapping.name(strom), "Wohnen:Strom");
+        assert_eq!(mapping.name(strom), "Wohnen:Nebenkosten:Strom");
         assert_eq!(mapping.category_of("Utgifter:Klær"), None);
+    }
+
+    #[test]
+    fn a_category_is_under_its_parents_path_at_any_depth_listed_in_any_order() {
+        let mapping = Mapping::parse(
+            "[[category]]\nde = \"Strom\"\nno = \"Strøm\"\nparent = \"Wohnen:Nebenkosten\"\n\
+             kmymoney = [\"A:Strom\"]\n\
+             [[category]]\nde = \"Nebenkosten\"\nno = \"Ekstra\"\nparent = \"Wohnen\"\n\
+             [[category]]\nde = \"Wohnen\"\nno = \"Bolig\"\n\
+             [[category]]\nde = \"Nebenkosten\"\nno = \"Ekstra\"\nparent = \"Auto\"\n\
+             kmymoney = [\"A:Auto\"]\n\
+             [[category]]\nde = \"Auto\"\nno = \"Bil\"\n",
+        )
+        .unwrap();
+
+        let strom = mapping.category_of("A:Strom").unwrap();
+        assert_eq!(mapping.name(strom), "Wohnen:Nebenkosten:Strom");
+        let auto = mapping.category_of("A:Auto").unwrap();
+        assert_eq!(mapping.name(auto), "Auto:Nebenkosten");
+        // Each listed after its parent, for the converted history.
+        for (position, category) in mapping.categories().iter().enumerate() {
+            assert!(category.parent.is_none_or(|parent| parent < position));
+        }
     }
 
     #[test]
@@ -439,11 +489,17 @@ kmymoney = [\"Aufwendungen:Wohnen:Nebenkosten:Strom\"]
                 "[[category]]\nde = \"Strom\"\nno = \"Strøm\"\nparent = \"Wohnen\"\n",
                 "Wohnen",
             ),
+            // Deeper down, a parent is named by its path from the top.
             (
                 "[[category]]\nde = \"A\"\nno = \"A\"\n\
                  [[category]]\nde = \"B\"\nno = \"B\"\nparent = \"A\"\n\
                  [[category]]\nde = \"C\"\nno = \"C\"\nparent = \"B\"\n",
-                "one level",
+                "\"B\", which is no category",
+            ),
+            (
+                "[[category]]\nde = \"A\"\nno = \"A\"\nparent = \"B\"\n\
+                 [[category]]\nde = \"B\"\nno = \"B\"\nparent = \"A\"\n",
+                "which is no category",
             ),
             (
                 "[[category]]\nde = \"A\"\nno = \"A\"\nkmymoney = [\"X:Y\"]\n\

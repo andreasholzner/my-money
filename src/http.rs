@@ -100,6 +100,18 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             get(crate::category::choices).put(crate::category::choose),
         )
         .route(
+            my_money_types::CATEGORIES_PATH,
+            get(crate::categories::list).post(crate::categories::create),
+        )
+        .route(
+            my_money_types::CATEGORY_TREE_ROUTE,
+            put(crate::categories::change).delete(crate::categories::delete),
+        )
+        .route(
+            my_money_types::CATEGORY_MERGE_ROUTE,
+            post(crate::categories::merge),
+        )
+        .route(
             my_money_types::SPLIT_ROUTE,
             put(crate::split::split).delete(crate::split::undo),
         )
@@ -139,6 +151,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(auth::MISSING_PATH, get(spa_page))
         .route(auth::FLAGGED_PATH, get(spa_page))
         .route(auth::PAYEES_PATH, get(spa_page))
+        .route(auth::CATEGORIES_PATH, get(spa_page))
         .route(auth::REVIEW_PATH, get(spa_page))
         .route(auth::ARCHIVE_PATH, get(spa_page))
         .route(auth::ARCHIVED_DOCUMENT_ROUTE, get(spa_page))
@@ -217,7 +230,7 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them. The app's screens too, see
 /// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 13] = [
+const SWITCHABLE_SCREENS: [&str; 14] = [
     "/",
     auth::LOGIN_PATH,
     auth::SETUP_PATH,
@@ -229,6 +242,7 @@ const SWITCHABLE_SCREENS: [&str; 13] = [
     auth::MISSING_PATH,
     auth::FLAGGED_PATH,
     auth::PAYEES_PATH,
+    auth::CATEGORIES_PATH,
     auth::REVIEW_PATH,
     auth::ARCHIVE_PATH,
 ];

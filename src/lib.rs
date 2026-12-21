@@ -7,6 +7,7 @@ pub mod api_key;
 pub mod archive;
 pub mod auth;
 pub mod backup;
+pub mod categories;
 pub mod categorize;
 pub mod category;
 pub mod config;

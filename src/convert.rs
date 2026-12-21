@@ -567,7 +567,10 @@ mod tests {
         let totals = &stored.category_totals;
         assert_eq!(value(totals, "Lebensmittel (EUR)", "2005"), -50_00);
         assert_eq!(value(totals, "Lebensmittel (NOK)", "2023"), -600_00);
-        assert_eq!(value(totals, "Wohnen:Strom (NOK)", "2023"), -200_00);
+        assert_eq!(
+            value(totals, "Wohnen:Nebenkosten:Strom (NOK)", "2023"),
+            -200_00
+        );
         assert_eq!(value(totals, "Sonstiges:Bankgebühren (EUR)", "2023"), -1_00);
         assert_eq!(
             value(totals, "Sonstiges:Bankgebühren (NOK)", "2024"),

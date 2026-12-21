@@ -353,19 +353,14 @@ async fn read_page(
     page.truncate(PAGE_SIZE);
 
     let txn_ids = serde_json::to_string(&page.iter().map(|leg| leg.txn_id).collect::<Vec<_>>())?;
-    let name_column = match language {
-        Language::German => "name_de",
-        Language::Norwegian => "name_no",
-    };
-    let splits: Vec<SplitRow> = sqlx::query_as(&format!(
-        "SELECT split.txn_id, split.category_id, parent.{name_column} AS parent, category.{name_column} AS name, \
-                split.amount, \
-                split.currency, split.origin, split.note \
-         FROM split JOIN category ON category.id = split.category_id \
-              LEFT JOIN category AS parent ON parent.id = category.parent_id \
+    let names = crate::category::names(ledger, language).await?;
+    let splits: Vec<SplitRow> = sqlx::query_as(
+        "SELECT split.txn_id, split.category_id, split.amount, split.currency, split.origin, \
+                split.note \
+         FROM split \
          WHERE split.txn_id IN (SELECT value FROM json_each(?)) \
-         ORDER BY split.id"
-    ))
+         ORDER BY split.id",
+    )
     .bind(&txn_ids)
     .fetch_all(ledger.pool())
     .await?;
@@ -389,10 +384,10 @@ async fn read_page(
                 .clone()
                 .map(|split| SplitLine {
                     category_id: split.category_id,
-                    category: match &split.parent {
-                        Some(parent) => format!("{parent} › {}", split.name),
-                        None => split.name.clone(),
-                    },
+                    category: names
+                        .get(&split.category_id)
+                        .map(|(name, _)| name.clone())
+                        .unwrap_or_default(),
                     amount: split.amount,
                     currency: split.currency.clone(),
                     note: split.note.clone(),
@@ -460,8 +455,6 @@ async fn read_page(
 struct SplitRow {
     txn_id: i64,
     category_id: i64,
-    parent: Option<String>,
-    name: String,
     amount: i64,
     currency: String,
     origin: Option<String>,

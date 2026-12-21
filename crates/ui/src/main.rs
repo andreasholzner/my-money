@@ -10,6 +10,7 @@ use wasm_bindgen::{JsCast, closure::Closure};
 mod account;
 mod api;
 mod archive;
+mod categories;
 mod category;
 mod flagged;
 mod missing;
@@ -26,6 +27,7 @@ mod upload;
 
 use account::AccountScreen;
 use archive::{ArchiveScreen, DocumentScreen};
+use categories::CategoriesScreen;
 use flagged::FlaggedScreen;
 use missing::MissingScreen;
 use not_imported::NotImportedScreen;
@@ -82,6 +84,9 @@ enum Route {
         /// The payees, to rename and merge (US-37).
         #[route("/payees")]
         PayeesScreen {},
+        /// The categories, to create, change, merge and delete (US-43).
+        #[route("/categories")]
+        CategoriesScreen {},
         /// The statement archive (US-20); at an account's documents, if
         /// given, where its page leads.
         #[route("/archive?:account")]
@@ -217,6 +222,7 @@ fn Frame() -> Element {
                     Link { to: Route::ArchiveScreen { account: String::new() }, onclick: move |_| menu_open.set(false), {texts.archive} }
                     Link { to: Route::ReviewScreen {}, onclick: move |_| menu_open.set(false), {texts.review_title} }
                     Link { to: Route::PayeesScreen {}, onclick: move |_| menu_open.set(false), {texts.payees} }
+                    Link { to: Route::CategoriesScreen {}, onclick: move |_| menu_open.set(false), {texts.categories} }
                     Link { to: Route::SettingsScreen {}, onclick: move |_| menu_open.set(false), {texts.settings} }
                     form { method: "post", action: "/language", class: "language",
                         input { r#type: "hidden", name: "language", value: other.code() }
