@@ -60,11 +60,16 @@ pub async fn missing_statements(ledger: &Ledger, today: Date) -> anyhow::Result<
     .into_iter()
     .collect();
     let mut by_account: BTreeMap<i64, (String, Vec<Statement>)> = BTreeMap::new();
-    for document in archive::filed(ledger).await? {
-        if replaced.contains(&document.id) {
+    for placed in archive::filed(ledger).await? {
+        let id = placed.document.id;
+        if replaced.contains(&id) {
             continue;
         }
-        let Some((filing, Some(account))) = document.filed_under(&accounts) else {
+        let archive::Where::Filed {
+            filing,
+            account: Some(account),
+        } = placed.place
+        else {
             continue;
         };
         let Kind::Statement(period) = filing.kind else {
@@ -75,13 +80,13 @@ pub async fn missing_statements(ledger: &Ledger, today: Date) -> anyhow::Result<
         };
         let start = period.start.as_deref().map(day).transpose().ok().flatten();
         by_account
-            .entry(account.id)
+            .entry(account)
             .or_insert_with(|| (filing.bank, Vec::new()))
             .1
             .push(Statement {
                 start,
                 end,
-                number: numbers.get(&document.id).copied(),
+                number: numbers.get(&id).copied(),
             });
     }
     let mut gaps = Vec::new();

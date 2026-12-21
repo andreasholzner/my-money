@@ -43,23 +43,21 @@ pub async fn document(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Resp
 /// The filed document `id`, with how it is filed; `None` if there is none
 /// or it waits in the list to file.
 async fn read_document(ledger: &Ledger, id: i64) -> anyhow::Result<Option<ArchivedDocument>> {
-    let Some(document) = archive::document(ledger, id).await? else {
+    let Some(placed) = archive::placed(ledger, id).await? else {
         return Ok(None);
     };
-    let accounts = crate::account_number::accounts(ledger).await?;
     let import = crate::import::import_of(ledger, id).await?;
-    Ok(document
-        .filed_under(&accounts)
-        .map(|(filing, account)| ArchivedDocument {
-            id,
-            file: document.uploaded_name.clone(),
-            uploaded_at: document.uploaded_at.clone(),
-            filing,
-            account_id: account.map(|account| account.id),
-            recognized: document.is_read(),
-            refilable: !document.is_read_statement(),
-            import,
-        }))
+    let document = &placed.document;
+    Ok(placed.filed().map(|(filing, account_id)| ArchivedDocument {
+        id,
+        file: document.uploaded_name.clone(),
+        uploaded_at: document.uploaded_at.clone(),
+        filing: filing.clone(),
+        account_id,
+        recognized: document.is_read(),
+        refilable: !document.is_read_statement(),
+        import,
+    }))
 }
 
 /// A document's place in its list, newest first: by its last day, a
@@ -80,18 +78,18 @@ async fn read_archive(ledger: &Ledger) -> anyhow::Result<Archive> {
     // By bank's name as written, then by account's id (none for the
     // bank's own documents).
     let mut banks: BTreeMap<String, BTreeMap<Option<i64>, Vec<ArchiveEntry>>> = BTreeMap::new();
-    for document in &documents {
-        let Some((filing, account)) = document.filed_under(&accounts) else {
+    for placed in &documents {
+        let Some((filing, account)) = placed.filed() else {
             continue;
         };
         banks
-            .entry(filing.bank)
+            .entry(filing.bank.clone())
             .or_default()
-            .entry(account.map(|account| account.id))
+            .entry(account)
             .or_default()
             .push(ArchiveEntry {
-                id: document.id,
-                kind: filing.kind,
+                id: placed.document.id,
+                kind: filing.kind.clone(),
             });
     }
     let mut banks: Vec<ArchiveBank> = banks

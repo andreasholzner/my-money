@@ -32,7 +32,6 @@ fn is_current_importer(importer: &str) -> bool {
 }
 
 /// A statement as far as telling whether it is to be read again needs.
-#[derive(sqlx::FromRow)]
 struct ReadBy {
     id: i64,
     bank: Option<String>,
@@ -61,13 +60,24 @@ impl ReadBy {
 
 /// Every statement the app recognized, with the versions that read it.
 async fn versions(ledger: &Ledger) -> sqlx::Result<Vec<ReadBy>> {
-    sqlx::query_as(
-        "SELECT document.id, document.bank, document.recognizer, statement_import.importer \
-         FROM document LEFT JOIN statement_import ON statement_import.document_id = document.id \
-         WHERE document.filing = 'read' AND document.kind = 'statement'",
-    )
-    .fetch_all(ledger.pool())
-    .await
+    let importers: HashMap<i64, Option<String>> =
+        sqlx::query_as("SELECT document_id, importer FROM statement_import")
+            .fetch_all(ledger.pool())
+            .await?
+            .into_iter()
+            .collect();
+    Ok(archive::all(ledger)
+        .await?
+        .into_iter()
+        .map(|placed| placed.document)
+        .filter(Document::is_read_statement)
+        .map(|document| ReadBy {
+            id: document.id,
+            importer: importers.get(&document.id).cloned().flatten(),
+            bank: document.bank,
+            recognizer: document.recognizer,
+        })
+        .collect())
 }
 
 /// The statements to read again, and the banks they are of.
@@ -135,7 +145,7 @@ async fn recognize_again(ledger: &Ledger) -> anyhow::Result<HashSet<i64>> {
         .map(|statement| statement.id)
         .collect();
     let mut moved = HashSet::new();
-    for document in archive::filed(ledger).await? {
+    for document in archive::all(ledger).await?.into_iter().map(|p| p.document) {
         if !stale.contains(&document.id) {
             continue;
         }
@@ -287,11 +297,8 @@ impl LegRow {
 
 impl Snapshot {
     async fn take(ledger: &Ledger, language: Language) -> anyhow::Result<Snapshot> {
-        let accounts = crate::account_number::accounts(ledger).await?;
-        let documents: Vec<Document> =
-            sqlx::query_as("SELECT * FROM document WHERE kind = 'statement'")
-                .fetch_all(ledger.pool())
-                .await?;
+        let mut documents = archive::all(ledger).await?;
+        documents.retain(|placed| placed.document.is_statement());
         let imported: HashSet<i64> = sqlx::query_scalar(
             "SELECT document_id FROM statement_import \
              WHERE importer IS NOT NULL AND problem IS NULL",
@@ -302,11 +309,12 @@ impl Snapshot {
         .collect();
         let statements = documents
             .iter()
-            .map(|document| {
+            .map(|placed| {
+                let document = &placed.document;
                 (
                     document.id,
                     StatementState {
-                        filing: document.filed_under(&accounts).map(|(filing, _)| filing),
+                        filing: placed.filed().map(|(filing, _)| filing.clone()),
                         end: document.period_end.clone().unwrap_or_default(),
                         imported: imported.contains(&document.id),
                     },

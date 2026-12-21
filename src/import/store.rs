@@ -26,13 +26,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{
-    ImportProblem, Money, NotImported, OtherStatement, Place, StatementImport, StatementNotImported,
+    ImportProblem, Money, NotImported, OtherStatement, StatementImport, StatementNotImported,
 };
 
 use super::standing::{Candidate, SetAside, set_aside};
 use super::{IMPORTERS, PrintedTransaction, Reading, StatementRead};
-use crate::account_number::Account;
-use crate::archive::{self, Document};
+use crate::archive::{self, Document, Placed};
 use crate::history::LAST_DAY;
 use crate::ledger::{Changing, Ledger};
 use crate::recognition::recognize_statement;
@@ -51,14 +50,14 @@ pub enum Import {
     Replaced(OtherStatement),
 }
 
-/// The account a statement is to be imported to, if it is one: a statement
-/// the app recognized, of a period ending after the cutover, filed under an
-/// account. One filed by hand is only filed.
-fn account_due<'a>(document: &Document, accounts: &'a [Account]) -> Option<&'a Account> {
-    if !is_after_cutover(document) {
+/// The id of the account a statement is to be imported to, if it is one: a
+/// statement the app recognized, of a period ending after the cutover,
+/// filed under an account. One filed by hand is only filed.
+fn account_due(placed: &Placed) -> Option<i64> {
+    if !is_after_cutover(&placed.document) {
         return None;
     }
-    document.filed_under(accounts)?.1
+    placed.account()
 }
 
 /// Whether `document` is a recognized statement of a period ending after
@@ -125,14 +124,14 @@ async fn sync(
     again: &HashSet<i64>,
 ) -> anyhow::Result<Option<Import>> {
     read_issue_dates(ledger).await?;
-    let accounts = crate::account_number::accounts(ledger).await?;
-    let documents = archive::filed(ledger).await?;
-    let mut due: HashMap<i64, (&Document, i64)> = documents
+    let placed = archive::filed(ledger).await?;
+    let mut due: HashMap<i64, (&Document, i64)> = placed
         .iter()
-        .filter_map(|document| {
-            account_due(document, &accounts).map(|account| (document.id, (document, account.id)))
+        .filter_map(|placed| {
+            account_due(placed).map(|account| (placed.document.id, (&placed.document, account)))
         })
         .collect();
+    let documents: Vec<&Document> = placed.iter().map(|placed| &placed.document).collect();
     let recorded: Vec<ReadFor> = sqlx::query_as(
         "SELECT document_id, account_id, importer, no_importer_among, problem \
          FROM statement_import",
@@ -278,7 +277,7 @@ async fn sync(
         let other = documents
             .iter()
             .find(|document| document.id == set_aside.other())
-            .map(Document::as_other_statement)
+            .map(|document| document.as_other_statement())
             .ok_or_else(|| anyhow::anyhow!("no document {}", set_aside.other()))?;
         result = Some(match set_aside {
             SetAside::ReplacedBy(_) => Import::Replaced(other),
@@ -334,6 +333,7 @@ async fn read_issue_dates(ledger: &Ledger) -> anyhow::Result<()> {
     let documents = archive::filed(ledger).await?;
     for document in documents
         .iter()
+        .map(|placed| &placed.document)
         .filter(|document| document.issued.is_none() && is_after_cutover(document))
     {
         let path = ledger.archive_dir().join(&document.path);
@@ -704,9 +704,9 @@ impl RecordedSetAside {
         let Some(set_aside) = self.set_aside() else {
             return Ok(None);
         };
-        Ok(archive::document(ledger, set_aside.other())
+        Ok(archive::placed(ledger, set_aside.other())
             .await?
-            .map(|document| (set_aside, document.as_other_statement())))
+            .map(|placed| (set_aside, placed.document.as_other_statement())))
     }
 }
 
@@ -776,15 +776,15 @@ async fn read_not_imported(ledger: &Ledger) -> anyhow::Result<NotImported> {
             why.push((set_aside.document_id, ImportProblem::Overlaps(other)));
         }
     }
-    let accounts = crate::account_number::accounts(ledger).await?;
     let mut statements = Vec::new();
     for (id, problem) in why {
-        let Some(document) = archive::document(ledger, id).await? else {
+        let Some(placed) = archive::placed(ledger, id).await? else {
             continue;
         };
-        let Place::Filed(filing) = document.place(&accounts) else {
+        let Some((filing, _)) = placed.filed() else {
             continue;
         };
+        let (filing, document) = (filing.clone(), &placed.document);
         statements.push((
             document.period_end.clone().unwrap_or_default(),
             StatementNotImported {

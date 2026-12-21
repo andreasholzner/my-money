@@ -144,25 +144,22 @@ async fn file_in(
         },
     };
     archive::store(ledger, &path, bytes, &new).await?;
-    let stored = sqlx::query_as::<_, Document>("SELECT * FROM document WHERE sha256 = ?")
-        .bind(sha256)
-        .fetch_one(ledger.pool())
-        .await?;
-    Ok(
-        match stored.place(&crate::account_number::accounts(ledger).await?) {
-            // A statement is imported as soon as it is filed (US-23).
-            Place::Filed(filing) => match import::import_filed(ledger, &stored).await? {
-                Some(Import::Imported(transactions)) => Outcome::Imported {
-                    filing,
-                    transactions,
-                },
-                Some(Import::NotImported(problem)) => Outcome::NotImported { filing, problem },
-                Some(Import::Replaced(by)) => Outcome::Replaced { filing, by },
-                Some(Import::NoImporter) | None => Outcome::Filed(filing),
+    let stored = archive::with_hash(ledger, sha256)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the document just stored is gone"))?;
+    Ok(match stored.as_place() {
+        // A statement is imported as soon as it is filed (US-23).
+        Place::Filed(filing) => match import::import_filed(ledger, &stored.document).await? {
+            Some(Import::Imported(transactions)) => Outcome::Imported {
+                filing,
+                transactions,
             },
-            Place::ToFile(read) => Outcome::ToFile(read),
+            Some(Import::NotImported(problem)) => Outcome::NotImported { filing, problem },
+            Some(Import::Replaced(by)) => Outcome::Replaced { filing, by },
+            Some(Import::NoImporter) | None => Outcome::Filed(filing),
         },
-    )
+        Place::ToFile(read) => Outcome::ToFile(read),
+    })
 }
 
 /// Whether `bytes` are a PDF: its header within the first 1024 bytes, as
@@ -204,13 +201,15 @@ async fn already_there(
     .bind(sha256)
     .fetch_optional(ledger.pool())
     .await?;
-    Ok(match already {
-        Some(document) => Some(Outcome::AlreadyThere {
-            file: document.uploaded_name.clone(),
-            place: document.place(&crate::account_number::accounts(ledger).await?),
-        }),
-        None => None,
-    })
+    let Some(document) = already else {
+        return Ok(None);
+    };
+    Ok(archive::placed(ledger, document.id)
+        .await?
+        .map(|placed| Outcome::AlreadyThere {
+            file: placed.document.uploaded_name.clone(),
+            place: placed.as_place(),
+        }))
 }
 
 #[cfg(test)]

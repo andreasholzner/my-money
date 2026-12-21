@@ -31,7 +31,7 @@ pub async fn list(State(ledger): State<Ledger>) -> Response {
 /// in the browser (US-19, US-20).
 pub async fn pdf(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response {
     let opened = async {
-        let Some(document) = archive::document(&ledger, id).await? else {
+        let Some(archive::Placed { document, .. }) = archive::placed(&ledger, id).await? else {
             return anyhow::Ok(None);
         };
         let file = tokio::fs::File::open(ledger.archive_dir().join(&document.path)).await?;
@@ -64,12 +64,13 @@ pub async fn pdf(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response 
 /// is filed.
 pub async fn delete(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response {
     let deleted = ledger.change(async |ledger| {
-        let Some(document) = archive::document(ledger, id).await? else {
+        let Some(placed) = archive::placed(ledger, id).await? else {
             return anyhow::Ok(StatusCode::NOT_FOUND);
         };
-        if !document.is_to_file(&crate::account_number::accounts(ledger).await?) {
+        if !placed.is_to_file() {
             return Ok(StatusCode::CONFLICT);
         }
+        let document = placed.document;
         archive::remove_file(ledger, &document.path, || async {
             sqlx::query("DELETE FROM document WHERE id = ?")
                 .bind(id)
@@ -95,13 +96,17 @@ pub async fn delete(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
 /// and for one in the list already.
 pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response {
     let sent_back = ledger.change(async |ledger| {
-        let Some(document) = archive::document(ledger, id).await? else {
+        let Some(placed) = archive::placed(ledger, id).await? else {
             return anyhow::Ok(StatusCode::NOT_FOUND);
         };
-        let accounts = crate::account_number::accounts(ledger).await?;
-        let Some((was, account)) = document.filed_under(&accounts) else {
+        let archive::Where::Filed {
+            filing: was,
+            account,
+        } = placed.place
+        else {
             return Ok(StatusCode::CONFLICT);
         };
+        let document = placed.document;
         if document.is_read_statement() {
             return Ok(StatusCode::CONFLICT);
         }
@@ -118,7 +123,7 @@ pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
                  WHERE id = ?",
             )
             .bind(&was.bank)
-            .bind(account.map(|account| account.id))
+            .bind(account)
             .bind(&was.account)
             .bind(&path)
             .bind(id)
@@ -187,13 +192,14 @@ async fn file_as_in(
     id: i64,
     how: FileAs,
 ) -> anyhow::Result<Result<(), NotFiled>> {
-    let Some(document) = archive::document(ledger, id).await? else {
+    let Some(placed) = archive::placed(ledger, id).await? else {
         return Ok(Err(NotFiled::NoSuchDocument));
     };
     let accounts = crate::account_number::accounts(ledger).await?;
     // A filed document is refiled by hand (US-22), but never a statement
     // the app recognized: its filing is read from it.
-    let filed = !document.is_to_file(&accounts);
+    let filed = !placed.is_to_file();
+    let document = placed.document;
     if filed && document.is_read_statement() {
         return Ok(Err(NotFiled::Filed));
     }
@@ -413,16 +419,18 @@ fn is_date(text: &str) -> bool {
 /// ledger's accounts and documents, those sent back to the list too (US-22), and every account but the
 /// depots, by name.
 async fn read_list(ledger: &Ledger) -> anyhow::Result<ToFile> {
-    let all = crate::account_number::accounts(ledger).await?;
     let documents = archive::to_file(ledger)
         .await?
         .into_iter()
-        .map(|document| DocumentToFile {
-            id: document.id,
-            file: document.uploaded_name.clone(),
-            uploaded_at: document.uploaded_at.clone(),
-            read: document.read(),
-            was: document.was(&all),
+        .filter_map(|placed| match placed.place {
+            archive::Where::ToFile { read, was } => Some(DocumentToFile {
+                id: placed.document.id,
+                file: placed.document.uploaded_name,
+                uploaded_at: placed.document.uploaded_at,
+                read,
+                was,
+            }),
+            archive::Where::Filed { .. } => None,
         })
         .collect();
     let mut banks: Vec<String> = sqlx::query_scalar(
@@ -433,7 +441,8 @@ async fn read_list(ledger: &Ledger) -> anyhow::Result<ToFile> {
     .await?;
     banks.sort_by_key(|bank| bank.to_lowercase());
     banks.dedup();
-    let mut accounts: Vec<AccountChoice> = all
+    let mut accounts: Vec<AccountChoice> = crate::account_number::accounts(ledger)
+        .await?
         .into_iter()
         .filter(|account| !account.depot)
         .map(|account| AccountChoice {

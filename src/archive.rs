@@ -58,6 +58,11 @@ impl Document {
         self.filing.as_deref() == Some("read")
     }
 
+    /// Whether it is a statement, recognized or filed by hand as one.
+    pub fn is_statement(&self) -> bool {
+        self.kind.as_deref() == Some("statement")
+    }
+
     /// Whether it is a statement the app recognized: one whose number no
     /// account has is filed by giving an account that number (US-19).
     pub fn is_read_statement(&self) -> bool {
@@ -65,7 +70,7 @@ impl Document {
     }
 
     /// Where it is, with the ledger's `accounts` as they are now.
-    pub fn place(&self, accounts: &[Account]) -> Place {
+    fn place(&self, accounts: &[Account]) -> Place {
         match self.filing.as_deref() {
             Some("read") => {
                 let filed = |account: Option<&Account>| {
@@ -93,19 +98,11 @@ impl Document {
         }
     }
 
-    /// Whether it waits in the list to file.
-    pub fn is_to_file(&self, accounts: &[Account]) -> bool {
-        matches!(self.place(accounts), Place::ToFile(_))
-    }
-
     /// How it is filed, and the account it is under, if any; `None` if it
     /// waits in the list to file. Under an account, it is at the account's
     /// bank as the ledger names it, whatever name the app read from the
     /// document: one bank, one name.
-    pub fn filed_under<'a>(
-        &self,
-        accounts: &'a [Account],
-    ) -> Option<(Filing, Option<&'a Account>)> {
+    fn filed_under<'a>(&self, accounts: &'a [Account]) -> Option<(Filing, Option<&'a Account>)> {
         let Place::Filed(mut filing) = self.place(accounts) else {
             return None;
         };
@@ -125,7 +122,7 @@ impl Document {
     /// How it was filed before it came into the list to file: by hand under
     /// an account the ledger has no more, or as it was filed until it was
     /// sent back (US-22).
-    pub fn was(&self, accounts: &[Account]) -> Option<Filing> {
+    fn was(&self, accounts: &[Account]) -> Option<Filing> {
         match self.filing.as_deref() {
             Some("by_hand") => self.filed_by_hand(accounts),
             None => self.bank.as_ref().map(|bank| Filing {
@@ -212,24 +209,85 @@ impl Document {
     }
 }
 
-/// The document with `id`, if there is one.
-pub async fn document(ledger: &Ledger, id: i64) -> sqlx::Result<Option<Document>> {
-    sqlx::query_as("SELECT * FROM document WHERE id = ?")
-        .bind(id)
-        .fetch_optional(ledger.pool())
-        .await
+/// A document with its place under the accounts as they are now
+/// (ADR-0009): what the archive's readers get, never working out the place
+/// themselves.
+#[derive(Debug)]
+pub struct Placed {
+    pub document: Document,
+    pub place: Where,
+    /// Its place as an upload's outcome tells it: at the bank read from
+    /// the document.
+    as_read: Place,
 }
 
-/// Every document filed by the app or by hand, as recorded: whether it is
-/// still filed depends on the accounts (see [`Document::place`]).
-pub async fn filed(ledger: &Ledger) -> sqlx::Result<Vec<Document>> {
-    sqlx::query_as("SELECT * FROM document WHERE filing IS NOT NULL")
-        .fetch_all(ledger.pool())
-        .await
+/// Where a document is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Where {
+    /// Filed as `filing` says, under the account of the id `account`, or
+    /// under its bank alone.
+    Filed {
+        filing: Filing,
+        account: Option<i64>,
+    },
+    /// Waiting in the list to file: what the app read of it, if it
+    /// recognized it, and how it was filed before, if it was (US-22).
+    ToFile {
+        read: Option<ReadDocument>,
+        was: Option<Filing>,
+    },
 }
 
-/// Every document that waits in the list to file, oldest upload first.
-pub async fn to_file(ledger: &Ledger) -> sqlx::Result<Vec<Document>> {
+impl Placed {
+    fn of(document: Document, accounts: &[Account]) -> Placed {
+        let as_read = document.place(accounts);
+        let place = match document.filed_under(accounts) {
+            Some((filing, account)) => Where::Filed {
+                filing,
+                account: account.map(|account| account.id),
+            },
+            None => Where::ToFile {
+                read: match &as_read {
+                    Place::ToFile(read) => read.clone(),
+                    Place::Filed(_) => None,
+                },
+                was: document.was(accounts),
+            },
+        };
+        Placed {
+            document,
+            place,
+            as_read,
+        }
+    }
+
+    /// How it is filed and the id of the account it is under, if it is.
+    pub fn filed(&self) -> Option<(&Filing, Option<i64>)> {
+        match &self.place {
+            Where::Filed { filing, account } => Some((filing, *account)),
+            Where::ToFile { .. } => None,
+        }
+    }
+
+    /// The id of the account it is filed under, if any.
+    pub fn account(&self) -> Option<i64> {
+        self.filed().and_then(|(_, account)| account)
+    }
+
+    pub fn is_to_file(&self) -> bool {
+        matches!(self.place, Where::ToFile { .. })
+    }
+
+    /// Its place as an upload's outcome tells it: filed at the bank read
+    /// from the document, where the archive's screens show the bank of the
+    /// account it is under.
+    pub fn as_place(&self) -> Place {
+        self.as_read.clone()
+    }
+}
+
+/// Every document, placed, oldest upload first.
+pub async fn all(ledger: &Ledger) -> sqlx::Result<Vec<Placed>> {
     let accounts = accounts(ledger).await?;
     let documents: Vec<Document> =
         sqlx::query_as("SELECT * FROM document ORDER BY uploaded_at, id")
@@ -237,8 +295,47 @@ pub async fn to_file(ledger: &Ledger) -> sqlx::Result<Vec<Document>> {
             .await?;
     Ok(documents
         .into_iter()
-        .filter(|document| document.is_to_file(&accounts))
+        .map(|document| Placed::of(document, &accounts))
         .collect())
+}
+
+/// Every document filed, oldest upload first.
+pub async fn filed(ledger: &Ledger) -> sqlx::Result<Vec<Placed>> {
+    let mut documents = all(ledger).await?;
+    documents.retain(|document| !document.is_to_file());
+    Ok(documents)
+}
+
+/// Every document that waits in the list to file, oldest upload first.
+pub async fn to_file(ledger: &Ledger) -> sqlx::Result<Vec<Placed>> {
+    let mut documents = all(ledger).await?;
+    documents.retain(Placed::is_to_file);
+    Ok(documents)
+}
+
+/// The document with `id`, placed, if there is one.
+pub async fn placed(ledger: &Ledger, id: i64) -> sqlx::Result<Option<Placed>> {
+    let document: Option<Document> = sqlx::query_as("SELECT * FROM document WHERE id = ?")
+        .bind(id)
+        .fetch_optional(ledger.pool())
+        .await?;
+    let Some(document) = document else {
+        return Ok(None);
+    };
+    Ok(Some(Placed::of(document, &accounts(ledger).await?)))
+}
+
+/// The document whose bytes have the hash `sha256`, placed, if there is
+/// one: the same bytes are the same document.
+pub async fn with_hash(ledger: &Ledger, sha256: &[u8]) -> sqlx::Result<Option<Placed>> {
+    let document: Option<Document> = sqlx::query_as("SELECT * FROM document WHERE sha256 = ?")
+        .bind(sha256)
+        .fetch_optional(ledger.pool())
+        .await?;
+    let Some(document) = document else {
+        return Ok(None);
+    };
+    Ok(Some(Placed::of(document, &accounts(ledger).await?)))
 }
 
 /// A document about to be recorded: what is known of it.
