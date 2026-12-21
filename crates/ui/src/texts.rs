@@ -257,6 +257,9 @@ pub struct Texts {
     /// difference after it.
     pub not_closing_balance_of: &'static str,
     pub difference: &'static str,
+    /// The first statement whose balance on 31.12.2024 is not KMyMoney's
+    /// (US-33), before the difference.
+    pub not_kmymoneys_balance: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -489,6 +492,7 @@ const GERMAN: Texts = Texts {
     does_not_add_up: "Anfangssaldo und Buchungen ergeben nicht den Endsaldo, Differenz",
     not_closing_balance_of: "Anfangssaldo ist nicht der Endsaldo des Kontoauszugs",
     difference: "Differenz",
+    not_kmymoneys_balance: "Passt nicht zum Saldo aus KMyMoney am 31.12.2024, Differenz",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -721,6 +725,7 @@ const NORWEGIAN: Texts = Texts {
     does_not_add_up: "Inngående saldo og transaksjonene gir ikke utgående saldo, differanse",
     not_closing_balance_of: "Inngående saldo er ikke utgående saldo på kontoutskriften",
     difference: "differanse",
+    not_kmymoneys_balance: "Stemmer ikke med saldoen fra KMyMoney per 31.12.2024, differanse",
 };
 
 fn files_de(files: u32) -> String {

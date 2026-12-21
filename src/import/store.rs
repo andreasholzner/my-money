@@ -26,11 +26,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{
-    Discontinuity, ImportProblem, Money, NotImported, OtherStatement, StatementImport,
-    StatementNotImported,
+    ImportProblem, Money, NotImported, OtherStatement, StatementImport, StatementNotImported,
 };
 
 use super::again::is_current_importer;
+use super::continuity::{Continuity, continuity};
 use super::standing::{Candidate, SetAside, set_aside};
 use super::{IMPORTERS, PrintedTransaction, Reading, StatementRead};
 use crate::archive::{self, Document, Placed};
@@ -97,13 +97,16 @@ struct ReadFor {
 /// statement that cannot be read from the archive is left for the next
 /// time, without stopping the others.
 ///
-/// A statement imported before it was checked for completeness (US-31) is
-/// read again to check it, keeping its transactions; one an older importer
-/// read waits until it is read again (US-28), so what changes is listed.
+/// A statement imported before it was checked for completeness (US-31), or
+/// before its balance on the last day of the history was kept to check it
+/// against KMyMoney (US-33), is read again to check it, keeping its
+/// transactions; one an older importer read waits until it is read again
+/// (US-28), so what changes is listed.
 pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
     let unchecked: Vec<(i64, String)> = sqlx::query_as(
         "SELECT document_id, importer FROM statement_import \
-         WHERE importer IS NOT NULL AND problem IS NULL AND difference IS NULL",
+         WHERE importer IS NOT NULL AND problem IS NULL \
+           AND (difference IS NULL OR at_cutover IS NULL)",
     )
     .fetch_all(ledger.pool())
     .await?;
@@ -464,8 +467,8 @@ async fn import(
     sqlx::query(
         "INSERT INTO statement_import (document_id, account_id, importer, no_importer_among, \
                                        number, currency, opening, closing, difference, \
-                                       problem, problem_line) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                       at_cutover, problem, problem_line) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(document.id)
     .bind(account)
@@ -476,6 +479,7 @@ async fn import(
     .bind(read.as_ref().map(|read| read.opening.amount))
     .bind(read.as_ref().map(|read| read.closing.amount))
     .bind(read.as_ref().map(StatementRead::difference))
+    .bind(read.as_ref().map(StatementRead::at_cutover))
     .bind(problem_code)
     .bind(problem_line)
     .execute(&mut *tx)
@@ -668,8 +672,9 @@ impl Recorded {
     }
 
     /// What it shows in the archive, with how it misses the statement
-    /// before it (US-32); `None` if no importer read it.
-    fn import(&self, discontinuity: Option<Discontinuity>) -> Option<StatementImport> {
+    /// before it (US-32) or the history from KMyMoney (US-33); `None` if no
+    /// importer read it.
+    fn import(&self, continuity: Continuity) -> Option<StatementImport> {
         let importer = self.importer.clone()?;
         if let Some(problem) = self.problem() {
             return Some(StatementImport::NotImported { problem, importer });
@@ -688,7 +693,8 @@ impl Recorded {
             transactions: self.transactions as u64,
             importer,
             difference: money(self.difference.filter(|&difference| difference != 0)),
-            discontinuity,
+            discontinuity: continuity.discontinuity,
+            against_kmymoney: continuity.against_kmymoney,
         })
     }
 }
@@ -753,9 +759,8 @@ pub async fn import_of(ledger: &Ledger, document: i64) -> sqlx::Result<Option<St
     let Some(recorded) = recorded else {
         return Ok(None);
     };
-    let discontinuity =
-        super::continuity::discontinuity(ledger, document, recorded.account_id).await?;
-    Ok(recorded.import(discontinuity))
+    let continuity = continuity(ledger, document, recorded.account_id).await?;
+    Ok(recorded.import(continuity))
 }
 
 /// How many statements are filed but not imported: an importer could not
@@ -946,6 +951,7 @@ mod tests {
                 importer: "dnb-2".into(),
                 difference: None,
                 discontinuity: None,
+                against_kmymoney: None,
             })
         );
         app.ledger.close().await.unwrap();

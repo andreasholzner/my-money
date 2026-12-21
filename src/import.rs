@@ -21,6 +21,8 @@ use std::sync::LazyLock;
 
 use my_money_types::{Facts, ImportProblem, Money};
 
+use crate::history::LAST_DAY;
+
 /// What an importer read of a statement, or why it could not read all of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reading {
@@ -47,6 +49,19 @@ impl StatementRead {
     pub fn difference(&self) -> i64 {
         let transactions: i64 = self.transactions.iter().map(|t| t.amount).sum();
         self.closing.amount - self.opening.amount - transactions
+    }
+
+    /// Its balance on the last day of the history: its opening balance plus
+    /// its transactions booked up to then, for one starting before the
+    /// cutover (US-33).
+    pub fn at_cutover(&self) -> i64 {
+        let before: i64 = self
+            .transactions
+            .iter()
+            .filter(|t| t.booking_date.as_str() <= LAST_DAY)
+            .map(|t| t.amount)
+            .sum();
+        self.opening.amount + before
     }
 }
 

@@ -181,9 +181,9 @@ pub fn DocumentScreen(id: i64) -> Element {
 
 /// What an importer read of a statement (US-23): its number, balances and
 /// how many of its transactions are imported, flagged if they do not add up
-/// (US-31) or do not continue the statement before it (US-32), or why none
-/// is; or which statement replaces it or which it
-/// overlaps (US-27).
+/// (US-31), do not continue the statement before it (US-32) or, for the
+/// account's first, KMyMoney's balance (US-33), or why none is; or which
+/// statement replaces it or which it overlaps (US-27).
 #[component]
 fn StatementRead(import: StatementImport) -> Element {
     let (language, texts) = use_language();
@@ -196,6 +196,7 @@ fn StatementRead(import: StatementImport) -> Element {
             importer,
             difference,
             discontinuity,
+            against_kmymoney,
         } => rsx! {
             // It does not add up (US-31): imported anyway, flagged.
             if let Some(difference) = difference {
@@ -211,6 +212,13 @@ fn StatementRead(import: StatementImport) -> Element {
                         {texts.does_not_continue(language, &previous)}
                     }
                     ", {texts.difference}: "
+                    {language.format_money(difference.amount, &difference.currency)}
+                }
+            }
+            // It does not continue the history from KMyMoney (US-33).
+            if let Some(difference) = against_kmymoney {
+                p { class: "not-kmymoneys-balance", role: "alert",
+                    "{texts.not_kmymoneys_balance}: "
                     {language.format_money(difference.amount, &difference.currency)}
                 }
             }

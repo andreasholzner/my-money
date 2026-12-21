@@ -1162,6 +1162,11 @@ pub enum StatementImport {
         /// account's statement before it; `None` if it is that, or if no
         /// statement comes before it (US-32).
         discontinuity: Option<Discontinuity>,
+        /// For the account's first statement, by period: by how much its
+        /// balance on 31.12.2024 misses the account's balance in the ledger
+        /// that day, from KMyMoney; `None` if it is that, if it is not the
+        /// first, or if the account has no history from KMyMoney (US-33).
+        against_kmymoney: Option<Money>,
     },
     /// Not imported, and why.
     NotImported {

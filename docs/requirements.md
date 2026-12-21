@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-33–US-49, US-80, US-79 and US-63, then US-9 and US-10                         | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-34–US-49, US-80, US-79 and US-63, then US-9 and US-10                         | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -73,7 +73,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-30](#us-30--show-missing-statements)                     | ✅    | Show missing statements                     | [Statements](#statements)         |
 | [US-31](#us-31--check-a-statements-completeness)             | ✅    | Check a statement's completeness            | [Reconciliation](#reconciliation) |
 | [US-32](#us-32--check-continuity-between-statements)         | ✅    | Check continuity between statements         | [Reconciliation](#reconciliation) |
-| [US-33](#us-33--check-the-first-statement-against-kmymoney)  | 📋    | Check the first statement against KMyMoney  | [Reconciliation](#reconciliation) |
+| [US-33](#us-33--check-the-first-statement-against-kmymoney)  | ✅    | Check the first statement against KMyMoney  | [Reconciliation](#reconciliation) |
 | [US-34](#us-34--flag-unreconciled-statements)                | 📋    | Flag unreconciled statements                | [Reconciliation](#reconciliation) |
 | [US-35](#us-35--derive-the-payee-from-the-statement-text)    | 📋    | Derive the payee from the statement text    | [Categorizing](#categorizing)     |
 | [US-36](#us-36--look-through-intermediaries)                 | 📋    | Look through intermediaries                 | [Categorizing](#categorizing)     |
@@ -608,7 +608,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-33 — Check the first statement against KMyMoney
 
-**Planned 📋** — As the owner, I want the first statement after the cutover checked against KMyMoney's balance on 31.12.2024, so the conversion and the imports fit together.
+**Done ✅** — As the owner, I want the first statement after the cutover checked against KMyMoney's balance on 31.12.2024, so the conversion and the imports fit together.
 
 **Acceptance criteria:**
 - For each account with history from KMyMoney, the first imported statement's balance on 31.12.2024 must equal the account's balance in the ledger on that day: its opening balance, plus for a statement that starts before the cutover its transactions booked up to 31.12.2024.
@@ -629,7 +629,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - A failed continuity check or check against KMyMoney can be accepted by the owner with a reason of their own, such as "DNB issued no statement for March"; the flag is then gone and the reason shows with the statement. Accepting is an interpretation and can be taken back. A failed completeness check cannot be accepted.
 - A flag clears by itself as soon as its check passes: after an importer fix (US-28), an uploaded missing statement or a conversion with KMyMoney fixed.
 
-**Notes:** Transactions from a statement that fails the completeness check are marked as possibly changing. Facts cannot be edited, so a flag clears by what changes them; accepting is only for what nothing can fix, such as a statement the bank never issued or an old difference in KMyMoney. A statement that does not add up always means the importer is wrong, so it cannot be accepted (owner, 2026-12-20). Only simple likely reasons, from the difference itself (owner, 2026-12-20). US-31 shows a failed completeness check with its difference on the statement in the statement archive; the rest of flagging is here (2026-12-21). US-32 likewise shows a failed continuity check on the later statement, with the difference and leading to the statement before it (2026-12-21).
+**Notes:** Transactions from a statement that fails the completeness check are marked as possibly changing. Facts cannot be edited, so a flag clears by what changes them; accepting is only for what nothing can fix, such as a statement the bank never issued or an old difference in KMyMoney. A statement that does not add up always means the importer is wrong, so it cannot be accepted (owner, 2026-12-20). Only simple likely reasons, from the difference itself (owner, 2026-12-20). US-31 shows a failed completeness check with its difference on the statement in the statement archive; the rest of flagging is here (2026-12-21). US-32 likewise shows a failed continuity check on the later statement, with the difference and leading to the statement before it (2026-12-21). US-33 likewise shows a failed check against KMyMoney on the account's first statement, with the difference (2026-12-21).
 
 ## Categorizing
 

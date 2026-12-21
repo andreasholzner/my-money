@@ -223,8 +223,9 @@ async fn write(
     for (account, id) in history.accounts.iter().zip(next_account..) {
         let id = insert(
             sqlx::query(
-                "INSERT INTO account (id, name, currency, bank, closed, depot, loan, number, iban) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO account (id, name, currency, bank, closed, depot, loan, number, iban, \
+                                      from_kmymoney) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
             )
             .bind(id)
             .bind(&account.name)
