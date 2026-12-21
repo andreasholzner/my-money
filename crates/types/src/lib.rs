@@ -1154,6 +1154,10 @@ pub enum StatementImport {
         transactions: u64,
         /// The importer and its version that read it (US-28).
         importer: String,
+        /// By how much its closing balance differs from its opening balance
+        /// plus all its transactions, those before the cutover too; `None`
+        /// if they add up (US-31).
+        difference: Option<Money>,
     },
     /// Not imported, and why.
     NotImported {

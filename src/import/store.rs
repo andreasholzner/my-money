@@ -29,6 +29,7 @@ use my_money_types::{
     ImportProblem, Money, NotImported, OtherStatement, StatementImport, StatementNotImported,
 };
 
+use super::again::is_current_importer;
 use super::standing::{Candidate, SetAside, set_aside};
 use super::{IMPORTERS, PrintedTransaction, Reading, StatementRead};
 use crate::archive::{self, Document, Placed};
@@ -94,8 +95,23 @@ struct ReadFor {
 /// module's documentation), at the end of each change to the ledger. A
 /// statement that cannot be read from the archive is left for the next
 /// time, without stopping the others.
+///
+/// A statement imported before it was checked for completeness (US-31) is
+/// read again to check it, keeping its transactions; one an older importer
+/// read waits until it is read again (US-28), so what changes is listed.
 pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
-    sync(ledger, None, &HashSet::new()).await.map(|_| ())
+    let unchecked: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT document_id, importer FROM statement_import \
+         WHERE importer IS NOT NULL AND problem IS NULL AND difference IS NULL",
+    )
+    .fetch_all(ledger.pool())
+    .await?;
+    let unchecked: HashSet<i64> = unchecked
+        .into_iter()
+        .filter(|(_, importer)| is_current_importer(importer))
+        .map(|(document, _)| document)
+        .collect();
+    sync(ledger, None, &unchecked).await.map(|_| ())
 }
 
 /// [`catch_up`], reading the statements `again` once more from the
@@ -446,9 +462,9 @@ async fn import(
         .await?;
     sqlx::query(
         "INSERT INTO statement_import (document_id, account_id, importer, no_importer_among, \
-                                       number, currency, opening, closing, problem, \
-                                       problem_line) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                       number, currency, opening, closing, difference, \
+                                       problem, problem_line) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(document.id)
     .bind(account)
@@ -458,6 +474,7 @@ async fn import(
     .bind(read.as_ref().map(|read| read.opening.currency.as_str()))
     .bind(read.as_ref().map(|read| read.opening.amount))
     .bind(read.as_ref().map(|read| read.closing.amount))
+    .bind(read.as_ref().map(StatementRead::difference))
     .bind(problem_code)
     .bind(problem_line)
     .execute(&mut *tx)
@@ -631,6 +648,7 @@ struct Recorded {
     currency: Option<String>,
     opening: Option<i64>,
     closing: Option<i64>,
+    difference: Option<i64>,
     problem: Option<String>,
     problem_line: Option<String>,
     transactions: i64,
@@ -666,6 +684,7 @@ impl Recorded {
             closing: money(self.closing)?,
             transactions: self.transactions as u64,
             importer,
+            difference: money(self.difference.filter(|&difference| difference != 0)),
         })
     }
 }
@@ -916,8 +935,113 @@ mod tests {
                 closing: nok(33_952_25),
                 transactions: 18,
                 importer: "dnb-2".into(),
+                difference: None,
             })
         );
+        app.ledger.close().await.unwrap();
+    }
+
+    /// What the statement `pdf` shows in the archive of what was read.
+    async fn import_shown(app: &App, pdf: &[u8]) -> StatementImport {
+        let opened: ArchivedDocument = get_json(app, &document_path(id_of(app, pdf).await)).await;
+        opened.import.expect("read by an importer")
+    }
+
+    /// By how much the statement `pdf` does not add up, in cents of NOK, as
+    /// it shows (US-31).
+    async fn difference(app: &App, pdf: &[u8]) -> Option<i64> {
+        match import_shown(app, pdf).await {
+            StatementImport::Imported { difference, .. } => difference.map(|difference| {
+                assert_eq!(difference.currency, "NOK");
+                difference.amount
+            }),
+            other => panic!("not imported: {other:?}"),
+        }
+    }
+
+    /// The DNB current account sample, its first card payment misread by a
+    /// cent more: its transactions miss its closing balance by a cent.
+    fn misread_by_a_cent() -> Vec<u8> {
+        changed("dnb-current", "43,00", "43,01")
+    }
+
+    #[tokio::test]
+    async fn a_statement_whose_transactions_miss_its_closing_balance_is_imported_and_flagged() {
+        let app = app(&history(accounts())).await;
+        let misread = misread_by_a_cent();
+
+        let lines = upload(&app, &[("januar.pdf", &misread)]).await;
+
+        assert!(
+            matches!(
+                lines[0].outcome,
+                Outcome::Imported {
+                    transactions: 18,
+                    ..
+                }
+            ),
+            "{lines:?}"
+        );
+        assert_eq!(difference(&app, &misread).await, Some(1));
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_transactions_before_the_cutover_count_when_checking_a_statement_starting_before_it()
+     {
+        let app = app(&history(accounts())).await;
+        let straddling = changed_all(
+            "dnb-current",
+            &[
+                (
+                    "Saldo forrige utskrift 31.12.2024",
+                    "Saldo forrige utskrift 30.11.2024",
+                ),
+                ("01.01.25  03.01.25", "01.12.24  03.12.24"),
+            ],
+        );
+
+        upload(&app, &[("januar.pdf", &straddling)]).await;
+
+        assert_eq!(difference(&app, &straddling).await, None);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_statement_imported_before_the_check_is_checked_keeping_its_transactions() {
+        let app = app(&history(accounts())).await;
+        let misread = misread_by_a_cent();
+        upload(&app, &[("januar.pdf", &misread)]).await;
+        let before = transactions(&app, "DNB brukskonto").await;
+        // As it was imported before the check was there.
+        sqlx::query("UPDATE statement_import SET difference = NULL")
+            .execute(app.ledger.pool())
+            .await
+            .unwrap();
+
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+
+        assert_eq!(difference(&app, &misread).await, Some(1));
+        assert_eq!(transactions(&app, "DNB brukskonto").await, before);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_statement_an_older_importer_read_is_checked_only_when_read_again() {
+        let app = app(&history(accounts())).await;
+        let misread = misread_by_a_cent();
+        upload(&app, &[("januar.pdf", &misread)]).await;
+        // As an older importer read it, before the check was there.
+        sqlx::query("UPDATE statement_import SET difference = NULL, importer = 'dnb-1'")
+            .execute(app.ledger.pool())
+            .await
+            .unwrap();
+
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        assert_eq!(difference(&app, &misread).await, None);
+
+        request(&app, "POST", my_money_types::READ_AGAIN_PATH, None).await;
+        assert_eq!(difference(&app, &misread).await, Some(1));
         app.ledger.close().await.unwrap();
     }
 

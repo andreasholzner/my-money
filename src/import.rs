@@ -39,6 +39,16 @@ pub struct StatementRead {
     pub transactions: Vec<PrintedTransaction>,
 }
 
+impl StatementRead {
+    /// By how much its closing balance differs from its opening balance plus
+    /// all its transactions, those before the cutover too, which are not
+    /// imported: 0 if it is complete (US-31).
+    pub fn difference(&self) -> i64 {
+        let transactions: i64 = self.transactions.iter().map(|t| t.amount).sum();
+        self.closing.amount - self.opening.amount - transactions
+    }
+}
+
 /// One transaction as the statement prints it: its facts.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PrintedTransaction {

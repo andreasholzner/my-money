@@ -179,8 +179,9 @@ pub fn DocumentScreen(id: i64) -> Element {
 }
 
 /// What an importer read of a statement (US-23): its number, balances and
-/// how many of its transactions are imported, or why none is; or which
-/// statement replaces it or which it overlaps (US-27).
+/// how many of its transactions are imported, flagged if they do not add up
+/// (US-31), or why none is; or which statement replaces it or which it
+/// overlaps (US-27).
 #[component]
 fn StatementRead(import: StatementImport) -> Element {
     let (language, texts) = use_language();
@@ -191,7 +192,15 @@ fn StatementRead(import: StatementImport) -> Element {
             closing,
             transactions,
             importer,
+            difference,
         } => rsx! {
+            // It does not add up (US-31): imported anyway, flagged.
+            if let Some(difference) = difference {
+                p { class: "does-not-add-up", role: "alert",
+                    "{texts.does_not_add_up}: "
+                    {language.format_money(difference.amount, &difference.currency)}
+                }
+            }
             dl { class: "statement-read",
                 if let Some(number) = number {
                     dt { {texts.statement_number} }

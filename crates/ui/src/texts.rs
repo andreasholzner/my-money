@@ -249,6 +249,9 @@ pub struct Texts {
     pub closing_balance: &'static str,
     pub imported_transactions: &'static str,
     pub read_by: &'static str,
+    /// A statement that fails the completeness check (US-31), before the
+    /// difference.
+    pub does_not_add_up: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -478,6 +481,7 @@ const GERMAN: Texts = Texts {
     closing_balance: "Endsaldo",
     imported_transactions: "Importierte Buchungen",
     read_by: "Gelesen von",
+    does_not_add_up: "Anfangssaldo und Buchungen ergeben nicht den Endsaldo, Differenz",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -707,6 +711,7 @@ const NORWEGIAN: Texts = Texts {
     closing_balance: "Utgående saldo",
     imported_transactions: "Importerte transaksjoner",
     read_by: "Lest av",
+    does_not_add_up: "Inngående saldo og transaksjonene gir ikke utgående saldo, differanse",
 };
 
 fn files_de(files: u32) -> String {

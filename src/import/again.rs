@@ -27,7 +27,7 @@ use crate::recognition::{self, Bank, Recognized};
 
 /// Whether `importer`, as recorded with a statement, is the version the
 /// app has now.
-fn is_current_importer(importer: &str) -> bool {
+pub(super) fn is_current_importer(importer: &str) -> bool {
     IMPORTERS.split(' ').any(|current| current == importer)
 }
 
