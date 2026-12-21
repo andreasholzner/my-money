@@ -512,6 +512,9 @@ fn compare(
         let paired: Vec<&Leg> = paired.iter().map(|j| &legs[*j]).collect();
         pairs.push(Pair {
             account: account.name.clone(),
+            // An account's statements are all of one bank; a line paired
+            // is on one of them.
+            bank: statements[0].0.statement.bank.name().to_string(),
             date: printed.booking_date.clone(),
             amount: printed.amount,
             statement_text: printed.statement_text.clone(),
@@ -873,6 +876,7 @@ mod tests {
             check.pairs.pairs,
             [Pair {
                 account: "DNB brukskonto".into(),
+                bank: "DNB".into(),
                 date: "2024-12-31".into(),
                 amount: -14_00,
                 statement_text: "Abrechnung 31.12.2024".into(),
@@ -1089,6 +1093,7 @@ mod tests {
                     splits: &[(&str, i64)],
                     take_over| Pair {
             account: "DNB brukskonto".into(),
+            bank: "DNB".into(),
             date: date.into(),
             amount,
             statement_text: text.into(),

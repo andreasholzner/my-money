@@ -244,6 +244,26 @@ const KINDS: &[&str] = &["Lastschriften", "Gutschriften", "Belastungen"];
 /// Lebensmittel".
 const CARD: &str = "Mastercard";
 
+/// The line with the kind of transaction, below the other party: where it
+/// is, the kind, and for a card payment the bank's category.
+fn kind_line<'a>(lines: &[&'a str]) -> Option<(usize, &'a str, Option<&'a str>)> {
+    lines.iter().enumerate().skip(1).find_map(|(at, line)| {
+        if KINDS.contains(line) {
+            return Some((at, *line, None));
+        }
+        let category = line.strip_prefix(CARD)?.strip_prefix(" • ")?;
+        Some((at, CARD, Some(category)))
+    })
+}
+
+/// The other party, over the `lines` of a transaction's text down to the
+/// kind of transaction: without a kind, only the first line is surely
+/// the other party's.
+pub(crate) fn other_party(lines: &[&str]) -> String {
+    let party_lines = kind_line(lines).map_or(1, |(at, _, _)| at);
+    lines[..party_lines.min(lines.len())].join(" ")
+}
+
 /// Picks out of a transaction's text what it says reliably: the other
 /// party, over the lines down to the kind of transaction; the kind, and for
 /// a card payment the bank's category; the other party's IBAN and BIC, and
@@ -252,16 +272,8 @@ const CARD: &str = "Mastercard";
 fn pick_out(transaction: &mut PrintedTransaction) {
     let lines: Vec<&str> = transaction.statement_text.lines().collect();
     let facts = &mut transaction.facts;
-    let kind = lines.iter().enumerate().skip(1).find_map(|(at, line)| {
-        if KINDS.contains(line) {
-            return Some((at, *line, None));
-        }
-        let category = line.strip_prefix(CARD)?.strip_prefix(" • ")?;
-        Some((at, CARD, Some(category)))
-    });
-    // Without a kind, only the first line is surely the other party's.
-    let party_lines = kind.map_or(1, |(at, _, _)| at);
-    facts.other_party = Some(lines[..party_lines].join(" "));
+    let kind = kind_line(&lines);
+    facts.other_party = Some(other_party(&lines));
     if let Some((_, kind, category)) = kind {
         facts.kind = Some(kind.to_string());
         facts.bank_category = category.map(str::to_string);

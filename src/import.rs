@@ -15,6 +15,7 @@ mod store;
 
 pub use again::{pending as read_again_pending, read_again, to_read_again};
 pub use flags::{accept, take_back};
+pub(crate) use n26::other_party as n26_other_party;
 pub(crate) use standing::{Candidate, set_aside};
 pub(crate) use store::catch_up;
 pub use store::{

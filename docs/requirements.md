@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-35–US-49, US-80, US-79 and US-63, then US-9 and US-10                         | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-36–US-49, US-80, US-79 and US-63, then US-9 and US-10                         | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -75,7 +75,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-32](#us-32--check-continuity-between-statements)         | ✅    | Check continuity between statements         | [Reconciliation](#reconciliation) |
 | [US-33](#us-33--check-the-first-statement-against-kmymoney)  | ✅    | Check the first statement against KMyMoney  | [Reconciliation](#reconciliation) |
 | [US-34](#us-34--flag-unreconciled-statements)                | ✅    | Flag unreconciled statements                | [Reconciliation](#reconciliation) |
-| [US-35](#us-35--derive-the-payee-from-the-statement-text)    | 📋    | Derive the payee from the statement text    | [Categorizing](#categorizing)     |
+| [US-35](#us-35--derive-the-payee-from-the-statement-text)    | ✅    | Derive the payee from the statement text    | [Categorizing](#categorizing)     |
 | [US-36](#us-36--look-through-intermediaries)                 | 📋    | Look through intermediaries                 | [Categorizing](#categorizing)     |
 | [US-37](#us-37--rename-and-merge-payees)                     | 📋    | Rename and merge payees                     | [Categorizing](#categorizing)     |
 | [US-38](#us-38--categorize-unambiguous-payees-automatically) | 📋    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
@@ -635,7 +635,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-35 — Derive the payee from the statement text
 
-**Planned 📋** — As the owner, I want a clean payee name derived from the statement text, which is kept unchanged, so one shop is one payee whatever branch or card appears.
+**Done ✅** — As the owner, I want a clean payee name derived from the statement text, which is kept unchanged, so one shop is one payee whatever branch or card appears.
 
 **Acceptance criteria:** checked by automated tests on the samples of US-23–US-26.
 - Every imported transaction gets a payee, in three steps. The statement text is cleaned by rules for each bank: card numbers, dates and times, terminal and branch numbers and prefixes such as "Visa" or "Kartenzahlung" are dropped, and the place where it can be told apart. If an earlier transaction with the same cleaned text has a payee, the new one gets that payee. Otherwise the cleaned text becomes a new payee.
@@ -643,7 +643,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - The statement text stays as printed; the transaction list shows the payee, the details show both.
 - Transfers between the owner's own accounts get no payee (US-44–US-47).
 
-**Notes:** KMyMoney's memos are mostly typed by hand, not the bank's text: on the DNB current account they are mostly empty, on N26 and DKB short notes such as "Leonidio - Essen" or "Paypal"; only ING Diba 2020–2022 has the bank's text. So the payees of the history alone cannot be found again from a statement text, and the pairs of US-29 teach the app instead: about 1,200 for the DNB current account in 2023–2024 alone (owner, 2026-12-20).
+**Notes:** KMyMoney's memos are mostly typed by hand, not the bank's text: on the DNB current account they are mostly empty, on N26 and DKB short notes such as "Leonidio - Essen" or "Paypal"; only ING Diba 2020–2022 has the bank's text. So the payees of the history alone cannot be found again from a statement text, and the pairs of US-29 teach the app instead: about 1,200 for the DNB current account in 2023–2024 alone (owner, 2026-12-20). Until transfers are matched (US-44), an imported transfer gets a payee like any other transaction; matching it takes the payee away (owner, 2026-12-21).
 
 ### US-36 — Look through intermediaries
 

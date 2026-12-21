@@ -50,9 +50,11 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
 
   // US-23: the statement's transactions are on its account, with their
   // statement text, and what the statement prints of them besides in their
-  // details.
+  // details. US-35: the payee is the text cleaned, the text stays as
+  // printed.
   await page.goto(`/accounts/${ACCOUNTS.dnbCurrent}`);
   const card = page.locator(".transactions li.row").filter({ hasText: "Ticketingpayments" });
+  await expect(card.locator(".payee")).toHaveText("Ticketingpayments");
   await expect(card.locator(".text")).toHaveText(
     "Visa · Eur 20,22 Ticketingpayments · Valutakurs: 12,1454",
   );

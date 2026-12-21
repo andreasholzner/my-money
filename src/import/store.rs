@@ -117,7 +117,13 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
         .filter(|(_, importer)| is_current_importer(importer))
         .map(|(document, _)| document)
         .collect();
-    sync(ledger, None, &unchecked).await.map(|_| ())
+    sync(ledger, None, &unchecked).await?;
+    // The payees (US-35), as the ledger now leads to them: derived anew
+    // from all of it, so if this fails, the next change derives them.
+    let mut tx = ledger.pool().begin().await?;
+    crate::payee::derive(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// [`catch_up`], reading the statements `again` once more from the

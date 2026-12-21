@@ -281,7 +281,9 @@ impl Snapshot {
 
         let rows: Vec<LegRow> = sqlx::query_as(
             "SELECT leg.id, leg.txn_id, leg.document_id, txn.date, leg.amount, account.currency, \
-                    leg.statement_text, payee.name AS payee, leg.date_of_use, leg.value_date, \
+                    leg.statement_text, \
+                    CASE WHEN txn.payee_derived = 0 THEN payee.name END AS payee, \
+                    leg.date_of_use, leg.value_date, \
                     leg.other_party, leg.kind, leg.bank_category, leg.iban, leg.bic, \
                     leg.reference, leg.original_amount, leg.original_currency, \
                     leg.exchange_rate, leg.card_fee, leg.archive_reference \
@@ -556,20 +558,33 @@ mod tests {
         run(&app, &format!(
             "INSERT INTO txn (id, date) VALUES (9001, '2025-01-15'); \
              INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id) \
-             SELECT 9001, account_id, -100, 'Sum', document_id FROM leg WHERE document_id = {january} LIMIT 1"
+             SELECT 9001, account_id, -100, 'Sum', document_id FROM leg WHERE document_id = {january} LIMIT 1; \
+             INSERT INTO txn (id, date) VALUES (9003, '2025-01-15'); \
+             INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id) \
+             SELECT 9003, account_id, -200, 'Rest', document_id FROM leg WHERE document_id = {january} LIMIT 1"
         )).await;
-        // What the owner set on the card payment and on the line that is none.
+        // The payees derived for them, as for every imported transaction
+        // (US-35).
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        // What the owner set on the card payment and on the line that is
+        // none: payees of ids of their own, as the derived ones (US-35)
+        // take the first.
         run(
             &app,
-            "INSERT INTO payee (id, name) VALUES (1, 'Troms fylkestrafikk'), (2, 'Nobody')",
+            "INSERT INTO payee (id, name) VALUES (9001, 'Troms fylkestrafikk'), (9002, 'Nobody')",
         )
         .await;
         run(
             &app,
-            "UPDATE txn SET payee_id = 1 WHERE id = (SELECT txn_id FROM leg WHERE amount = -430)",
+            "UPDATE txn SET payee_id = 9001, payee_derived = 0 \
+             WHERE id = (SELECT txn_id FROM leg WHERE amount = -430)",
         )
         .await;
-        run(&app, "UPDATE txn SET payee_id = 2 WHERE id = 9001").await;
+        run(
+            &app,
+            "UPDATE txn SET payee_id = 9002, payee_derived = 0 WHERE id = 9001",
+        )
+        .await;
         read_by(&app, &sample("dnb-current"), "dnb-1").await;
         // N26's read again too, unchanged.
         read_by(&app, &sample("n26"), "n26-0").await;
@@ -610,6 +625,11 @@ mod tests {
                                 payee: Some("Nobody".into()),
                                 categories: vec![],
                             }),
+                        },
+                        // Its payee only derived: nothing the owner set.
+                        StatementChange::Gone {
+                            transaction: nok("2025-01-15", -2_00, "Rest", Facts::default()),
+                            interpretation: None,
                         },
                     ],
                 }],
@@ -692,12 +712,13 @@ mod tests {
         let january = id_of(&app, &sample("dnb-current")).await;
         run(
             &app,
-            "INSERT INTO payee (id, name) VALUES (1, 'Ishavskraft')",
+            "INSERT INTO payee (id, name) VALUES (9001, 'Ishavskraft')",
         )
         .await;
         run(
             &app,
-            "UPDATE txn SET payee_id = 1 WHERE id = (SELECT txn_id FROM leg WHERE amount = -47291)",
+            "UPDATE txn SET payee_id = 9001, payee_derived = 0 \
+             WHERE id = (SELECT txn_id FROM leg WHERE amount = -47291)",
         )
         .await;
         // As an older recognizer read its period wrong, and filed it so.

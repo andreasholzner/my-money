@@ -37,6 +37,9 @@ pub struct Pairs {
 pub struct Pair {
     /// The account's name, as KMyMoney and the ledger have it.
     pub account: String,
+    /// The bank whose statement it is, as the app names it: its text is
+    /// cleaned by that bank's rules (US-35).
+    pub bank: String,
     /// The booking date, `YYYY-MM-DD`.
     pub date: String,
     /// In the account's currency, negative for money out.
@@ -146,10 +149,11 @@ async fn take_in(tx: &mut SqliteConnection, pairs: &Pairs) -> sqlx::Result<Resul
         };
         sqlx::query(
             "INSERT INTO kmymoney_pair \
-             (account_id, date, amount, statement_text, payee, category_id) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+             (account_id, bank, date, amount, statement_text, payee, category_id) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(account)
+        .bind(&pair.bank)
         .bind(&pair.date)
         .bind(pair.amount)
         .bind(&pair.statement_text)
@@ -263,6 +267,7 @@ mod tests {
             .unwrap();
         Pair {
             account: "DNB brukskonto".into(),
+            bank: "DNB".into(),
             date: printed.booking_date.clone(),
             amount,
             statement_text: printed.statement_text.clone(),
