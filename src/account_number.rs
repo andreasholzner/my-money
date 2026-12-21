@@ -1,6 +1,7 @@
 //! Accounts' numbers and IBANs (ADR-0009): which account a number printed on
 //! a document belongs to, and giving an account a number, on its page
-//! (US-22) or by filing a statement under it (US-19). Both follow one rule,
+//! (US-22) or by filing a statement under it (US-19), or making a new
+//! account with the number of its first statement (US-19). They follow one rule,
 //! so a number is never accepted that would file a statement under two
 //! accounts. A statement the app recognized is filed under the account
 //! whose number it prints, found anew each time: corrected, the account's
@@ -180,6 +181,72 @@ pub async fn give(
     Ok(Ok(()))
 }
 
+/// A new account, made from its first statement (US-19).
+pub struct NewAccount<'a> {
+    pub name: &'a str,
+    pub bank: Option<&'a str>,
+    pub currency: &'a str,
+    pub number: Option<&'a str>,
+    pub iban: Option<&'a str>,
+    /// Its balance before its first statement, on the day before that
+    /// one's period, if it has a start; an account's first statement
+    /// starts from nothing, and has none.
+    pub opening: Option<(&'a str, i64)>,
+}
+
+/// Why an account was not made.
+#[derive(Debug, PartialEq)]
+pub enum NotMade {
+    NameTaken,
+    Problem(NumberProblem),
+}
+
+/// Makes the account `new`, open, with its opening balance as a
+/// transaction of its own if it is not nothing; refused if another account
+/// has its name, or its number or IBAN.
+pub async fn make(
+    ledger: &Changing<'_>,
+    new: NewAccount<'_>,
+) -> anyhow::Result<Result<i64, NotMade>> {
+    let accounts = accounts(ledger).await?;
+    if accounts.iter().any(|account| account.name == new.name) {
+        return Ok(Err(NotMade::NameTaken));
+    }
+    if let Some(other) = taken(&accounts, 0, new.number, new.iban) {
+        return Ok(Err(NotMade::Problem(NumberProblem::Taken {
+            account: other.name.clone(),
+        })));
+    }
+    let mut tx = ledger.pool().begin().await?;
+    let account: i64 = sqlx::query_scalar(
+        "INSERT INTO account (name, currency, bank, closed, depot, loan, number, iban) \
+         VALUES (?, ?, ?, 0, 0, 0, ?, ?) RETURNING id",
+    )
+    .bind(new.name)
+    .bind(new.currency)
+    .bind(new.bank)
+    .bind(new.number)
+    .bind(new.iban)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some((day, amount)) = new.opening
+        && amount != 0
+    {
+        let txn: i64 = sqlx::query_scalar("INSERT INTO txn (date) VALUES (?) RETURNING id")
+            .bind(day)
+            .fetch_one(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO leg (txn_id, account_id, amount) VALUES (?, ?, ?)")
+            .bind(txn)
+            .bind(account)
+            .bind(amount)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(Ok(account))
+}
+
 /// The account other than `account_id` that has `number` or `iban`: given to
 /// `account_id` too, it would file a statement under either.
 fn taken<'a>(
@@ -212,6 +279,8 @@ async fn set(
 }
 
 #[cfg(test)]
+// Amounts in cents, written as whole units and hundredths: 1_234_50.
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use crate::test_app::*;
     use axum::http::StatusCode;
@@ -288,6 +357,45 @@ mod tests {
         assert_eq!(taken_by(3, Some("1226.56.04461"), None), Some(2));
         assert_eq!(taken_by(1, Some("1003088091"), None), None);
         assert_eq!(taken_by(3, Some("4711"), Some("NO1212345678903")), None);
+    }
+
+    #[tokio::test]
+    async fn an_account_is_made_with_its_opening_balance_and_never_with_a_name_or_number_taken() {
+        use super::{NewAccount, NotMade, make};
+        let app = app(&history(accounts())).await;
+        let new = |name, number, opening| NewAccount {
+            name,
+            bank: Some("DKB"),
+            currency: "EUR",
+            number,
+            iban: None,
+            opening,
+        };
+        let made = async |account: NewAccount<'_>| {
+            app.ledger
+                .change(async |ledger| make(ledger, account).await)
+                .await
+                .unwrap()
+        };
+
+        assert_eq!(
+            made(new("Bargeld", Some("4711"), None)).await,
+            Err(NotMade::NameTaken)
+        );
+        assert_eq!(
+            made(new("Neu", Some("1234.56.78903"), None)).await,
+            Err(NotMade::Problem(NumberProblem::Taken {
+                account: "DNB brukskonto".into()
+            }))
+        );
+        let id = made(new("Neu", Some("4711"), Some(("2024-12-31", 123_45))))
+            .await
+            .unwrap();
+
+        let page: TransactionPage = get_json(&app, &transactions_path(id)).await;
+        assert_eq!(page.account.number.as_deref(), Some("4711"));
+        assert_eq!((page.rows.len(), page.account.balance), (1, 123_45));
+        app.ledger.close().await.unwrap();
     }
 
     async fn id_of_account(app: &App, name: &str) -> i64 {

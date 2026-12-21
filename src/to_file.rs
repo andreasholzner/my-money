@@ -9,6 +9,7 @@ use axum::{
 };
 use my_money_types::{AccountChoice, AccountNumber, DocumentToFile, FileAs, FilingProblem, ToFile};
 
+use crate::account_number::{NewAccount, NotMade};
 use crate::archive;
 use crate::ledger::{Changing, Ledger};
 use crate::recognition;
@@ -172,7 +173,7 @@ async fn file_as_in(
             under_account(ledger, &document, &accounts, &account).await
         }
         FileAs::NewAccount { name } if !filed && document.is_read_statement() => {
-            new_account(ledger, &document, &accounts, name.trim()).await
+            new_account(ledger, &document, name.trim()).await
         }
         _ => Ok(Err(FilingProblem::Invalid.into())),
     }
@@ -184,66 +185,51 @@ async fn file_as_in(
 /// that one's period: its statements are then filed, and imported, like any
 /// account's.
 async fn new_account(
-    ledger: &Ledger,
+    ledger: &Changing<'_>,
     document: &archive::Document,
-    accounts: &[crate::account_number::Account],
     name: &str,
 ) -> anyhow::Result<Result<(), NotFiled>> {
     if name.is_empty() {
         return Ok(Err(FilingProblem::Invalid.into()));
     }
-    if accounts.iter().any(|account| account.name == name) {
-        return Ok(Err(FilingProblem::NameTaken.into()));
-    }
-    // Its first statement: an account's statements wait in the list
-    // together, and the account starts where the earliest of them does.
-    let first: archive::Document = sqlx::query_as(
-        "SELECT * FROM document WHERE filing = 'read' AND iban = ? \
-         ORDER BY period_start IS NOT NULL, period_start, period_end LIMIT 1",
-    )
-    .bind(&document.iban)
-    .fetch_one(ledger.pool())
-    .await?;
+    let first = archive::first_waiting_like(ledger, document)
+        .await?
+        .map(|placed| placed.document)
+        .ok_or_else(|| anyhow::anyhow!("the statement {} waits no more", document.id))?;
     // Read again: the ledger keeps only how a statement is filed.
     let pdf = tokio::fs::read(ledger.archive_dir().join(&first.path)).await?;
     let read = tokio::task::spawn_blocking(move || recognition::recognize_statement(&pdf)).await?;
     let Some(opening) = read.and_then(|statement| statement.opening) else {
         return Ok(Err(FilingProblem::NoOpeningBalance.into()));
     };
-    let mut tx = ledger.pool().begin().await?;
-    let account: i64 = sqlx::query_scalar(
-        "INSERT INTO account (name, currency, bank, closed, depot, loan, number, iban) \
-         VALUES (?, ?, ?, 0, 0, 0, ?, ?) RETURNING id",
-    )
-    .bind(name)
-    .bind(&opening.currency)
-    .bind(&document.bank)
-    .bind(&document.number)
-    .bind(&document.iban)
-    .fetch_one(&mut *tx)
-    .await?;
     // An account's first statement starts from nothing, and has no start.
-    if let Some(start) = &first.period_start
-        && opening.amount != 0
-    {
-        let format = time::macros::format_description!("[year]-[month]-[day]");
-        let day_before = time::Date::parse(start, &format)?
-            .previous_day()
-            .ok_or_else(|| anyhow::anyhow!("{start} has no day before"))?
-            .format(&format)?;
-        let txn: i64 = sqlx::query_scalar("INSERT INTO txn (date) VALUES (?) RETURNING id")
-            .bind(day_before)
-            .fetch_one(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO leg (txn_id, account_id, amount) VALUES (?, ?, ?)")
-            .bind(txn)
-            .bind(account)
-            .bind(opening.amount)
-            .execute(&mut *tx)
-            .await?;
-    }
-    tx.commit().await?;
-    Ok(Ok(()))
+    let day_before = match &first.period_start {
+        Some(start) => {
+            let format = time::macros::format_description!("[year]-[month]-[day]");
+            Some(
+                time::Date::parse(start, &format)?
+                    .previous_day()
+                    .ok_or_else(|| anyhow::anyhow!("{start} has no day before"))?
+                    .format(&format)?,
+            )
+        }
+        None => None,
+    };
+    let new = NewAccount {
+        name,
+        bank: document.bank.as_deref(),
+        currency: &opening.currency,
+        number: document.number.as_deref(),
+        iban: document.iban.as_deref(),
+        opening: day_before.as_deref().map(|day| (day, opening.amount)),
+    };
+    Ok(crate::account_number::make(ledger, new)
+        .await?
+        .map(|_| ())
+        .map_err(|not_made| match not_made {
+            NotMade::NameTaken => FilingProblem::NameTaken.into(),
+            NotMade::Problem(_) => FilingProblem::Invalid.into(),
+        }))
 }
 
 /// Files a statement whose number belongs to no account under the account

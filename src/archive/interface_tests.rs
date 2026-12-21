@@ -391,3 +391,19 @@ async fn a_document_filed_by_hand_under_an_account_gone_waits_in_the_list_with_h
     );
     ledger.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn the_first_statement_waiting_with_a_number_is_its_earliest() {
+    let (ledger, _data) = ledger(without_dkb()).await;
+    let later = placed(upload(&ledger, "dkb.pdf", &sample("dkb-new")).await).document;
+    let earlier = placed(upload(&ledger, "dkb gammel.pdf", &sample("dkb-old")).await).document;
+    placed(upload(&ledger, "januar.pdf", &sample("dnb-current")).await);
+
+    let first = super::first_waiting_like(&ledger, &later)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(first.document.id, earlier.id);
+    ledger.close().await.unwrap();
+}

@@ -330,6 +330,30 @@ pub async fn banks(ledger: &Ledger) -> sqlx::Result<Vec<String>> {
         .await
 }
 
+/// The first of the statements in the list to file printing the number of
+/// `statement`'s account: an account's statements wait in the list
+/// together, and an account made from them starts where the earliest does
+/// (US-19).
+pub async fn first_waiting_like(
+    ledger: &Ledger,
+    statement: &Document,
+) -> sqlx::Result<Option<Placed>> {
+    let mut waiting = to_file(ledger).await?;
+    waiting.retain(|placed| {
+        placed.document.is_read_statement() && placed.document.iban == statement.iban
+    });
+    Ok(waiting.into_iter().min_by(|a, b| {
+        let key = |placed: &Placed| {
+            (
+                placed.document.period_start.is_some(),
+                placed.document.period_start.clone(),
+                placed.document.period_end.clone(),
+            )
+        };
+        key(a).cmp(&key(b))
+    }))
+}
+
 /// The document with `id`, placed, if there is one.
 pub async fn placed(ledger: &Ledger, id: i64) -> sqlx::Result<Option<Placed>> {
     let document: Option<Document> = sqlx::query_as("SELECT * FROM document WHERE id = ?")
