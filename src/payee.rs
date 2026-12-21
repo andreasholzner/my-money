@@ -122,6 +122,26 @@ pub fn party(bank: Bank, statement_text: &str) -> Party {
 /// their case and the spaces between their words.
 pub use my_money_types::payee_key as key;
 
+/// The payee each name leads to, by its key: its own name, and a name it
+/// had or one merged into it (US-37).
+pub(crate) async fn by_key(tx: &mut SqliteConnection) -> sqlx::Result<HashMap<String, i64>> {
+    let mut payees: HashMap<String, i64> = HashMap::new();
+    for (id, name) in sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM payee ORDER BY id")
+        .fetch_all(&mut *tx)
+        .await?
+    {
+        payees.entry(key(&name)).or_insert(id);
+    }
+    for (former, id) in
+        sqlx::query_as::<_, (String, i64)>("SELECT key, payee_id FROM payee_former_name")
+            .fetch_all(&mut *tx)
+            .await?
+    {
+        payees.insert(former, id);
+    }
+    Ok(payees)
+}
+
 /// An imported transaction whose payee is derived, or none yet.
 #[derive(sqlx::FromRow)]
 struct Deriving {
@@ -138,21 +158,7 @@ struct Deriving {
 /// ledger. A transaction with legs on two of the owner's accounts, a
 /// transfer, gets none.
 pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
-    let mut payees: HashMap<String, i64> = HashMap::new();
-    for (id, name) in sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM payee ORDER BY id")
-        .fetch_all(&mut *tx)
-        .await?
-    {
-        payees.entry(key(&name)).or_insert(id);
-    }
-    // A name a payee had, or one merged into it (US-37), leads to it.
-    for (former, id) in
-        sqlx::query_as::<_, (String, i64)>("SELECT key, payee_id FROM payee_former_name")
-            .fetch_all(&mut *tx)
-            .await?
-    {
-        payees.insert(former, id);
-    }
+    let mut payees = by_key(tx).await?;
     // What KMyMoney's pairs teach: by the key of their cleaned text, the
     // payee of the latest.
     let mut taught: HashMap<String, String> = HashMap::new();

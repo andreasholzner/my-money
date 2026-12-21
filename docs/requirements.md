@@ -78,7 +78,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-35](#us-35--derive-the-payee-from-the-statement-text)    | ✅    | Derive the payee from the statement text    | [Categorizing](#categorizing)     |
 | [US-36](#us-36--look-through-intermediaries)                 | 🚧    | Look through intermediaries                 | [Categorizing](#categorizing)     |
 | [US-37](#us-37--rename-and-merge-payees)                     | ✅    | Rename and merge payees                     | [Categorizing](#categorizing)     |
-| [US-38](#us-38--categorize-unambiguous-payees-automatically) | 📋    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
+| [US-38](#us-38--categorize-unambiguous-payees-automatically) | 🚧    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
 | [US-39](#us-39--propose-a-category)                          | 📋    | Propose a category                          | [Categorizing](#categorizing)     |
 | [US-40](#us-40--to-review-list)                              | 📋    | To-review list                              | [Categorizing](#categorizing)     |
 | [US-41](#us-41--set-a-category-with-taps)                    | 📋    | Set a category with taps                    | [Categorizing](#categorizing)     |
@@ -667,12 +667,14 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-38 — Categorize unambiguous payees automatically
 
-**Planned 📋** — As the owner, I want a transaction categorized automatically when its payee has always had the same category, visibly marked, so I only look at the rest.
+**In progress 🚧** — As the owner, I want a transaction categorized automatically when its payee has always had the same category, visibly marked, so I only look at the rest.
 
 **Acceptance criteria:**
 - An imported transaction is categorized automatically when its payee has at least two earlier transactions in the same direction (money out or money in) and all of them have the same category. Earlier transactions are the history from KMyMoney, the pairs of US-29 and everything categorized since; a change by the owner counts at once.
 - An automatic category is marked as such in the transaction list and the details, and stays marked until the owner changes it.
 - Transfers, intermediaries without a named party (US-36) and parts of a split are never categorized automatically.
+
+**Notes:** Each of KMyMoney's transactions counts once: its pair (US-29) adds nothing to the history's transaction of the same day before the cutover, nor to the imported transaction KMyMoney's category was taken over onto. An earlier transaction split into several categories counts as one with another category. "Earlier" means already categorized, whatever its date: a January transaction is categorized too once the owner has categorized two later ones alike. An automatic category is worked out again whenever the ledger changes, so it changes or goes when the payee's earlier transactions no longer agree (2026-12-21).
 
 ### US-39 — Propose a category
 

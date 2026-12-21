@@ -180,6 +180,8 @@ body:has(.transactions) { max-width: 80rem; }
 /* A statement text keeps its lines as the statement prints them (US-23). */
 .details .statement-text { white-space: pre-line; }
 .details .splits li { display: flex; justify-content: space-between; max-width: 24rem; }
+/* A category set automatically (US-38): why it was. */
+.details .automatic-category .explained { color: #666; font-size: 0.9em; }
 .more { padding: 1rem 0; text-align: center; }
 
 /* The phone: each transaction in two lines, date, payee and amount first,

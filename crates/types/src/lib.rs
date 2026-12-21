@@ -705,6 +705,10 @@ pub struct TransactionRow {
     /// the owner changes it.
     #[serde(default)]
     pub category_from_kmymoney: bool,
+    /// Whether the category was set automatically, its payee having always
+    /// had it (US-38), until the owner changes it.
+    #[serde(default)]
+    pub category_automatic: bool,
     /// For a transfer: the other account's side of it.
     pub transfer: Option<OtherSide>,
     /// The details, shown when the row is tapped.
@@ -806,6 +810,9 @@ pub struct Details<'a> {
     pub facts: Option<&'a Facts>,
     /// Whether it may still change (US-34), which the line marks too.
     pub possibly_changing: bool,
+    /// The category, if it was set automatically (US-38), which the line
+    /// marks too: the details say why.
+    pub automatic_category: Option<&'a str>,
 }
 
 impl Details<'_> {
@@ -815,6 +822,7 @@ impl Details<'_> {
             && self.other_side.is_none()
             && self.facts.is_none()
             && !self.possibly_changing
+            && self.automatic_category.is_none()
     }
 }
 
@@ -859,6 +867,10 @@ impl TransactionRow {
             }),
             facts: Some(&self.facts).filter(|facts| !facts.is_empty()),
             possibly_changing: self.possibly_changing,
+            automatic_category: match &self.category {
+                Categorized::One { name } if self.category_automatic => Some(name),
+                _ => None,
+            },
         }
     }
 }
@@ -1553,12 +1565,36 @@ mod tests {
             balance: 0,
             category: Categorized::None,
             category_from_kmymoney: false,
+            category_automatic: false,
             transfer: None,
             statement_text: statement_text.map(Into::into),
             splits: vec![],
             facts: Facts::default(),
             possibly_changing: false,
         }
+    }
+
+    #[test]
+    fn an_automatic_category_opens_the_details_on_either_line_and_is_named_there() {
+        let automatic = TransactionRow {
+            category: Categorized::One {
+                name: "Strom".into(),
+            },
+            category_automatic: true,
+            ..row(Some("Ishavskraft AS"), Some("Ishavskraft AS"))
+        };
+        for line in [Line::Narrow, Line::Wide] {
+            assert_eq!(
+                automatic.details("NOK", line).automatic_category,
+                Some("Strom")
+            );
+            assert!(!automatic.details("NOK", line).is_empty());
+        }
+        let set = TransactionRow {
+            category_automatic: false,
+            ..automatic
+        };
+        assert!(set.details("NOK", Line::Wide).is_empty());
     }
 
     #[test]

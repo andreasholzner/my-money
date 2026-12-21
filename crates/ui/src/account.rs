@@ -394,13 +394,19 @@ fn one_line(text: Option<&str>) -> String {
 
 /// The row's category; for a split the number of its parts, on a wide line
 /// their categories; for a transfer the other account, leading to the same
-/// transfer there. A category taken over from KMyMoney is marked as such.
+/// transfer there. A category taken over from KMyMoney, or set
+/// automatically (US-38), is marked as such.
 fn category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
     let named = named_category(row, line, texts);
     if row.category_from_kmymoney {
         rsx! {
             {named}
             span { class: "origin", " · {texts.from_kmymoney}" }
+        }
+    } else if row.category_automatic {
+        rsx! {
+            {named}
+            span { class: "origin automatic", title: texts.automatic_explained, " · {texts.automatic}" }
         }
     } else {
         named
@@ -504,6 +510,14 @@ fn Details(
             if let Some(text) = details.statement_text {
                 dt { {texts.statement_text} }
                 dd { class: "statement-text", {text} }
+            }
+            if let Some(category) = details.automatic_category {
+                dt { {texts.category} }
+                dd { class: "automatic-category",
+                    "{category} · {texts.automatic}"
+                    br {}
+                    span { class: "explained", {texts.automatic_explained} }
+                }
             }
             if !details.splits.is_empty() {
                 dt { {texts.splits} }

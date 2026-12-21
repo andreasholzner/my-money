@@ -15,6 +15,7 @@ use my_money_types::{
     SplitLine, TransactionPage, TransactionQuery, TransactionRow,
 };
 
+use crate::categorize::AUTOMATIC_ORIGIN;
 use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
 use crate::language::Language;
 use crate::ledger::Ledger;
@@ -400,6 +401,9 @@ async fn read_page(
             let category_from_kmymoney = splits_of
                 .clone()
                 .any(|split| split.origin.as_deref() == Some(KMYMONEY_ORIGIN));
+            let category_automatic = splits_of
+                .clone()
+                .any(|split| split.origin.as_deref() == Some(AUTOMATIC_ORIGIN));
             let transfer = others
                 .iter()
                 .find(|other| other.txn_id == leg.txn_id)
@@ -419,6 +423,7 @@ async fn read_page(
                 balance: leg.balance,
                 category,
                 category_from_kmymoney,
+                category_automatic,
                 transfer,
                 statement_text: leg.statement_text.clone(),
                 splits,

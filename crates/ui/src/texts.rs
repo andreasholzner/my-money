@@ -43,6 +43,11 @@ pub struct Texts {
     pub parts: &'static str,
     /// The mark of a category taken over from KMyMoney (US-29).
     pub from_kmymoney: &'static str,
+    /// The mark of a category set automatically (US-38), and why it was.
+    pub automatic: &'static str,
+    pub automatic_explained: &'static str,
+    /// A transaction's category, named in its details.
+    pub category: &'static str,
     pub statement_text: &'static str,
     /// A transaction's payee, set by hand in its details (US-36).
     pub payee: &'static str,
@@ -352,6 +357,9 @@ const GERMAN: Texts = Texts {
     load_more: "Mehr laden",
     parts: "Teile",
     from_kmymoney: "aus KMyMoney",
+    automatic: "automatisch",
+    automatic_explained: "Der Empfänger hatte bisher immer diese Kategorie.",
+    category: "Kategorie",
     statement_text: "Buchungstext",
     payee: "Empfänger",
     change_payee: "Empfänger ändern",
@@ -624,6 +632,9 @@ const NORWEGIAN: Texts = Texts {
     load_more: "Last flere",
     parts: "deler",
     from_kmymoney: "fra KMyMoney",
+    automatic: "automatisk",
+    automatic_explained: "Mottakeren har hittil alltid hatt denne kategorien.",
+    category: "Kategori",
     statement_text: "Transaksjonstekst",
     payee: "Mottaker",
     change_payee: "Endre mottaker",

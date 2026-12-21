@@ -118,10 +118,12 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
         .map(|(document, _)| document)
         .collect();
     sync(ledger, None, &unchecked).await?;
-    // The payees (US-35), as the ledger now leads to them: derived anew
-    // from all of it, so if this fails, the next change derives them.
+    // The payees (US-35), as the ledger now leads to them, and the
+    // automatic categories (US-38): derived anew from all of it, so if this fails,
+    // the next change derives them.
     let mut tx = ledger.pool().begin().await?;
     crate::payee::derive(&mut tx).await?;
+    crate::categorize::categorize(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }
