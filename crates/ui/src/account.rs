@@ -10,6 +10,7 @@ use my_money_types::{
     TransactionQuery, TransactionRow,
 };
 
+use crate::flagged::AccountFlags;
 use crate::texts::Texts;
 use crate::{Route, api, use_language, use_line};
 
@@ -153,6 +154,8 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
             p { class: "account-archive",
                 Link { to: Route::ArchiveScreen { account: summary.id.to_string() }, {texts.documents_in_archive} }
             }
+            // Its statements failing a check (US-34).
+            AccountFlags { account: summary.id }
         }
         div { class: "tools",
             label { class: "search",
@@ -356,6 +359,10 @@ fn Row(
                 span { class: "amount", {language.format_decimal(row.amount, 2)} }
                 span { class: "category", {category(&row, line, texts)} }
                 span { class: "balance", {language.format_decimal(row.balance, 2)} }
+                // Its statement does not add up (US-34).
+                if row.possibly_changing {
+                    span { class: "possibly-changing", title: texts.possibly_changing_explained, "⚠ {texts.possibly_changing}" }
+                }
             }
             if open {
                 Details { row: row.clone(), currency, line, language }
@@ -469,6 +476,10 @@ fn Details(row: TransactionRow, currency: String, line: Line, language: Language
     let details = row.details(&currency, line);
     rsx! {
         dl { class: "details",
+            if details.possibly_changing {
+                dt { class: "possibly-changing", "⚠ {texts.possibly_changing}" }
+                dd { class: "possibly-changing", {texts.possibly_changing_explained} }
+            }
             if let Some(text) = details.statement_text {
                 dt { {texts.statement_text} }
                 dd { class: "statement-text", {text} }

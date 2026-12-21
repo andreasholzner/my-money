@@ -2,10 +2,21 @@
 //! payees and account names are shown as they are, never translated.
 
 use my_money_types::{
-    DocumentType, Filing, GroupKind, ImportProblem, Kind, Language, Missing, Numbers,
+    DocumentType, Filing, Gap, GroupKind, ImportProblem, Kind, Language, Misread, Missing, Numbers,
     OtherStatement, Outcome, Period, Place, ReadDocument, ReadTransaction, Refusal,
-    StatementChange, ThingToDo, Upstream, Version,
+    StatementChange, Suspect, ThingToDo, Upstream, Version,
 };
+
+/// A transaction a check names (US-34): its date, its statement text on one
+/// line, if it has one, and its amount.
+fn suspected(language: Language, suspect: &Suspect) -> String {
+    let mut parts = vec![language.format_date(&suspect.date)];
+    if let Some(text) = &suspect.statement_text {
+        parts.push(text.lines().collect::<Vec<_>>().join(" "));
+    }
+    parts.push(language.format_money(suspect.amount.amount, &suspect.amount.currency));
+    parts.join(" · ")
+}
 
 pub struct Texts {
     pub overview: &'static str,
@@ -260,6 +271,30 @@ pub struct Texts {
     /// The first statement whose balance on 31.12.2024 is not KMyMoney's
     /// (US-33), before the difference.
     pub not_kmymoneys_balance: &'static str,
+    /// Flagged statements (US-34): the line of the things to do, by how
+    /// many; the screen; the likely reasons, each before what it names;
+    /// accepting a failed check with a reason, and taking that back; a
+    /// transaction whose statement does not add up, on its line and in its
+    /// details; the account page's list.
+    pub statements_flagged: fn(u64) -> String,
+    pub flagged_title: &'static str,
+    pub flagged_explained: &'static str,
+    pub nothing_flagged: &'static str,
+    pub likely_wrong_sign: &'static str,
+    pub likely_read_twice: &'static str,
+    pub likely_not_read: &'static str,
+    pub likely_missing: &'static str,
+    pub likely_overlap: &'static str,
+    pub likely_in_kmymoney: &'static str,
+    pub accepted: &'static str,
+    pub accept: &'static str,
+    pub accept_reason: &'static str,
+    pub accept_example: &'static str,
+    pub take_back: &'static str,
+    pub cannot_accept: &'static str,
+    pub possibly_changing: &'static str,
+    pub possibly_changing_explained: &'static str,
+    pub flagged_on_account: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -493,6 +528,28 @@ const GERMAN: Texts = Texts {
     not_closing_balance_of: "Anfangssaldo ist nicht der Endsaldo des Kontoauszugs",
     difference: "Differenz",
     not_kmymoneys_balance: "Passt nicht zum Saldo aus KMyMoney am 31.12.2024, Differenz",
+    statements_flagged: |statements| match statements {
+        1 => "1 Kontoauszug markiert".to_string(),
+        n => format!("{n} Kontoauszüge markiert"),
+    },
+    flagged_title: "Markierte Kontoauszüge",
+    flagged_explained: "Diese Kontoauszüge sind importiert, bestehen aber eine Prüfung nicht: Ihre Buchungen ergeben nicht den Endsaldo, ihr Anfangssaldo ist nicht der Endsaldo des vorigen, oder der erste passt nicht zum Saldo aus KMyMoney. Die Markierung verschwindet von selbst, sobald die Prüfung besteht. Was nichts beheben kann, lässt sich beim Kontoauszug mit einem Grund akzeptieren.",
+    nothing_flagged: "Kein Kontoauszug ist markiert.",
+    likely_wrong_sign: "wahrscheinlich mit falschem Vorzeichen gelesen",
+    likely_read_twice: "wahrscheinlich doppelt gelesen",
+    likely_not_read: "wahrscheinlich eine Buchung nicht gelesen",
+    likely_missing: "Kontoauszug fehlt",
+    likely_overlap: "Zeiträume überschneiden sich",
+    likely_in_kmymoney: "wahrscheinlich in KMyMoney",
+    accepted: "Akzeptiert",
+    accept: "Akzeptieren",
+    accept_reason: "Grund",
+    accept_example: "z. B. DNB hat für März keinen Kontoauszug ausgestellt",
+    take_back: "Zurücknehmen",
+    cannot_accept: "Lässt sich nicht akzeptieren: Der Kontoauszug wurde falsch gelesen. Die Markierung verschwindet, sobald er mit einem korrigierten Import erneut gelesen ist.",
+    possibly_changing: "kann sich ändern",
+    possibly_changing_explained: "Die Buchungen ihres Kontoauszugs ergeben nicht seinen Endsaldo; sie kann sich ändern, wenn er erneut gelesen wird.",
+    flagged_on_account: "Markierte Kontoauszüge",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -726,6 +783,28 @@ const NORWEGIAN: Texts = Texts {
     not_closing_balance_of: "Inngående saldo er ikke utgående saldo på kontoutskriften",
     difference: "differanse",
     not_kmymoneys_balance: "Stemmer ikke med saldoen fra KMyMoney per 31.12.2024, differanse",
+    statements_flagged: |statements| match statements {
+        1 => "1 kontoutskrift flagget".to_string(),
+        n => format!("{n} kontoutskrifter flagget"),
+    },
+    flagged_title: "Flaggede kontoutskrifter",
+    flagged_explained: "Disse kontoutskriftene er importert, men består ikke en kontroll: transaksjonene gir ikke utgående saldo, inngående saldo er ikke utgående saldo på den forrige, eller den første stemmer ikke med saldoen fra KMyMoney. Flagget forsvinner av seg selv så snart kontrollen består. Det ingenting kan rette, kan aksepteres med en begrunnelse ved kontoutskriften.",
+    nothing_flagged: "Ingen kontoutskrift er flagget.",
+    likely_wrong_sign: "trolig lest med feil fortegn",
+    likely_read_twice: "trolig lest to ganger",
+    likely_not_read: "trolig en transaksjon som ikke er lest",
+    likely_missing: "kontoutskrift mangler",
+    likely_overlap: "periodene overlapper",
+    likely_in_kmymoney: "trolig i KMyMoney",
+    accepted: "Akseptert",
+    accept: "Aksepter",
+    accept_reason: "Begrunnelse",
+    accept_example: "f.eks. DNB utstedte ingen kontoutskrift for mars",
+    take_back: "Ta tilbake",
+    cannot_accept: "Kan ikke aksepteres: kontoutskriften er lest feil. Flagget forsvinner så snart den er lest på nytt med en rettet import.",
+    possibly_changing: "kan endres",
+    possibly_changing_explained: "Transaksjonene i kontoutskriften gir ikke utgående saldo; den kan endres når kontoutskriften leses på nytt.",
+    flagged_on_account: "Flaggede kontoutskrifter",
 };
 
 fn files_de(files: u32) -> String {
@@ -764,6 +843,7 @@ impl Texts {
                 (self.statements_to_read_again)(&pending.banks.join(", "), pending.statements)
             }
             ThingToDo::Missing { statements } => (self.statements_missing)(*statements),
+            ThingToDo::Flagged { statements } => (self.statements_flagged)(*statements),
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
         }
     }
@@ -964,6 +1044,61 @@ impl Texts {
         )
     }
 
+    /// Why a statement most likely does not add up (US-34): "wahrscheinlich
+    /// doppelt gelesen: 13.01.2025 · Overføring Ola Hansen · −50,00 NOK".
+    pub fn misread(&self, language: Language, misread: &Misread) -> String {
+        match misread {
+            Misread::WrongSign(suspect) => {
+                format!(
+                    "{}: {}",
+                    self.likely_wrong_sign,
+                    suspected(language, suspect)
+                )
+            }
+            Misread::ReadTwice(suspect) => {
+                format!(
+                    "{}: {}",
+                    self.likely_read_twice,
+                    suspected(language, suspect)
+                )
+            }
+            Misread::NotRead => self.likely_not_read.to_string(),
+        }
+    }
+
+    /// Why a statement most likely does not continue the one before
+    /// (US-34): "Kontoauszug fehlt: 01.02.2025–28.02.2025 · Nr. 2", or
+    /// that the periods overlap.
+    pub fn gap(&self, language: Language, gap: &Gap) -> String {
+        match gap {
+            Gap::Missing { days, numbers } => {
+                let mut parts = Vec::new();
+                if let Some(days) = days {
+                    parts.push(self.period(language, days));
+                }
+                if let Some(Numbers { first, last }) = numbers {
+                    parts.push(match first == last {
+                        true => format!("{} {first}", self.number_short),
+                        false => format!("{} {first}–{last}", self.number_short),
+                    });
+                }
+                format!("{}: {}", self.likely_missing, parts.join(" · "))
+            }
+            Gap::Overlap => self.likely_overlap.to_string(),
+        }
+    }
+
+    /// The transaction in KMyMoney that most likely makes the difference
+    /// (US-34): "wahrscheinlich in KMyMoney: 30.12.2024 · Billett · −43,00
+    /// NOK".
+    pub fn in_kmymoney(&self, language: Language, suspect: &Suspect) -> String {
+        format!(
+            "{}: {}",
+            self.likely_in_kmymoney,
+            suspected(language, suspect)
+        )
+    }
+
     /// The statement replacing another (US-27): "ersetzt durch den
     /// Kontoauszug 01.12.2024–31.01.2025".
     pub fn replaced_by_statement(&self, language: Language, by: &OtherStatement) -> String {
@@ -1039,7 +1174,7 @@ impl Texts {
 
     /// A statement's period: "01.01.2025–31.01.2025", or for a first
     /// statement "bis 31.01.2025".
-    fn period(&self, language: Language, period: &Period) -> String {
+    pub fn period(&self, language: Language, period: &Period) -> String {
         let end = language.format_date(&period.end);
         match &period.start {
             Some(start) => format!("{}–{end}", language.format_date(start)),
@@ -1402,6 +1537,63 @@ mod tests {
         assert_eq!(
             norwegian.thing_to_do(&ThingToDo::NotImported { statements: 1 }),
             "1 kontoutskrift ikke importert"
+        );
+    }
+
+    #[test]
+    fn flagged_statements_say_how_many_and_why() {
+        let german = texts(Language::German);
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::Flagged { statements: 2 }),
+            "2 Kontoauszüge markiert"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::Flagged { statements: 1 }),
+            "1 kontoutskrift flagget"
+        );
+        let suspect = Suspect {
+            date: "2025-01-13".into(),
+            statement_text: Some("Overføring\nOla Hansen".into()),
+            amount: my_money_types::Money {
+                currency: "NOK".into(),
+                amount: -50_00,
+            },
+        };
+        assert_eq!(
+            german.misread(Language::German, &Misread::ReadTwice(suspect.clone())),
+            "wahrscheinlich doppelt gelesen: 13.01.2025 · Overføring Ola Hansen · -50,00\u{a0}NOK"
+        );
+        assert_eq!(
+            norwegian.misread(Language::Norwegian, &Misread::WrongSign(suspect.clone())),
+            format!(
+                "trolig lest med feil fortegn: 13.01.2025 · Overføring Ola Hansen · {}",
+                Language::Norwegian.format_money(-50_00, "NOK")
+            )
+        );
+        assert_eq!(
+            german.misread(Language::German, &Misread::NotRead),
+            "wahrscheinlich eine Buchung nicht gelesen"
+        );
+        let missing = Gap::Missing {
+            days: Some(Period {
+                start: Some("2025-02-01".into()),
+                end: "2025-02-28".into(),
+            }),
+            numbers: Some(Numbers { first: 2, last: 2 }),
+        };
+        assert_eq!(
+            german.gap(Language::German, &missing),
+            "Kontoauszug fehlt: 01.02.2025–28.02.2025 · Nr. 2"
+        );
+        assert_eq!(
+            norwegian.gap(Language::Norwegian, &Gap::Overlap),
+            "periodene overlapper"
+        );
+        assert!(
+            german
+                .in_kmymoney(Language::German, &suspect)
+                .starts_with("wahrscheinlich in KMyMoney: 13.01.2025 · ")
         );
     }
 

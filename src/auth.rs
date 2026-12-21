@@ -76,6 +76,8 @@ pub const READ_AGAIN_PATH: &str = "/read-again";
 /// The statements most likely missing (US-30), a screen of the single-page
 /// app.
 pub const MISSING_PATH: &str = "/missing";
+/// The statements flagged (US-34), a screen of the single-page app.
+pub const FLAGGED_PATH: &str = "/flagged";
 /// The statement archive (US-20), a screen of the single-page app, also
 /// opened at an account's documents, `?account=<id>`.
 pub const ARCHIVE_PATH: &str = "/archive";

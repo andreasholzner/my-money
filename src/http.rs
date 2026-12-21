@@ -64,6 +64,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(my_money_types::ARCHIVE_PATH, get(filed::list))
         .route(my_money_types::NOT_IMPORTED_PATH, get(import::not_imported))
         .route(my_money_types::MISSING_PATH, get(crate::missing::list))
+        .route(my_money_types::FLAGGED_PATH, get(import::list_flagged))
         .route(
             my_money_types::READ_AGAIN_PATH,
             get(import::read_again_pending).post(import::read_again),
@@ -73,6 +74,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             get(filed::document).delete(to_file::delete),
         )
         .route(my_money_types::DOCUMENT_PDF_ROUTE, get(to_file::pdf))
+        .route(
+            my_money_types::ACCEPTED_ROUTE,
+            put(import::accept).delete(import::take_back),
+        )
         .route(
             my_money_types::FILING_ROUTE,
             post(to_file::file).delete(to_file::unfile),
@@ -111,6 +116,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(auth::NOT_IMPORTED_PATH, get(spa_page))
         .route(auth::READ_AGAIN_PATH, get(spa_page))
         .route(auth::MISSING_PATH, get(spa_page))
+        .route(auth::FLAGGED_PATH, get(spa_page))
         .route(auth::ARCHIVE_PATH, get(spa_page))
         .route(auth::ARCHIVED_DOCUMENT_ROUTE, get(spa_page))
         .nest_service("/assets", hashed_files(spa_dir.join("assets")))
@@ -188,7 +194,7 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them. The app's screens too, see
 /// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 10] = [
+const SWITCHABLE_SCREENS: [&str; 11] = [
     "/",
     auth::LOGIN_PATH,
     auth::SETUP_PATH,
@@ -198,6 +204,7 @@ const SWITCHABLE_SCREENS: [&str; 10] = [
     auth::NOT_IMPORTED_PATH,
     auth::READ_AGAIN_PATH,
     auth::MISSING_PATH,
+    auth::FLAGGED_PATH,
     auth::ARCHIVE_PATH,
 ];
 

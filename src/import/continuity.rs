@@ -8,11 +8,12 @@
 
 use std::collections::HashMap;
 
-use my_money_types::{Discontinuity, Money};
+use my_money_types::{AgainstKmymoney, Check, Discontinuity, Gap, Money, Suspect};
 
 use crate::archive;
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
+use crate::missing;
 
 /// One of an account's statements, as far as continuity goes.
 #[derive(Debug, Clone)]
@@ -22,6 +23,8 @@ pub struct Statement<'a> {
     /// Its period, `YYYY-MM-DD`; no start for an account's first statement.
     pub start: Option<&'a str>,
     pub end: &'a str,
+    /// Its number, as printed, if its importer read one.
+    pub number: Option<i64>,
     /// `None` if its importer could not read it in full: it holds its place
     /// between the others, its balances unknown.
     pub balances: Option<Balances>,
@@ -40,7 +43,7 @@ pub struct Balances {
 
 /// A statement whose opening balance is not the closing balance of the
 /// statement before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Break {
     /// The later statement's document id: it is the one flagged.
     pub statement: i64,
@@ -48,6 +51,17 @@ pub struct Break {
     pub previous: i64,
     /// Its opening balance less the previous one's closing balance.
     pub difference: i64,
+    /// Why, most likely (US-34).
+    pub likely: Option<Gap>,
+}
+
+/// `statement` as far as gaps go; `None` if its period cannot be read.
+fn for_gaps(statement: &Statement) -> Option<missing::Statement> {
+    Some(missing::Statement {
+        start: statement.start.map(missing::day).transpose().ok()?,
+        end: missing::day(statement.end).ok()?,
+        number: statement.number,
+    })
 }
 
 /// `statements` by period, oldest first.
@@ -66,10 +80,13 @@ pub fn breaks(statements: &[Statement]) -> Vec<Break> {
         .filter_map(|pair| {
             let (previous, statement) = (pair[0], pair[1]);
             let difference = statement.balances?.opening - previous.balances?.closing;
-            (difference != 0).then_some(Break {
+            (difference != 0).then(|| Break {
                 statement: statement.id,
                 previous: previous.id,
                 difference,
+                likely: for_gaps(previous)
+                    .zip(for_gaps(statement))
+                    .and_then(|(previous, statement)| missing::gap(&previous, &statement)),
             })
         })
         .collect()
@@ -103,6 +120,7 @@ pub fn against_history(statements: &[Statement], ledger_balance: i64) -> Option<
 #[derive(sqlx::FromRow)]
 struct Read {
     document_id: i64,
+    number: Option<i64>,
     currency: Option<String>,
     opening: Option<i64>,
     closing: Option<i64>,
@@ -110,13 +128,23 @@ struct Read {
 }
 
 /// How a statement continues the others of its account.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct Continuity {
     /// How it misses the closing balance of the statement before it.
     pub discontinuity: Option<Discontinuity>,
     /// How its balance on the last day of the history misses the
     /// account's in the ledger, if it is the account's first statement.
-    pub against_kmymoney: Option<Money>,
+    pub against_kmymoney: Option<AgainstKmymoney>,
+}
+
+impl Continuity {
+    /// By how much it fails `check`, if it does.
+    pub fn difference(&self, check: Check) -> Option<i64> {
+        match check {
+            Check::Continuity => self.discontinuity.as_ref().map(|d| d.difference.amount),
+            Check::Kmymoney => self.against_kmymoney.as_ref().map(|a| a.difference.amount),
+        }
+    }
 }
 
 /// The account's balance in the ledger on the last day of the history;
@@ -137,19 +165,68 @@ async fn history_balance(ledger: &Ledger, account: i64) -> sqlx::Result<Option<i
     Ok((legs > 0).then_some(balance))
 }
 
-/// How the statement `document`, imported to `account`, misses the
-/// closing balance of the account's statement before it, or the history if
-/// it is the first. Every statement an importer read for the account takes
-/// part, one not read in full with its balances unknown; one set aside
-/// (US-27), replaced or overlapping another, has nothing read recorded.
-pub(super) async fn continuity(
+/// The transaction of the account's last month in KMyMoney that makes up
+/// `difference`, a statement's balance on the last day of the history less
+/// the ledger's (US-34): one KMyMoney counts and the bank booked only after
+/// the cutover makes the ledger's that much more. The latest, if several
+/// do.
+async fn in_kmymoney(
     ledger: &Ledger,
-    document: i64,
     account: i64,
-) -> sqlx::Result<Continuity> {
+    difference: i64,
+) -> sqlx::Result<Option<(String, Option<String>, i64)>> {
+    sqlx::query_as(
+        "WITH history AS ( \
+             SELECT txn.date, leg.statement_text, leg.amount, leg.id \
+             FROM leg JOIN txn ON txn.id = leg.txn_id \
+             WHERE leg.account_id = ? AND txn.date <= ?) \
+         SELECT date, statement_text, amount FROM history \
+         WHERE substr(date, 1, 7) = (SELECT substr(max(date), 1, 7) FROM history) \
+           AND amount = ? \
+         ORDER BY date DESC, id DESC LIMIT 1",
+    )
+    .bind(account)
+    .bind(LAST_DAY)
+    .bind(-difference)
+    .fetch_optional(ledger.pool())
+    .await
+}
+
+/// The reasons the owner accepted failed checks of the account's
+/// statements with (US-34), by document and check (its code), with the
+/// difference each holds for.
+async fn accepted(
+    ledger: &Ledger,
+    account: i64,
+) -> sqlx::Result<HashMap<(i64, String), (i64, String)>> {
+    let rows: Vec<(i64, String, i64, String)> = sqlx::query_as(
+        "SELECT accepted.document_id, check_kind, accepted.difference, reason \
+         FROM statement_check_accepted AS accepted \
+         JOIN statement_import USING (document_id) WHERE account_id = ?",
+    )
+    .bind(account)
+    .fetch_all(ledger.pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(document, check, difference, reason)| ((document, check), (difference, reason)))
+        .collect())
+}
+
+/// How each statement imported to `account` continues the others, by
+/// document id: how it misses the closing balance of the account's
+/// statement before it, or the history if it is the first, with the likely
+/// reason and whether the owner accepted it. Every statement an importer
+/// read for the account takes part, one not read in full with its balances
+/// unknown; one set aside (US-27), replaced or overlapping another, has
+/// nothing read recorded. Those that continue are left out.
+pub(super) async fn of_account(
+    ledger: &Ledger,
+    account: i64,
+) -> sqlx::Result<HashMap<i64, Continuity>> {
     let read: HashMap<i64, Read> = sqlx::query_as::<_, Read>(
-        "SELECT document_id, currency, opening, closing, at_cutover FROM statement_import \
-         WHERE account_id = ? AND importer IS NOT NULL",
+        "SELECT document_id, number, currency, opening, closing, at_cutover \
+         FROM statement_import WHERE account_id = ? AND importer IS NOT NULL",
     )
     .bind(account)
     .fetch_all(ledger.pool())
@@ -157,6 +234,9 @@ pub(super) async fn continuity(
     .into_iter()
     .map(|read| (read.document_id, read))
     .collect();
+    let Some(currency) = read.values().find_map(|read| read.currency.clone()) else {
+        return Ok(HashMap::new());
+    };
     let placed = archive::filed(ledger).await?;
     let documents: Vec<&archive::Document> = placed
         .iter()
@@ -171,6 +251,7 @@ pub(super) async fn continuity(
                 id: document.id,
                 start: document.period_start.as_deref(),
                 end: document.period_end.as_deref()?,
+                number: read.number,
                 balances: read
                     .opening
                     .zip(read.closing)
@@ -182,34 +263,69 @@ pub(super) async fn continuity(
             })
         })
         .collect();
-    let Some(currency) = read.get(&document).and_then(|read| read.currency.clone()) else {
-        return Ok(Continuity::default());
-    };
     let money = |amount| Money {
         currency: currency.clone(),
         amount,
     };
-    let discontinuity = breaks(&statements)
-        .into_iter()
-        .find(|found| found.statement == document)
-        .map(|found| Discontinuity {
+    let accepted = accepted(ledger, account).await?;
+    // The owner's reason, if they accepted the check failing by
+    // `difference`.
+    let accepted_at = |document: i64, check: Check, difference: i64| {
+        accepted
+            .get(&(document, check.code().to_string()))
+            .filter(|(at, _)| *at == difference)
+            .map(|(_, reason)| reason.clone())
+    };
+    let mut found: HashMap<i64, Continuity> = HashMap::new();
+    for found_break in breaks(&statements) {
+        found
+            .entry(found_break.statement)
+            .or_default()
+            .discontinuity = Some(Discontinuity {
             previous: documents
                 .iter()
-                .find(|document| document.id == found.previous)
+                .find(|document| document.id == found_break.previous)
                 .expect("among the statements")
                 .as_other_statement(),
-            difference: money(found.difference),
+            difference: money(found_break.difference),
+            likely: found_break.likely,
+            accepted: accepted_at(
+                found_break.statement,
+                Check::Continuity,
+                found_break.difference,
+            ),
         });
-    let against_kmymoney = match history_balance(ledger, account).await? {
-        Some(history) => against_history(&statements, history)
-            .filter(|found| found.statement == document)
-            .map(|found| money(found.difference)),
-        None => None,
-    };
-    Ok(Continuity {
-        discontinuity,
-        against_kmymoney,
-    })
+    }
+    if let Some(history) = history_balance(ledger, account).await?
+        && let Some(against) = against_history(&statements, history)
+    {
+        let in_kmymoney = in_kmymoney(ledger, account, against.difference).await?.map(
+            |(date, statement_text, amount)| Suspect {
+                date,
+                statement_text,
+                amount: money(amount),
+            },
+        );
+        found.entry(against.statement).or_default().against_kmymoney = Some(AgainstKmymoney {
+            difference: money(against.difference),
+            in_kmymoney,
+            accepted: accepted_at(against.statement, Check::Kmymoney, against.difference),
+        });
+    }
+    Ok(found)
+}
+
+/// How the statement `document`, imported to `account`, continues the
+/// others: see [`of_account`].
+pub(super) async fn continuity(
+    ledger: &Ledger,
+    document: i64,
+    account: i64,
+) -> sqlx::Result<Continuity> {
+    Ok(of_account(ledger, account)
+        .await?
+        .remove(&document)
+        .unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -217,6 +333,7 @@ pub(super) async fn continuity(
 #[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
+    use my_money_types::{Numbers, Period};
 
     fn statement<'a>(
         id: i64,
@@ -229,6 +346,7 @@ mod tests {
             id,
             start: Some(start),
             end,
+            number: None,
             balances: Some(Balances {
                 opening,
                 closing,
@@ -265,14 +383,55 @@ mod tests {
                     statement: 9,
                     previous: 8,
                     difference: 1,
+                    likely: None,
                 },
                 Break {
                     statement: 7,
                     previous: 9,
                     difference: -5_00,
+                    likely: None,
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_break_after_days_and_numbers_no_statement_has_is_likely_a_statement_missing() {
+        let mut january = statement(1, "2025-01-01", "2025-01-31", 100_00, 150_00);
+        january.number = Some(1);
+        let mut march = statement(3, "2025-03-01", "2025-03-31", 90_00, 120_00);
+        march.number = Some(3);
+
+        assert_eq!(
+            breaks(&[january, march])[0].likely,
+            Some(Gap::Missing {
+                days: Some(Period {
+                    start: Some("2025-02-01".into()),
+                    end: "2025-02-28".into(),
+                }),
+                numbers: Some(Numbers { first: 2, last: 2 }),
+            })
+        );
+    }
+
+    #[test]
+    fn a_break_between_overlapping_periods_is_likely_the_overlap() {
+        let statements = [
+            statement(1, "2025-01-01", "2025-01-31", 100_00, 150_00),
+            statement(2, "2025-01-20", "2025-02-28", 140_00, 90_00),
+        ];
+
+        assert_eq!(breaks(&statements)[0].likely, Some(Gap::Overlap));
+    }
+
+    #[test]
+    fn a_break_between_statements_following_each_other_has_no_likely_reason() {
+        let statements = [
+            statement(1, "2025-01-01", "2025-01-31", 100_00, 150_00),
+            statement(2, "2025-02-01", "2025-02-28", 140_00, 90_00),
+        ];
+
+        assert_eq!(breaks(&statements)[0].likely, None);
     }
 
     #[test]
@@ -329,10 +488,18 @@ mod tests {
 mod http_tests {
     use crate::history::{History, Leg, Transaction};
     use crate::test_app::*;
+    use axum::http::StatusCode;
     use my_money_types::{
-        ArchivedDocument, Discontinuity, Money, OtherStatement, Period, StatementImport,
-        document_path,
+        AgainstKmymoney, ArchivedDocument, Check, Discontinuity, Gap, Money, OtherStatement,
+        Period, StatementImport, Suspect, accepted_path, document_path,
     };
+
+    fn nok(amount: i64) -> Money {
+        Money {
+            currency: "NOK".into(),
+            amount,
+        }
+    }
 
     // The DNB current account's sample is January's: 12.345,67 to
     // 33.952,25, its transactions adding up.
@@ -416,9 +583,9 @@ mod http_tests {
         match opened.import.expect("read by an importer") {
             StatementImport::Imported {
                 against_kmymoney, ..
-            } => against_kmymoney.map(|difference| {
-                assert_eq!(difference.currency, "NOK");
-                difference.amount
+            } => against_kmymoney.map(|against| {
+                assert_eq!(against.difference.currency, "NOK");
+                against.difference.amount
             }),
             other => panic!("not imported: {other:?}"),
         }
@@ -565,6 +732,8 @@ mod http_tests {
                     currency: "NOK".into(),
                     amount: 1,
                 },
+                likely: None,
+                accepted: None,
             })
         );
         assert_eq!(discontinuity(&app, &january).await, None);
@@ -580,11 +749,17 @@ mod http_tests {
             &[("januar.pdf", &sample("dnb-current")), ("mars.pdf", &march)],
         )
         .await;
+        let flagged = discontinuity(&app, &march).await.unwrap();
+        assert_eq!(flagged.difference.amount, 21_606_58);
         assert_eq!(
-            discontinuity(&app, &march)
-                .await
-                .map(|found| found.difference.amount),
-            Some(21_606_58)
+            flagged.likely,
+            Some(Gap::Missing {
+                days: Some(Period {
+                    start: Some("2025-02-01".into()),
+                    end: "2025-02-28".into(),
+                }),
+                numbers: None,
+            })
         );
 
         upload(
@@ -594,6 +769,175 @@ mod http_tests {
         .await;
 
         assert_eq!(discontinuity(&app, &march).await, None);
+        app.ledger.close().await.unwrap();
+    }
+
+    /// How the statement `pdf` shows it misses KMyMoney's balance.
+    async fn against(app: &App, pdf: &[u8]) -> Option<AgainstKmymoney> {
+        let opened: ArchivedDocument = get_json(app, &document_path(id_of(app, pdf).await)).await;
+        match opened.import.expect("read by an importer") {
+            StatementImport::Imported {
+                against_kmymoney, ..
+            } => against_kmymoney,
+            other => panic!("not imported: {other:?}"),
+        }
+    }
+
+    /// Whether the statement `pdf` is flagged (US-34).
+    async fn flagged(app: &App, pdf: &[u8]) -> bool {
+        let opened: ArchivedDocument = get_json(app, &document_path(id_of(app, pdf).await)).await;
+        opened.import.expect("read by an importer").flagged()
+    }
+
+    /// Accepts the statement `pdf` failing `check` with `reason`.
+    async fn accept(app: &App, pdf: &[u8], check: Check, reason: &str) -> StatusCode {
+        request(
+            app,
+            "PUT",
+            &accepted_path(id_of(app, pdf).await, check),
+            Some(&serde_json::json!({ "reason": reason })),
+        )
+        .await
+        .status()
+    }
+
+    #[tokio::test]
+    async fn a_difference_to_kmymoney_of_one_transaction_of_its_last_month_names_it() {
+        // KMyMoney has January's first card payment, 43,00, on 30.12.2024.
+        let mut history = history_up_to(12_345_67);
+        history.transactions.push(Transaction {
+            date: "2024-12-30".into(),
+            payee: None,
+            legs: vec![Leg {
+                account: 0,
+                amount: -43_00,
+                statement_text: Some("Billett".into()),
+            }],
+            splits: vec![],
+            trades: vec![],
+        });
+        let app = app(&history).await;
+        let january = sample("dnb-current");
+
+        upload(&app, &[("januar.pdf", &january)]).await;
+
+        assert_eq!(
+            against(&app, &january).await,
+            Some(AgainstKmymoney {
+                difference: nok(43_00),
+                in_kmymoney: Some(Suspect {
+                    date: "2024-12-30".into(),
+                    statement_text: Some("Billett".into()),
+                    amount: nok(-43_00),
+                }),
+                accepted: None,
+            })
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_difference_to_kmymoney_of_no_transaction_names_none() {
+        let app = app(&history_up_to(12_345_66)).await;
+        let january = sample("dnb-current");
+
+        upload(&app, &[("januar.pdf", &january)]).await;
+
+        assert_eq!(against(&app, &january).await.unwrap().in_kmymoney, None);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failed_continuity_check_accepted_with_a_reason_is_no_longer_flagged_until_taken_back()
+     {
+        let app = app(&history(accounts())).await;
+        let march = march();
+        upload(
+            &app,
+            &[("januar.pdf", &sample("dnb-current")), ("mars.pdf", &march)],
+        )
+        .await;
+        assert!(flagged(&app, &march).await);
+
+        let status = accept(
+            &app,
+            &march,
+            Check::Continuity,
+            "DNB issued no statement for February",
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(!flagged(&app, &march).await);
+        assert_eq!(
+            discontinuity(&app, &march)
+                .await
+                .unwrap()
+                .accepted
+                .as_deref(),
+            Some("DNB issued no statement for February")
+        );
+
+        let taken_back = request(
+            &app,
+            "DELETE",
+            &accepted_path(id_of(&app, &march).await, Check::Continuity),
+            None,
+        )
+        .await;
+
+        assert_eq!(taken_back.status(), StatusCode::NO_CONTENT);
+        assert!(flagged(&app, &march).await);
+        assert_eq!(discontinuity(&app, &march).await.unwrap().accepted, None);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_check_against_kmymoney_accepted_is_flagged_again_once_it_fails_by_another_difference()
+     {
+        let app = app(&history_up_to(12_345_66)).await;
+        let january = sample("dnb-current");
+        upload(&app, &[("januar.pdf", &january)]).await;
+
+        let status = accept(
+            &app,
+            &january,
+            Check::Kmymoney,
+            "An old difference in KMyMoney",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(!flagged(&app, &january).await);
+
+        crate::conversion::put(&app.ledger, &history_up_to(12_345_65))
+            .await
+            .unwrap();
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+
+        assert!(flagged(&app, &january).await);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_check_that_passes_or_a_reason_left_empty_cannot_be_accepted() {
+        let app = app(&history(accounts())).await;
+        let january = sample("dnb-current");
+        let march = march();
+        upload(&app, &[("januar.pdf", &january), ("mars.pdf", &march)]).await;
+
+        assert_eq!(
+            accept(&app, &january, Check::Continuity, "Nothing wrong").await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            accept(&app, &march, Check::Kmymoney, "Not its check").await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            accept(&app, &march, Check::Continuity, "  ").await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert!(flagged(&app, &march).await);
         app.ledger.close().await.unwrap();
     }
 

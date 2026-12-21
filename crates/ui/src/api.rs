@@ -4,12 +4,13 @@
 
 use gloo_net::http::Request;
 use my_money_types::{
-    ARCHIVE_PATH, AccountNumber, Archive, ArchivedDocument, DEVICE_PATH, Device, FileAs,
-    FilingProblem, MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem,
-    OVERVIEW_PATH, Overview, READ_AGAIN_PATH, ReadAgain, SETTINGS_PATH, STATEMENTS_PATH, Settings,
-    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
-    TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version, account_number_path,
-    dismiss_path, document_path, filing_path, transactions_path,
+    ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, Check, DEVICE_PATH, Device,
+    FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements, MISSING_PATH, MissingStatements,
+    NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview, READ_AGAIN_PATH,
+    ReadAgain, SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind,
+    ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
+    UPLOAD_FIELD, Upload, Version, accepted_path, account_number_path, dismiss_path, document_path,
+    filing_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -114,6 +115,33 @@ pub async fn not_imported() -> Result<NotImported, Failed> {
 /// The statements most likely missing (US-30).
 pub async fn missing() -> Result<MissingStatements, Failed> {
     get(MISSING_PATH).await
+}
+
+/// The statements flagged (US-34).
+pub async fn flagged() -> Result<FlaggedStatements, Failed> {
+    get(FLAGGED_PATH).await
+}
+
+/// Accepts the statement `id` failing `check`, for `reason` (US-34).
+pub async fn accept(id: i64, check: Check, reason: &str) -> Result<(), Failed> {
+    let response = Request::put(&accepted_path(id, check))
+        .json(&Acceptance {
+            reason: reason.to_string(),
+        })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Takes back accepting the statement `id` failing `check` (US-34).
+pub async fn take_back(id: i64, check: Check) -> Result<(), Failed> {
+    let response = Request::delete(&accepted_path(id, check))
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
 }
 
 /// The statements to read again (US-28).

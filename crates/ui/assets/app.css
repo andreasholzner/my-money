@@ -60,10 +60,19 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 .missing li p { margin: 0.25rem 0 0; }
 ul.read-again > li { padding: 0.5rem 0; border-bottom: 1px solid #eee; }
 .read-again .changes { margin: 0.25rem 0 0; padding-left: 1.2rem; font-size: 0.95em; }
-.archived-document .not-imported,
-.archived-document .does-not-add-up,
-.archived-document .does-not-continue,
-.archived-document .not-kmymoneys-balance { color: #8a5a00; }
+.archived-document .not-imported { color: #8a5a00; }
+/* US-34: a flagged statement's failed checks, each with its likely reason
+   and, on its page, the form to accept it; an accepted one greyed. */
+.flag { color: #8a5a00; margin: 0.5rem 0; }
+.flag p { margin: 0.25rem 0; }
+.flag.accepted { color: #555; }
+.flag .cannot-accept { color: #555; font-size: 0.95em; }
+.flag form.accept { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.flag form.accept label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.flag form.accept input { padding: 0.4rem; min-width: 16rem; }
+.flag form.accept + p[role="alert"] { color: #b3261e; }
+.flagged > li { padding: 0.5rem 0; border-bottom: 1px solid #eee; }
+.account-flagged h2 { font-size: 1.1rem; margin-bottom: 0; }
 .statement-read { display: grid; grid-template-columns: max-content auto; gap: 0.25rem 1rem; }
 .statement-read dt { color: #555; }
 .statement-read dd { margin: 0; }
@@ -146,6 +155,9 @@ body:has(.transactions) { max-width: 80rem; }
 .transactions .category { color: #555; }
 .transactions .category .origin { font-size: 0.8em; color: #888; }
 .transactions .balance { color: #555; }
+/* US-34: a transaction whose statement does not add up, a line of its own. */
+.transactions .line .possibly-changing { grid-column: 1 / -1; color: #8a5a00; font-size: 0.85em; }
+.details .possibly-changing { color: #8a5a00; }
 .details { margin: 0; padding: 0.5rem 0 0.75rem 1rem; background: #f7f7f7; border-bottom: 1px solid #eee; }
 .details dt { font-weight: bold; margin-top: 0.25rem; }
 .details dd { margin: 0; }

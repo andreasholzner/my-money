@@ -59,6 +59,73 @@ pub const READ_AGAIN_PATH: &str = "/api/statements/read-again";
 /// The statements most likely not uploaded yet (US-30), as a
 /// [`MissingStatements`].
 pub const MISSING_PATH: &str = "/api/statements/missing";
+/// The statements flagged (US-34), as a [`FlaggedStatements`].
+pub const FLAGGED_PATH: &str = "/api/statements/flagged";
+/// A statement's failed check the owner accepted (US-34): a `PUT` of an
+/// [`Acceptance`] accepts it, a `DELETE` takes that back, each answered
+/// `204`; `422` if the check does not fail or the reason is empty, `404` if
+/// no importer read the statement. Its `{check}` is a [`Check`]'s code.
+pub const ACCEPTED_ROUTE: &str = "/api/documents/{id}/accepted/{check}";
+
+/// [`ACCEPTED_ROUTE`] for one document's check.
+pub fn accepted_path(id: i64, check: Check) -> String {
+    ACCEPTED_ROUTE
+        .replace("{id}", &id.to_string())
+        .replace("{check}", check.code())
+}
+
+/// A check of a statement the owner may accept failing (US-34): not its
+/// completeness, which only a fixed importer clears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Check {
+    /// Its opening balance against the closing balance of the one before
+    /// (US-32).
+    Continuity,
+    /// The account's first statement against KMyMoney's balance (US-33).
+    Kmymoney,
+}
+
+impl Check {
+    /// The check as [`ACCEPTED_ROUTE`] names it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Check::Continuity => "continuity",
+            Check::Kmymoney => "kmymoney",
+        }
+    }
+
+    /// The check named `code`, if there is one.
+    pub fn from_code(code: &str) -> Option<Check> {
+        [Check::Continuity, Check::Kmymoney]
+            .into_iter()
+            .find(|check| check.code() == code)
+    }
+}
+
+/// The owner's reason for accepting a failed check (US-34), such as "DNB
+/// issued no statement for March".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Acceptance {
+    pub reason: String,
+}
+
+/// The statements flagged (US-34), by bank, account and period.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FlaggedStatements {
+    pub statements: Vec<FlaggedStatement>,
+}
+
+/// A statement flagged (US-34): its account, and what it shows in the
+/// archive, which says why.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlaggedStatement {
+    pub statement: OtherStatement,
+    pub account_id: i64,
+    pub bank: String,
+    pub account: String,
+    pub import: StatementImport,
+}
 
 /// [`DOCUMENT_ROUTE`] for one document.
 pub fn document_path(id: i64) -> String {
@@ -282,6 +349,9 @@ pub enum TaskKind {
     /// Statements most likely not uploaded yet (US-30).
     #[serde(rename = "missing")]
     Missing,
+    /// Statements are flagged (US-34).
+    #[serde(rename = "flagged")]
+    Flagged,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
@@ -299,6 +369,7 @@ impl TaskKind {
             TaskKind::NotImported => "not-imported",
             TaskKind::ReadAgain => "read-again",
             TaskKind::Missing => "missing",
+            TaskKind::Flagged => "flagged",
             TaskKind::Backup => "backup",
             TaskKind::Deploy => "deploy",
         }
@@ -319,6 +390,7 @@ impl TaskKind {
             "not-imported" => Some(TaskKind::NotImported),
             "read-again" => Some(TaskKind::ReadAgain),
             "missing" => Some(TaskKind::Missing),
+            "flagged" => Some(TaskKind::Flagged),
             "backup" => Some(TaskKind::Backup),
             "deploy" => Some(TaskKind::Deploy),
             _ => None,
@@ -343,6 +415,8 @@ pub enum ThingToDo {
     ReadAgain(ToReadAgain),
     /// This many statements are most likely not uploaded yet (US-30).
     Missing { statements: u64 },
+    /// This many statements fail a check and are flagged (US-34).
+    Flagged { statements: u64 },
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
@@ -360,6 +434,7 @@ impl ThingToDo {
             ThingToDo::NotImported { .. } => TaskKind::NotImported,
             ThingToDo::ReadAgain(_) => TaskKind::ReadAgain,
             ThingToDo::Missing { .. } => TaskKind::Missing,
+            ThingToDo::Flagged { .. } => TaskKind::Flagged,
             ThingToDo::Backup { .. } => TaskKind::Backup,
             ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
@@ -542,6 +617,10 @@ pub struct TransactionRow {
     /// What an imported statement prints of it besides (US-23).
     #[serde(default)]
     pub facts: Facts,
+    /// Whether it may still change: its statement does not add up, and
+    /// will be read again with a fixed importer (US-34).
+    #[serde(default)]
+    pub possibly_changing: bool,
 }
 
 /// What a statement prints of a transaction besides its booking date,
@@ -629,6 +708,8 @@ pub struct Details<'a> {
     pub other_side: Option<&'a OtherSide>,
     /// What the statement prints besides (US-23).
     pub facts: Option<&'a Facts>,
+    /// Whether it may still change (US-34), which the line marks too.
+    pub possibly_changing: bool,
 }
 
 impl Details<'_> {
@@ -637,6 +718,7 @@ impl Details<'_> {
             && self.splits.is_empty()
             && self.other_side.is_none()
             && self.facts.is_none()
+            && !self.possibly_changing
     }
 }
 
@@ -680,6 +762,7 @@ impl TransactionRow {
                     && other.amount == -self.amount)
             }),
             facts: Some(&self.facts).filter(|facts| !facts.is_empty()),
+            possibly_changing: self.possibly_changing,
         }
     }
 }
@@ -1144,6 +1227,8 @@ pub struct ArchivedDocument {
 /// What an importer made of a statement (US-23).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// Sent as JSON, a few at a time: the size of a variant does not matter.
+#[allow(clippy::large_enum_variant)]
 pub enum StatementImport {
     /// Read in full: its number, as printed, its balances, and how many of
     /// its transactions are in the ledger.
@@ -1154,19 +1239,18 @@ pub enum StatementImport {
         transactions: u64,
         /// The importer and its version that read it (US-28).
         importer: String,
-        /// By how much its closing balance differs from its opening balance
-        /// plus all its transactions, those before the cutover too; `None`
-        /// if they add up (US-31).
-        difference: Option<Money>,
+        /// How its transactions miss its closing balance; `None` if they
+        /// add up (US-31).
+        incomplete: Option<Incomplete>,
         /// How its opening balance misses the closing balance of the
         /// account's statement before it; `None` if it is that, or if no
         /// statement comes before it (US-32).
         discontinuity: Option<Discontinuity>,
-        /// For the account's first statement, by period: by how much its
-        /// balance on 31.12.2024 misses the account's balance in the ledger
-        /// that day, from KMyMoney; `None` if it is that, if it is not the
+        /// For the account's first statement, by period: how its balance
+        /// on 31.12.2024 misses the account's balance in the ledger that
+        /// day, from KMyMoney; `None` if it is that, if it is not the
         /// first, or if the account has no history from KMyMoney (US-33).
-        against_kmymoney: Option<Money>,
+        against_kmymoney: Option<AgainstKmymoney>,
     },
     /// Not imported, and why.
     NotImported {
@@ -1181,6 +1265,62 @@ pub enum StatementImport {
     Overlaps(OtherStatement),
 }
 
+impl StatementImport {
+    /// Whether it is flagged (US-34): it does not add up, or it fails
+    /// another check and the owner has not accepted that.
+    pub fn flagged(&self) -> bool {
+        match self {
+            StatementImport::Imported {
+                incomplete,
+                discontinuity,
+                against_kmymoney,
+                ..
+            } => {
+                incomplete.is_some()
+                    || discontinuity.as_ref().is_some_and(|d| d.accepted.is_none())
+                    || against_kmymoney
+                        .as_ref()
+                        .is_some_and(|a| a.accepted.is_none())
+            }
+            _ => false,
+        }
+    }
+}
+
+/// A statement whose transactions do not add up to its closing balance
+/// (US-31). It cannot be accepted: its importer is wrong.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Incomplete {
+    /// Its closing balance less its opening balance and all its
+    /// transactions, those before the cutover too.
+    pub difference: Money,
+    /// Why, most likely (US-34); `None` if not worked out yet: an older
+    /// importer read it, and it is to be read again.
+    pub likely: Option<Misread>,
+}
+
+/// Why a statement most likely does not add up (US-34), from the
+/// difference alone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "likely", rename_all = "snake_case")]
+pub enum Misread {
+    /// Off by twice this transaction: read with the wrong sign.
+    WrongSign(Suspect),
+    /// Off by this transaction: read twice.
+    ReadTwice(Suspect),
+    /// Neither: a transaction not read.
+    NotRead,
+}
+
+/// A transaction a check names as the likely reason it failed (US-34).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Suspect {
+    /// Its booking date, `YYYY-MM-DD`.
+    pub date: String,
+    pub statement_text: Option<String>,
+    pub amount: Money,
+}
+
 /// A statement whose opening balance is not the closing balance of the
 /// account's statement before it (US-32).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1189,6 +1329,38 @@ pub struct Discontinuity {
     pub previous: OtherStatement,
     /// Its opening balance less the previous one's closing balance.
     pub difference: Money,
+    /// Why, most likely (US-34); `None` if neither reason fits.
+    pub likely: Option<Gap>,
+    /// The owner's reason, if they accepted it (US-34): it is not flagged.
+    pub accepted: Option<String>,
+}
+
+/// Why a statement most likely does not continue the one before (US-34).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gap {
+    /// A statement is missing between them: these days no statement
+    /// covers, or these numbers skipped, or both.
+    Missing {
+        days: Option<Period>,
+        numbers: Option<Numbers>,
+    },
+    /// Their periods overlap.
+    Overlap,
+}
+
+/// The account's first statement, whose balance on 31.12.2024 is not the
+/// account's in the ledger then, from KMyMoney (US-33).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AgainstKmymoney {
+    /// Its balance then less the ledger's.
+    pub difference: Money,
+    /// The transaction of the account's last month in KMyMoney that makes
+    /// the difference, if one does: probably one KMyMoney has that the
+    /// bank booked after the cutover (US-34).
+    pub in_kmymoney: Option<Suspect>,
+    /// The owner's reason, if they accepted it (US-34): it is not flagged.
+    pub accepted: Option<String>,
 }
 
 /// The days a statement covers, `YYYY-MM-DD`, both included.
@@ -1288,6 +1460,19 @@ mod tests {
             statement_text: statement_text.map(Into::into),
             splits: vec![],
             facts: Facts::default(),
+            possibly_changing: false,
+        }
+    }
+
+    #[test]
+    fn a_transaction_that_may_still_change_opens_the_details_on_either_line() {
+        let changing = TransactionRow {
+            possibly_changing: true,
+            ..row(Some("Rema 1000"), Some("Rema 1000"))
+        };
+        for line in [Line::Narrow, Line::Wide] {
+            assert!(changing.details("NOK", line).possibly_changing);
+            assert!(!changing.details("NOK", line).is_empty());
         }
     }
 

@@ -26,13 +26,14 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{
-    ImportProblem, Money, NotImported, OtherStatement, StatementImport, StatementNotImported,
+    FlaggedStatement, FlaggedStatements, ImportProblem, Incomplete, Misread, Money, NotImported,
+    OtherStatement, StatementImport, StatementNotImported, Suspect,
 };
 
 use super::again::is_current_importer;
-use super::continuity::{Continuity, continuity};
+use super::continuity::{self, Continuity, continuity};
 use super::standing::{Candidate, SetAside, set_aside};
-use super::{IMPORTERS, PrintedTransaction, Reading, StatementRead};
+use super::{IMPORTERS, LikelyMisread, PrintedTransaction, Reading, StatementRead};
 use crate::archive::{self, Document, Placed};
 use crate::history::LAST_DAY;
 use crate::ledger::{Changing, Ledger};
@@ -106,7 +107,8 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
     let unchecked: Vec<(i64, String)> = sqlx::query_as(
         "SELECT document_id, importer FROM statement_import \
          WHERE importer IS NOT NULL AND problem IS NULL \
-           AND (difference IS NULL OR at_cutover IS NULL)",
+           AND (difference IS NULL OR at_cutover IS NULL \
+                OR (difference <> 0 AND misread IS NULL))",
     )
     .fetch_all(ledger.pool())
     .await?;
@@ -458,6 +460,15 @@ async fn import(
         Some(ImportProblem::Line(line)) => (Some("line"), Some(line.as_str())),
         Some(ImportProblem::Overlaps(_)) => unreachable!("an importer reads no overlap"),
     };
+    // Why it most likely does not add up (US-34), and the transaction.
+    let misread =
+        read.as_ref()
+            .and_then(StatementRead::likely_misread)
+            .map(|misread| match misread {
+                LikelyMisread::WrongSign(transaction) => ("wrong_sign", Some(transaction)),
+                LikelyMisread::ReadTwice(transaction) => ("read_twice", Some(transaction)),
+                LikelyMisread::NotRead => ("not_read", None),
+            });
     let mut tx = ledger.pool().begin().await?;
     // Read again (US-28): in place of what was read before.
     sqlx::query("DELETE FROM statement_import WHERE document_id = ?")
@@ -467,8 +478,9 @@ async fn import(
     sqlx::query(
         "INSERT INTO statement_import (document_id, account_id, importer, no_importer_among, \
                                        number, currency, opening, closing, difference, \
-                                       at_cutover, problem, problem_line) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                       at_cutover, problem, problem_line, misread, \
+                                       misread_date, misread_text, misread_amount) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(document.id)
     .bind(account)
@@ -482,6 +494,18 @@ async fn import(
     .bind(read.as_ref().map(StatementRead::at_cutover))
     .bind(problem_code)
     .bind(problem_line)
+    .bind(misread.map(|(kind, _)| kind))
+    .bind(
+        misread
+            .and_then(|(_, t)| t)
+            .map(|t| t.booking_date.as_str()),
+    )
+    .bind(
+        misread
+            .and_then(|(_, t)| t)
+            .map(|t| t.statement_text.as_str()),
+    )
+    .bind(misread.and_then(|(_, t)| t).map(|t| t.amount))
     .execute(&mut *tx)
     .await?;
     let (import, gone) = match (importer, read, problem) {
@@ -655,6 +679,10 @@ struct Recorded {
     opening: Option<i64>,
     closing: Option<i64>,
     difference: Option<i64>,
+    misread: Option<String>,
+    misread_date: Option<String>,
+    misread_text: Option<String>,
+    misread_amount: Option<i64>,
     problem: Option<String>,
     problem_line: Option<String>,
     transactions: i64,
@@ -668,6 +696,25 @@ impl Recorded {
             _ => Some(ImportProblem::Line(
                 self.problem_line.clone().unwrap_or_default(),
             )),
+        }
+    }
+
+    /// Why it most likely does not add up (US-34), if that was worked out.
+    fn misread(&self, currency: &str) -> Option<Misread> {
+        let suspect = || {
+            Some(Suspect {
+                date: self.misread_date.clone()?,
+                statement_text: self.misread_text.clone(),
+                amount: Money {
+                    currency: currency.into(),
+                    amount: self.misread_amount?,
+                },
+            })
+        };
+        match self.misread.as_deref()? {
+            "wrong_sign" => suspect().map(Misread::WrongSign),
+            "read_twice" => suspect().map(Misread::ReadTwice),
+            _ => Some(Misread::NotRead),
         }
     }
 
@@ -692,7 +739,16 @@ impl Recorded {
             closing: money(self.closing)?,
             transactions: self.transactions as u64,
             importer,
-            difference: money(self.difference.filter(|&difference| difference != 0)),
+            incomplete: self
+                .difference
+                .filter(|&difference| difference != 0)
+                .map(|difference| Incomplete {
+                    difference: Money {
+                        currency: currency.clone(),
+                        amount: difference,
+                    },
+                    likely: self.misread(&currency),
+                }),
             discontinuity: continuity.discontinuity,
             against_kmymoney: continuity.against_kmymoney,
         })
@@ -761,6 +817,70 @@ pub async fn import_of(ledger: &Ledger, document: i64) -> sqlx::Result<Option<St
     };
     let continuity = continuity(ledger, document, recorded.account_id).await?;
     Ok(recorded.import(continuity))
+}
+
+/// The statements flagged (US-34): those that fail a check, but for one the
+/// owner accepted; by bank, account and period.
+pub async fn flagged(ledger: &Ledger) -> anyhow::Result<FlaggedStatements> {
+    let recorded: Vec<Recorded> = sqlx::query_as(&format!(
+        "{RECORDED} WHERE importer IS NOT NULL AND problem IS NULL"
+    ))
+    .fetch_all(ledger.pool())
+    .await?;
+    let mut continuity: HashMap<i64, Continuity> = HashMap::new();
+    let accounts: HashSet<i64> = recorded.iter().map(|read| read.account_id).collect();
+    for account in accounts {
+        continuity.extend(continuity::of_account(ledger, account).await?);
+    }
+    let names: HashMap<i64, String> = crate::account_number::accounts(ledger)
+        .await?
+        .into_iter()
+        .map(|account| (account.id, account.name))
+        .collect();
+    let placed: HashMap<i64, Placed> = archive::filed(ledger)
+        .await?
+        .into_iter()
+        .map(|placed| (placed.document.id, placed))
+        .collect();
+    let mut statements: Vec<FlaggedStatement> = recorded
+        .iter()
+        .filter_map(|read| {
+            let import = read.import(continuity.remove(&read.document_id).unwrap_or_default())?;
+            let placed = placed.get(&read.document_id)?;
+            let (filing, _) = placed.filed()?;
+            import.flagged().then(|| FlaggedStatement {
+                statement: placed.document.as_other_statement(),
+                account_id: read.account_id,
+                bank: filing.bank.clone(),
+                account: names.get(&read.account_id).cloned().unwrap_or_default(),
+                import,
+            })
+        })
+        .collect();
+    statements.sort_by(|a, b| {
+        let key = |flagged: &FlaggedStatement| {
+            (
+                flagged.bank.clone(),
+                flagged.account.clone(),
+                flagged.statement.period.end.clone(),
+                flagged.statement.period.start.clone(),
+                flagged.statement.id,
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+    Ok(FlaggedStatements { statements })
+}
+
+/// GET [`my_money_types::FLAGGED_PATH`].
+pub async fn list_flagged(State(ledger): State<Ledger>) -> Response {
+    match flagged(&ledger).await {
+        Ok(list) => Json(list).into_response(),
+        Err(error) => {
+            tracing::error!("Listing the flagged statements failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 /// How many statements are filed but not imported: an importer could not
@@ -835,8 +955,8 @@ async fn read_not_imported(ledger: &Ledger) -> anyhow::Result<NotImported> {
 mod tests {
     use crate::test_app::*;
     use my_money_types::{
-        AccountNumber, ArchivedDocument, Facts, Filing, ImportProblem, Kind, Money,
-        NOT_IMPORTED_PATH, NotImported, Outcome, Overview, Period, StatementImport,
+        AccountNumber, ArchivedDocument, Facts, Filing, ImportProblem, Incomplete, Kind, Misread,
+        Money, NOT_IMPORTED_PATH, NotImported, Outcome, Overview, Period, StatementImport, Suspect,
         THINGS_TO_DO_PATH, ThingToDo, ThingsToDo, TransactionPage, account_number_path,
         document_path, filing_path, transactions_path,
     };
@@ -949,12 +1069,19 @@ mod tests {
                 closing: nok(33_952_25),
                 transactions: 18,
                 importer: "dnb-2".into(),
-                difference: None,
+                incomplete: None,
                 discontinuity: None,
                 against_kmymoney: None,
             })
         );
         app.ledger.close().await.unwrap();
+    }
+
+    fn nok(amount: i64) -> Money {
+        Money {
+            currency: "NOK".into(),
+            amount,
+        }
     }
 
     /// What the statement `pdf` shows in the archive of what was read.
@@ -966,13 +1093,85 @@ mod tests {
     /// By how much the statement `pdf` does not add up, in cents of NOK, as
     /// it shows (US-31).
     async fn difference(app: &App, pdf: &[u8]) -> Option<i64> {
+        incomplete(app, pdf).await.map(|incomplete| {
+            assert_eq!(incomplete.difference.currency, "NOK");
+            incomplete.difference.amount
+        })
+    }
+
+    /// How the statement `pdf` shows it does not add up (US-31, US-34).
+    async fn incomplete(app: &App, pdf: &[u8]) -> Option<Incomplete> {
         match import_shown(app, pdf).await {
-            StatementImport::Imported { difference, .. } => difference.map(|difference| {
-                assert_eq!(difference.currency, "NOK");
-                difference.amount
-            }),
+            StatementImport::Imported { incomplete, .. } => incomplete,
             other => panic!("not imported: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_statement_off_by_one_of_its_transactions_names_it_as_likely_read_twice() {
+        let app = app(&history(accounts())).await;
+        // The card payment of 43,00 read as 93,00: 50,00 too much out, as
+        // much as another payment.
+        let misread = changed("dnb-current", "43,00", "93,00");
+
+        upload(&app, &[("januar.pdf", &misread)]).await;
+
+        assert_eq!(
+            incomplete(&app, &misread).await,
+            Some(Incomplete {
+                difference: nok(50_00),
+                likely: Some(Misread::ReadTwice(Suspect {
+                    date: "2025-01-13".into(),
+                    statement_text: Some("Overføring\nOla Hansen\nTpp: Vipps Mobilepay AS".into()),
+                    amount: nok(-50_00),
+                })),
+            })
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_transactions_of_a_statement_that_does_not_add_up_are_marked_as_possibly_changing()
+    {
+        let app = app(&history(accounts())).await;
+        upload(&app, &[("januar.pdf", &misread_by_a_cent())]).await;
+
+        let page = transactions(&app, "DNB brukskonto").await;
+
+        assert_eq!(page.rows.len(), 18);
+        assert!(
+            page.rows.iter().all(|row| row.possibly_changing),
+            "{page:?}"
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_transactions_of_a_statement_that_adds_up_are_not_marked() {
+        let app = app(&history(accounts())).await;
+        upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+
+        let page = transactions(&app, "DNB brukskonto").await;
+
+        assert!(
+            page.rows.iter().all(|row| !row.possibly_changing),
+            "{page:?}"
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_statement_off_by_no_transaction_is_likely_missing_one() {
+        let app = app(&history(accounts())).await;
+        let misread = misread_by_a_cent();
+
+        upload(&app, &[("januar.pdf", &misread)]).await;
+
+        assert_eq!(
+            incomplete(&app, &misread).await.and_then(|i| i.likely),
+            Some(Misread::NotRead)
+        );
+        app.ledger.close().await.unwrap();
     }
 
     /// The DNB current account sample, its first card payment misread by a

@@ -8,10 +8,10 @@
 
 use dioxus::prelude::*;
 use my_money_types::{
-    ArchiveEntry, ArchivedDocument, Discontinuity, FilingProblem, StatementImport,
-    document_pdf_path,
+    ArchiveEntry, ArchivedDocument, FilingProblem, StatementImport, document_pdf_path,
 };
 
+use crate::flagged::Flags;
 use crate::to_file::HandForm;
 use crate::{Route, api, use_language};
 
@@ -147,7 +147,7 @@ pub fn DocumentScreen(id: i64) -> Element {
                         "{texts.uploaded_as} {document.file} · {language.format_moment(&document.uploaded_at)}"
                     }
                     if let Some(import) = &document.import {
-                        StatementRead { import: import.clone() }
+                        StatementRead { id, import: import.clone(), changed: move |_| resource.restart() }
                     }
                     p { class: "links",
                         a {
@@ -185,43 +185,19 @@ pub fn DocumentScreen(id: i64) -> Element {
 /// account's first, KMyMoney's balance (US-33), or why none is; or which
 /// statement replaces it or which it overlaps (US-27).
 #[component]
-fn StatementRead(import: StatementImport) -> Element {
+fn StatementRead(id: i64, import: StatementImport, changed: EventHandler) -> Element {
     let (language, texts) = use_language();
-    match import {
+    match import.clone() {
         StatementImport::Imported {
             number,
             opening,
             closing,
             transactions,
             importer,
-            difference,
-            discontinuity,
-            against_kmymoney,
+            ..
         } => rsx! {
-            // It does not add up (US-31): imported anyway, flagged.
-            if let Some(difference) = difference {
-                p { class: "does-not-add-up", role: "alert",
-                    "{texts.does_not_add_up}: "
-                    {language.format_money(difference.amount, &difference.currency)}
-                }
-            }
-            // It does not continue the one before (US-32): leading there.
-            if let Some(Discontinuity { previous, difference }) = discontinuity {
-                p { class: "does-not-continue", role: "alert",
-                    Link { to: Route::DocumentScreen { id: previous.id },
-                        {texts.does_not_continue(language, &previous)}
-                    }
-                    ", {texts.difference}: "
-                    {language.format_money(difference.amount, &difference.currency)}
-                }
-            }
-            // It does not continue the history from KMyMoney (US-33).
-            if let Some(difference) = against_kmymoney {
-                p { class: "not-kmymoneys-balance", role: "alert",
-                    "{texts.not_kmymoneys_balance}: "
-                    {language.format_money(difference.amount, &difference.currency)}
-                }
-            }
+            // Flagged if it fails a check (US-34), accepted here.
+            Flags { id, import: import.clone(), changed }
             dl { class: "statement-read",
                 if let Some(number) = number {
                     dt { {texts.statement_number} }

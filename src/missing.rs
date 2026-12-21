@@ -13,7 +13,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{Kind, Missing, MissingStatement, MissingStatements, Numbers, Period};
+use my_money_types::{Gap, Kind, Missing, MissingStatement, MissingStatements, Numbers, Period};
 use time::{Date, Duration, OffsetDateTime, format_description::well_known::Iso8601, macros::date};
 
 use crate::archive;
@@ -116,7 +116,7 @@ pub async fn count(ledger: &Ledger, today: Date) -> anyhow::Result<u64> {
 }
 
 /// The day `YYYY-MM-DD`.
-fn day(text: &str) -> Result<Date, time::error::Parse> {
+pub(crate) fn day(text: &str) -> Result<Date, time::error::Parse> {
     Date::parse(text, &Iso8601::DATE)
 }
 
@@ -141,15 +141,7 @@ pub fn missing(statements: &[Statement], open: bool, today: Date) -> Vec<(u64, M
     let mut covered: Option<Date> = None;
     let mut last: Option<&Statement> = None;
     for statement in &statements {
-        let days = match (covered, statement.start) {
-            (Some(covered), Some(start)) if start > covered + Duration::days(1) => Some((
-                (covered + Duration::days(1)).max(CUTOVER),
-                start - Duration::days(1),
-            ))
-            .filter(|(from, to)| from <= to),
-            _ => None,
-        };
-        let numbers = last.and_then(|last| skipped(last, statement));
+        let (days, numbers) = last.map_or((None, None), |last| between(last, statement));
         if days.is_some() || numbers.is_some() {
             let by_days = days.map_or(0, |(from, to)| {
                 how_many(to - from + Duration::days(1), interval)
@@ -182,6 +174,40 @@ pub fn missing(statements: &[Statement], open: bool, today: Date) -> Vec<(u64, M
         }
     }
     found
+}
+
+/// What is most likely missing between `earlier` and `later`, the
+/// statements following each other by their end: the days from the cutover
+/// on that neither covers, and the numbers skipped.
+fn between(earlier: &Statement, later: &Statement) -> (Option<(Date, Date)>, Option<Numbers>) {
+    let days = match later.start {
+        Some(start) if start > earlier.end + Duration::days(1) => Some((
+            (earlier.end + Duration::days(1)).max(CUTOVER),
+            start - Duration::days(1),
+        ))
+        .filter(|(from, to)| from <= to),
+        _ => None,
+    };
+    (days, skipped(earlier, later))
+}
+
+/// Why `later` most likely does not continue `earlier`, the statement
+/// before it by period (US-34): a statement missing between them, by the
+/// days neither covers or the numbers skipped; or their periods overlap.
+pub fn gap(earlier: &Statement, later: &Statement) -> Option<Gap> {
+    if later.start.is_some_and(|start| start <= earlier.end) {
+        return Some(Gap::Overlap);
+    }
+    match between(earlier, later) {
+        (None, None) => None,
+        (days, numbers) => Some(Gap::Missing {
+            days: days.map(|(from, to)| Period {
+                start: Some(from.to_string()),
+                end: to.to_string(),
+            }),
+            numbers,
+        }),
+    }
 }
 
 /// The numbers skipped between `earlier` and `later`, the statements

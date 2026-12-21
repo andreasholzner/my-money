@@ -184,6 +184,8 @@ struct Leg {
     exchange_rate: Option<String>,
     card_fee: Option<i64>,
     archive_reference: Option<String>,
+    /// Its statement does not add up (US-34).
+    possibly_changing: bool,
 }
 
 impl Leg {
@@ -316,6 +318,9 @@ async fn read_page(
                 leg.kind, leg.bank_category, leg.iban, leg.bic, \
                 leg.reference, leg.original_amount, leg.original_currency, \
                 leg.exchange_rate, leg.card_fee, leg.archive_reference, \
+                EXISTS (SELECT 1 FROM statement_import \
+                        WHERE statement_import.document_id = leg.document_id \
+                          AND statement_import.difference <> 0) AS possibly_changing, \
                 sum(leg.amount) OVER (ORDER BY txn.date, txn.id, leg.id) AS balance \
          FROM leg JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.account_id = ? \
@@ -415,6 +420,7 @@ async fn read_page(
                 statement_text: leg.statement_text.clone(),
                 splits,
                 facts: leg.facts(),
+                possibly_changing: leg.possibly_changing,
             }
         })
         .collect();

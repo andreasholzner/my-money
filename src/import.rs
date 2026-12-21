@@ -7,15 +7,19 @@ mod again;
 mod continuity;
 mod dkb;
 mod dnb;
+mod flags;
 mod layout;
 mod n26;
 mod standing;
 mod store;
 
 pub use again::{pending as read_again_pending, read_again, to_read_again};
+pub use flags::{accept, take_back};
 pub(crate) use standing::{Candidate, set_aside};
 pub(crate) use store::catch_up;
-pub use store::{Import, import_filed, import_of, not_imported, not_imported_count};
+pub use store::{
+    Import, flagged, import_filed, import_of, list_flagged, not_imported, not_imported_count,
+};
 
 use std::sync::LazyLock;
 
@@ -51,6 +55,28 @@ impl StatementRead {
         self.closing.amount - self.opening.amount - transactions
     }
 
+    /// Why it most likely does not add up (US-34), from the difference
+    /// alone; `None` if it does. A transaction read with the wrong sign is
+    /// off by twice its amount, one read twice by its amount once; the
+    /// first transaction to fit is named.
+    pub fn likely_misread(&self) -> Option<LikelyMisread<'_>> {
+        let difference = self.difference();
+        if difference == 0 {
+            return None;
+        }
+        let fits = |times: i64| {
+            self.transactions
+                .iter()
+                .find(|transaction| -times * transaction.amount == difference)
+        };
+        Some(
+            fits(2)
+                .map(LikelyMisread::WrongSign)
+                .or_else(|| fits(1).map(LikelyMisread::ReadTwice))
+                .unwrap_or(LikelyMisread::NotRead),
+        )
+    }
+
     /// Its balance on the last day of the history: its opening balance plus
     /// its transactions booked up to then, for one starting before the
     /// cutover (US-33).
@@ -63,6 +89,17 @@ impl StatementRead {
             .sum();
         self.opening.amount + before
     }
+}
+
+/// Why a statement most likely does not add up (US-34).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LikelyMisread<'a> {
+    /// This transaction was read with the wrong sign.
+    WrongSign(&'a PrintedTransaction),
+    /// This transaction was read twice.
+    ReadTwice(&'a PrintedTransaction),
+    /// A transaction was not read.
+    NotRead,
 }
 
 /// One transaction as the statement prints it: its facts.
@@ -963,5 +1000,59 @@ mod tests {
 
             assert_eq!(reading.result, Err(ImportProblem::Layout), "{from}");
         }
+    }
+
+    /// A statement opening with 100,00, its transactions `amounts`, closing
+    /// with `closing`.
+    fn statement(amounts: &[i64], closing: i64) -> StatementRead {
+        StatementRead {
+            number: None,
+            opening: nok(100_00),
+            closing: nok(closing),
+            transactions: amounts
+                .iter()
+                .map(|&amount| PrintedTransaction {
+                    booking_date: "2025-01-10".into(),
+                    amount,
+                    statement_text: format!("Line {amount}"),
+                    facts: Facts::default(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_statement_that_adds_up_has_no_likely_misreading() {
+        assert_eq!(statement(&[-20_00, 50_00], 130_00).likely_misread(), None);
+    }
+
+    #[test]
+    fn a_difference_of_twice_one_transaction_is_likely_its_sign_read_wrong() {
+        // 50,00 in, read as money out.
+        let read = statement(&[-20_00, -50_00], 130_00);
+
+        assert_eq!(
+            read.likely_misread(),
+            Some(LikelyMisread::WrongSign(&read.transactions[1]))
+        );
+    }
+
+    #[test]
+    fn a_difference_of_one_transaction_less_is_likely_it_read_twice() {
+        let read = statement(&[-20_00, 50_00, -20_00], 130_00);
+
+        assert_eq!(
+            read.likely_misread(),
+            Some(LikelyMisread::ReadTwice(&read.transactions[0]))
+        );
+    }
+
+    #[test]
+    fn any_other_difference_is_likely_a_transaction_not_read() {
+        // The -20,00 read, but not the 50,00.
+        assert_eq!(
+            statement(&[-20_00], 130_00).likely_misread(),
+            Some(LikelyMisread::NotRead)
+        );
     }
 }

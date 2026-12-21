@@ -15,7 +15,8 @@ export default defineConfig({
   // file (US-19) among the things to do; the filing, which files or deletes
   // all of them, making and numbering accounts; and the "dismissing" (the
   // things to do, the API key). The archive (US-20) is looked at once the
-  // filing is done; the refiling (US-22) changes it, and runs last.
+  // filing is done; the refiling (US-22) changes it; the flagging (US-34)
+  // uploads a statement failing its checks, and runs last.
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",
@@ -28,7 +29,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: /phone|upload|to-file|dismissing|archive|refile/,
+      testIgnore: /phone|upload|to-file|dismissing|archive|refile|flagging/,
     },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /phone/ },
     {
@@ -60,6 +61,12 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /refile/,
       dependencies: ["archive", "dismissing"],
+    },
+    {
+      name: "flagging",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /flagging/,
+      dependencies: ["refiling"],
     },
   ],
 });
