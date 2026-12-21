@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-36, US-39–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                         | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-36, US-40–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                         | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -79,7 +79,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-36](#us-36--look-through-intermediaries)                 | 🚧    | Look through intermediaries                 | [Categorizing](#categorizing)     |
 | [US-37](#us-37--rename-and-merge-payees)                     | ✅    | Rename and merge payees                     | [Categorizing](#categorizing)     |
 | [US-38](#us-38--categorize-unambiguous-payees-automatically) | ✅    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
-| [US-39](#us-39--propose-a-category)                          | 🚧    | Propose a category                          | [Categorizing](#categorizing)     |
+| [US-39](#us-39--propose-a-category)                          | ✅    | Propose a category                          | [Categorizing](#categorizing)     |
 | [US-40](#us-40--to-review-list)                              | 📋    | To-review list                              | [Categorizing](#categorizing)     |
 | [US-41](#us-41--set-a-category-with-taps)                    | 📋    | Set a category with taps                    | [Categorizing](#categorizing)     |
 | [US-42](#us-42--split-a-transaction)                         | 📋    | Split a transaction                         | [Categorizing](#categorizing)     |
@@ -678,7 +678,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-39 — Propose a category
 
-**In progress 🚧** — As the owner, I want the most likely category proposed for a transaction whose payee is ambiguous, so confirming is one tap.
+**Done ✅** — As the owner, I want the most likely category proposed for a transaction whose payee is ambiguous, so confirming is one tap.
 
 **Acceptance criteria:**
 - A transaction whose payee has earlier transactions in the same direction, but with more than one category or only one, gets a proposal: the category used most often for that payee, the most recent one on a tie.
@@ -686,7 +686,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - A transaction whose payee is an intermediary without a named party (US-36) gets no proposal from the intermediary's history and stays without category.
 - A proposal counts as not reviewed until the owner confirms it (US-40).
 
-**Notes:** A proposal shows as the transaction's category, marked as proposed in the transaction list and the details, which say why. Earlier transactions are those US-38 counts, a transaction split into several categories counting for none of them, so a payee with only splits gets no proposal. "The most recent one on a tie" is the tied category used last. A proposal is worked out again whenever the ledger changes, as an automatic category is, so it turns automatic once the payee has had one category often enough. Like an automatic category, it is nothing the owner set: a transaction gone on reading a statement again does not list it (US-28) (2026-12-21).
+**Notes:** A proposal shows as the transaction's category, marked as proposed in the transaction list and the details, which say why. Earlier transactions are those US-38 counts, a transaction split into several categories counting for none of them, so a payee with only splits gets no proposal. "The most recent one on a tie" is the tied category used last. A proposal is worked out again whenever the ledger changes, as an automatic category is, so it turns automatic once the payee has had one category often enough. Like an automatic category, it is nothing the owner set: a transaction gone on reading a statement again does not list it (US-28) (owner, 2026-12-21).
 
 ### US-40 — To-review list
 
