@@ -26,7 +26,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{
-    ImportProblem, Money, NotImported, OtherStatement, StatementImport, StatementNotImported,
+    Discontinuity, ImportProblem, Money, NotImported, OtherStatement, StatementImport,
+    StatementNotImported,
 };
 
 use super::again::is_current_importer;
@@ -643,6 +644,7 @@ async fn add(
 #[derive(sqlx::FromRow)]
 struct Recorded {
     document_id: i64,
+    account_id: i64,
     importer: Option<String>,
     number: Option<i64>,
     currency: Option<String>,
@@ -665,8 +667,9 @@ impl Recorded {
         }
     }
 
-    /// What it shows in the archive; `None` if no importer read it.
-    fn import(&self) -> Option<StatementImport> {
+    /// What it shows in the archive, with how it misses the statement
+    /// before it (US-32); `None` if no importer read it.
+    fn import(&self, discontinuity: Option<Discontinuity>) -> Option<StatementImport> {
         let importer = self.importer.clone()?;
         if let Some(problem) = self.problem() {
             return Some(StatementImport::NotImported { problem, importer });
@@ -685,6 +688,7 @@ impl Recorded {
             transactions: self.transactions as u64,
             importer,
             difference: money(self.difference.filter(|&difference| difference != 0)),
+            discontinuity,
         })
     }
 }
@@ -746,7 +750,12 @@ pub async fn import_of(ledger: &Ledger, document: i64) -> sqlx::Result<Option<St
         .bind(document)
         .fetch_optional(ledger.pool())
         .await?;
-    Ok(recorded.and_then(|recorded| recorded.import()))
+    let Some(recorded) = recorded else {
+        return Ok(None);
+    };
+    let discontinuity =
+        super::continuity::discontinuity(ledger, document, recorded.account_id).await?;
+    Ok(recorded.import(discontinuity))
 }
 
 /// How many statements are filed but not imported: an importer could not
@@ -936,6 +945,7 @@ mod tests {
                 transactions: 18,
                 importer: "dnb-2".into(),
                 difference: None,
+                discontinuity: None,
             })
         );
         app.ledger.close().await.unwrap();

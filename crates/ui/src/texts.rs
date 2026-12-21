@@ -252,6 +252,11 @@ pub struct Texts {
     /// A statement that fails the completeness check (US-31), before the
     /// difference.
     pub does_not_add_up: &'static str,
+    /// A statement whose opening balance is not the previous one's closing
+    /// balance (US-32), followed by the previous one's period; and the
+    /// difference after it.
+    pub not_closing_balance_of: &'static str,
+    pub difference: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -482,6 +487,8 @@ const GERMAN: Texts = Texts {
     imported_transactions: "Importierte Buchungen",
     read_by: "Gelesen von",
     does_not_add_up: "Anfangssaldo und Buchungen ergeben nicht den Endsaldo, Differenz",
+    not_closing_balance_of: "Anfangssaldo ist nicht der Endsaldo des Kontoauszugs",
+    difference: "Differenz",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -712,6 +719,8 @@ const NORWEGIAN: Texts = Texts {
     imported_transactions: "Importerte transaksjoner",
     read_by: "Lest av",
     does_not_add_up: "Inngående saldo og transaksjonene gir ikke utgående saldo, differanse",
+    not_closing_balance_of: "Inngående saldo er ikke utgående saldo på kontoutskriften",
+    difference: "differanse",
 };
 
 fn files_de(files: u32) -> String {
@@ -937,6 +946,17 @@ impl Texts {
     /// mit dem Kontoauszug 01.01.2025–31.01.2025".
     pub fn overlaps_statement(&self, language: Language, other: &OtherStatement) -> String {
         format!("{} {}", self.overlaps, self.period(language, &other.period))
+    }
+
+    /// The statement before one that does not continue it (US-32):
+    /// "Anfangssaldo ist nicht der Endsaldo des Kontoauszugs
+    /// 01.01.2025–31.01.2025".
+    pub fn does_not_continue(&self, language: Language, previous: &OtherStatement) -> String {
+        format!(
+            "{} {}",
+            self.not_closing_balance_of,
+            self.period(language, &previous.period)
+        )
     }
 
     /// The statement replacing another (US-27): "ersetzt durch den
@@ -1472,6 +1492,25 @@ mod tests {
         assert_eq!(
             norwegian.import_problem(Language::Norwegian, &ImportProblem::Overlaps(other)),
             "overlapper med kontoutskriften 01.12.2024–31.01.2025"
+        );
+    }
+
+    #[test]
+    fn a_statement_not_continuing_the_one_before_names_it() {
+        let previous = OtherStatement {
+            id: 7,
+            period: Period {
+                start: Some("2025-01-01".into()),
+                end: "2025-01-31".into(),
+            },
+        };
+        assert_eq!(
+            texts(Language::German).does_not_continue(Language::German, &previous),
+            "Anfangssaldo ist nicht der Endsaldo des Kontoauszugs 01.01.2025–31.01.2025"
+        );
+        assert_eq!(
+            texts(Language::Norwegian).does_not_continue(Language::Norwegian, &previous),
+            "Inngående saldo er ikke utgående saldo på kontoutskriften 01.01.2025–31.01.2025"
         );
     }
 

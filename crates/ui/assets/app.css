@@ -61,7 +61,8 @@ header .notifications.idle { filter: grayscale(1); opacity: 0.4; }
 ul.read-again > li { padding: 0.5rem 0; border-bottom: 1px solid #eee; }
 .read-again .changes { margin: 0.25rem 0 0; padding-left: 1.2rem; font-size: 0.95em; }
 .archived-document .not-imported,
-.archived-document .does-not-add-up { color: #8a5a00; }
+.archived-document .does-not-add-up,
+.archived-document .does-not-continue { color: #8a5a00; }
 .statement-read { display: grid; grid-template-columns: max-content auto; gap: 0.25rem 1rem; }
 .statement-read dt { color: #555; }
 .statement-read dd { margin: 0; }

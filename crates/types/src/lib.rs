@@ -1158,6 +1158,10 @@ pub enum StatementImport {
         /// plus all its transactions, those before the cutover too; `None`
         /// if they add up (US-31).
         difference: Option<Money>,
+        /// How its opening balance misses the closing balance of the
+        /// account's statement before it; `None` if it is that, or if no
+        /// statement comes before it (US-32).
+        discontinuity: Option<Discontinuity>,
     },
     /// Not imported, and why.
     NotImported {
@@ -1170,6 +1174,16 @@ pub enum StatementImport {
     /// Not imported: its period overlaps in part that of this statement of
     /// the account, which is imported (US-27).
     Overlaps(OtherStatement),
+}
+
+/// A statement whose opening balance is not the closing balance of the
+/// account's statement before it (US-32).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Discontinuity {
+    /// The statement before it, by period.
+    pub previous: OtherStatement,
+    /// Its opening balance less the previous one's closing balance.
+    pub difference: Money,
 }
 
 /// The days a statement covers, `YYYY-MM-DD`, both included.

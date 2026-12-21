@@ -8,7 +8,8 @@
 
 use dioxus::prelude::*;
 use my_money_types::{
-    ArchiveEntry, ArchivedDocument, FilingProblem, StatementImport, document_pdf_path,
+    ArchiveEntry, ArchivedDocument, Discontinuity, FilingProblem, StatementImport,
+    document_pdf_path,
 };
 
 use crate::to_file::HandForm;
@@ -180,7 +181,8 @@ pub fn DocumentScreen(id: i64) -> Element {
 
 /// What an importer read of a statement (US-23): its number, balances and
 /// how many of its transactions are imported, flagged if they do not add up
-/// (US-31), or why none is; or which statement replaces it or which it
+/// (US-31) or do not continue the statement before it (US-32), or why none
+/// is; or which statement replaces it or which it
 /// overlaps (US-27).
 #[component]
 fn StatementRead(import: StatementImport) -> Element {
@@ -193,11 +195,22 @@ fn StatementRead(import: StatementImport) -> Element {
             transactions,
             importer,
             difference,
+            discontinuity,
         } => rsx! {
             // It does not add up (US-31): imported anyway, flagged.
             if let Some(difference) = difference {
                 p { class: "does-not-add-up", role: "alert",
                     "{texts.does_not_add_up}: "
+                    {language.format_money(difference.amount, &difference.currency)}
+                }
+            }
+            // It does not continue the one before (US-32): leading there.
+            if let Some(Discontinuity { previous, difference }) = discontinuity {
+                p { class: "does-not-continue", role: "alert",
+                    Link { to: Route::DocumentScreen { id: previous.id },
+                        {texts.does_not_continue(language, &previous)}
+                    }
+                    ", {texts.difference}: "
                     {language.format_money(difference.amount, &difference.currency)}
                 }
             }
