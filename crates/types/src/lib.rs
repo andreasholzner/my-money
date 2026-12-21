@@ -182,6 +182,68 @@ pub struct PayeeChoice {
     pub name: String,
 }
 
+/// The payees with their number of transactions (US-37): a `GET` answers
+/// [`PayeeList`].
+pub const PAYEE_LIST_PATH: &str = "/api/payee-list";
+
+/// Where a payee is renamed (US-37): a `PUT` of a [`PayeeName`], answered
+/// with the [`PayeeName`] as set; `409` if another payee has the name,
+/// whatever its case, `422` if it is empty, `404` if there is no such payee.
+pub const PAYEE_NAME_ROUTE: &str = "/api/payees/{payee_id}/name";
+
+/// [`PAYEE_NAME_ROUTE`] for one payee.
+pub fn payee_name_path(payee_id: i64) -> String {
+    PAYEE_NAME_ROUTE.replace("{payee_id}", &payee_id.to_string())
+}
+
+/// Where a payee is merged into another (US-37): a `POST` of a
+/// [`PayeeMerge`]; `404` if either payee is not there, `422` if they are
+/// the same or either is an intermediary.
+pub const PAYEE_MERGE_ROUTE: &str = "/api/payees/{payee_id}/merge";
+
+/// [`PAYEE_MERGE_ROUTE`] for one payee.
+pub fn payee_merge_path(payee_id: i64) -> String {
+    PAYEE_MERGE_ROUTE.replace("{payee_id}", &payee_id.to_string())
+}
+
+/// The key two payees' names are the same by, as the server tells them
+/// apart: whatever their case and the spaces between their words.
+pub fn payee_key(name: &str) -> String {
+    name.split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Every payee, in alphabetical order whatever its case.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PayeeList {
+    pub payees: Vec<PayeeSummary>,
+}
+
+/// A payee and how many transactions have it, the history's included.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PayeeSummary {
+    pub id: i64,
+    pub name: String,
+    pub transactions: u64,
+    /// Vipps or PayPal, the statement text naming no party behind it
+    /// (US-36): never merged.
+    pub intermediary: bool,
+}
+
+/// A payee's new name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PayeeName {
+    pub name: String,
+}
+
+/// The payee another is merged into, which remains.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PayeeMerge {
+    pub into: i64,
+}
+
 /// [`TRANSACTIONS_ROUTE`] for one account.
 pub fn transactions_path(account_id: i64) -> String {
     TRANSACTIONS_ROUTE.replace("{account_id}", &account_id.to_string())

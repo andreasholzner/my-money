@@ -89,6 +89,12 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(kmymoney_pairs::PATH, post(kmymoney_pairs::take))
         .route(my_money_types::PAYEES_PATH, get(crate::payee::list))
         .route(my_money_types::PAYEE_ROUTE, put(crate::payee::choose))
+        .route(
+            my_money_types::PAYEE_LIST_PATH,
+            get(crate::payee::with_transactions),
+        )
+        .route(my_money_types::PAYEE_NAME_ROUTE, put(crate::payee::rename))
+        .route(my_money_types::PAYEE_MERGE_ROUTE, post(crate::payee::merge))
         .with_state(ledger.clone())
         // Made with the router, so a dismissed line is held for as long as
         // this run of the server.
@@ -119,6 +125,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(auth::READ_AGAIN_PATH, get(spa_page))
         .route(auth::MISSING_PATH, get(spa_page))
         .route(auth::FLAGGED_PATH, get(spa_page))
+        .route(auth::PAYEES_PATH, get(spa_page))
         .route(auth::ARCHIVE_PATH, get(spa_page))
         .route(auth::ARCHIVED_DOCUMENT_ROUTE, get(spa_page))
         .nest_service("/assets", hashed_files(spa_dir.join("assets")))
@@ -196,7 +203,7 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them. The app's screens too, see
 /// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 11] = [
+const SWITCHABLE_SCREENS: [&str; 12] = [
     "/",
     auth::LOGIN_PATH,
     auth::SETUP_PATH,
@@ -207,6 +214,7 @@ const SWITCHABLE_SCREENS: [&str; 11] = [
     auth::READ_AGAIN_PATH,
     auth::MISSING_PATH,
     auth::FLAGGED_PATH,
+    auth::PAYEES_PATH,
     auth::ARCHIVE_PATH,
 ];
 

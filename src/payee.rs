@@ -12,7 +12,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{PayeeChoice, Payees};
+use my_money_types::{PayeeChoice, PayeeList, PayeeMerge, PayeeName, PayeeSummary, Payees};
 use regex::Regex;
 use sqlx::SqliteConnection;
 
@@ -118,15 +118,9 @@ pub fn party(bank: Bank, statement_text: &str) -> Party {
     Party::Named(cleaned)
 }
 
-/// The key two cleaned texts are the same by: whatever their case and the
-/// spaces between their words.
-pub fn key(cleaned: &str) -> String {
-    cleaned
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
+/// The key two cleaned texts, or payees' names, are the same by: whatever
+/// their case and the spaces between their words.
+pub use my_money_types::payee_key as key;
 
 /// An imported transaction whose payee is derived, or none yet.
 #[derive(sqlx::FromRow)]
@@ -150,6 +144,14 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         .await?
     {
         payees.entry(key(&name)).or_insert(id);
+    }
+    // A name a payee had, or one merged into it (US-37), leads to it.
+    for (former, id) in
+        sqlx::query_as::<_, (String, i64)>("SELECT key, payee_id FROM payee_former_name")
+            .fetch_all(&mut *tx)
+            .await?
+    {
+        payees.insert(former, id);
     }
     // What KMyMoney's pairs teach: by the key of their cleaned text, the
     // payee of the latest.
@@ -228,10 +230,13 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     .execute(&mut *tx)
     .await?;
     // Such as a payee made of a cleaned text before KMyMoney's pairs taught
-    // another for it: the ledger keeps no payee of no transaction.
+    // another for it: the ledger keeps no payee of no transaction, unless
+    // the owner renamed it or merged another into it (US-37).
     sqlx::query(
         "DELETE FROM payee \
-         WHERE NOT EXISTS (SELECT 1 FROM txn WHERE txn.payee_id = payee.id)",
+         WHERE NOT EXISTS (SELECT 1 FROM txn WHERE txn.payee_id = payee.id) \
+           AND NOT EXISTS (SELECT 1 FROM payee_former_name AS former \
+                           WHERE former.payee_id = payee.id)",
     )
     .execute(&mut *tx)
     .await?;
@@ -336,6 +341,204 @@ pub async fn set(
         .await?;
     tx.commit().await?;
     Ok(Ok(name))
+}
+
+/// The payees with their number of transactions, for the payee screen
+/// (US-37).
+pub async fn with_transactions(State(ledger): State<Ledger>) -> Response {
+    match sqlx::query_as::<_, (i64, String, i64, bool)>(
+        "SELECT payee.id, payee.name, \
+                (SELECT count(*) FROM txn WHERE txn.payee_id = payee.id), payee.intermediary \
+         FROM payee",
+    )
+    .fetch_all(ledger.pool())
+    .await
+    {
+        Ok(rows) => {
+            let mut payees: Vec<PayeeSummary> = rows
+                .into_iter()
+                .map(|(id, name, transactions, intermediary)| PayeeSummary {
+                    id,
+                    name,
+                    transactions: transactions as u64,
+                    intermediary,
+                })
+                .collect();
+            payees.sort_by_key(|payee| payee.name.to_lowercase());
+            Json(PayeeList { payees }).into_response()
+        }
+        Err(error) => {
+            tracing::error!("Listing the payees with their transactions failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Renames the payee `payee_id` (US-37).
+pub async fn rename(
+    State(ledger): State<Ledger>,
+    Path(payee_id): Path<i64>,
+    Json(renamed): Json<PayeeName>,
+) -> Response {
+    match ledger
+        .change(async |ledger| rename_payee(ledger, payee_id, &renamed.name).await)
+        .await
+    {
+        Ok(Ok(name)) => Json(PayeeName { name }).into_response(),
+        Ok(Err(NotChanged::NoSuchPayee)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(NotChanged::Taken)) => StatusCode::CONFLICT.into_response(),
+        Ok(Err(_)) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+        Err(error) => {
+            tracing::error!("Renaming the payee {payee_id} failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Merges the payee `payee_id` into another (US-37).
+pub async fn merge(
+    State(ledger): State<Ledger>,
+    Path(payee_id): Path<i64>,
+    Json(merge): Json<PayeeMerge>,
+) -> Response {
+    match ledger
+        .change(async |ledger| merge_payee(ledger, payee_id, merge.into).await)
+        .await
+    {
+        Ok(Ok(())) => StatusCode::OK.into_response(),
+        Ok(Err(NotChanged::NoSuchPayee)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(_)) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+        Err(error) => {
+            tracing::error!(
+                "Merging the payee {payee_id} into {} failed: {error:#}",
+                merge.into
+            );
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Why a payee was not renamed or merged (US-37).
+#[derive(Debug, PartialEq)]
+pub enum NotChanged {
+    NoSuchPayee,
+    NoName,
+    /// Another payee has the name, whatever its case, or had it before:
+    /// merge it instead.
+    Taken,
+    /// A payee merged into itself.
+    Same,
+    /// Vipps or PayPal naming no party behind it (US-36) is never merged:
+    /// its transactions are another party's each.
+    Intermediary,
+}
+
+/// Gives the payee `payee_id` the name `name`, trimmed, and keeps its name
+/// before as a former one, so a transaction whose text leads to that name
+/// gets this payee (US-35). The name as set.
+async fn rename_payee(
+    ledger: &Changing<'_>,
+    payee_id: i64,
+    name: &str,
+) -> anyhow::Result<Result<String, NotChanged>> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut tx = ledger.pool().begin().await?;
+    let Some(before) = sqlx::query_scalar::<_, String>("SELECT name FROM payee WHERE id = ?")
+        .bind(payee_id)
+        .fetch_optional(&mut *tx)
+        .await?
+    else {
+        return Ok(Err(NotChanged::NoSuchPayee));
+    };
+    if name.is_empty() {
+        return Ok(Err(NotChanged::NoName));
+    }
+    // Another payee's name, or one that leads to another payee, whose
+    // statement texts it would take.
+    let taken = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM payee")
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .any(|(id, other)| id != payee_id && key(&other) == key(&name))
+        || sqlx::query_scalar::<_, i64>(
+            "SELECT payee_id FROM payee_former_name WHERE key = ? AND payee_id <> ?",
+        )
+        .bind(key(&name))
+        .bind(payee_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some();
+    if taken {
+        return Ok(Err(NotChanged::Taken));
+    }
+    // A former name of its own is its name again.
+    sqlx::query("DELETE FROM payee_former_name WHERE key = ?")
+        .bind(key(&name))
+        .execute(&mut *tx)
+        .await?;
+    if key(&before) != key(&name) {
+        sqlx::query("INSERT OR REPLACE INTO payee_former_name (key, payee_id) VALUES (?, ?)")
+            .bind(key(&before))
+            .bind(payee_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("UPDATE payee SET name = ? WHERE id = ?")
+        .bind(&name)
+        .bind(payee_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Ok(name))
+}
+
+/// Merges the payee `payee_id` into the payee `into`: its transactions, the
+/// history's included, and the names that led to it, its own and its
+/// former ones, go to `into`, which remains; it is gone.
+async fn merge_payee(
+    ledger: &Changing<'_>,
+    payee_id: i64,
+    into: i64,
+) -> anyhow::Result<Result<(), NotChanged>> {
+    let mut tx = ledger.pool().begin().await?;
+    let payee = async |tx: &mut SqliteConnection, id: i64| {
+        sqlx::query_as::<_, (String, bool)>("SELECT name, intermediary FROM payee WHERE id = ?")
+            .bind(id)
+            .fetch_optional(tx)
+            .await
+    };
+    let (Some((merged, merged_intermediary)), Some((_, into_intermediary))) =
+        (payee(&mut tx, payee_id).await?, payee(&mut tx, into).await?)
+    else {
+        return Ok(Err(NotChanged::NoSuchPayee));
+    };
+    if payee_id == into {
+        return Ok(Err(NotChanged::Same));
+    }
+    if merged_intermediary || into_intermediary {
+        return Ok(Err(NotChanged::Intermediary));
+    }
+    for statement in [
+        "UPDATE txn SET payee_id = ?1 WHERE payee_id = ?2",
+        "UPDATE payee_former_name SET payee_id = ?1 WHERE payee_id = ?2",
+    ] {
+        sqlx::query(statement)
+            .bind(into)
+            .bind(payee_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("INSERT OR REPLACE INTO payee_former_name (key, payee_id) VALUES (?, ?)")
+        .bind(key(&merged))
+        .bind(into)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM payee WHERE id = ?")
+        .bind(payee_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Ok(()))
 }
 
 fn pattern(pattern: &str) -> Regex {
@@ -602,7 +805,8 @@ mod tests {
 #[allow(clippy::inconsistent_digit_grouping)]
 mod in_the_app {
     use my_money_types::{
-        PAYEES_PATH, PayeeChoice, Payees, TransactionPage, TransactionRow, payee_path,
+        PAYEE_LIST_PATH, PAYEES_PATH, PayeeChoice, PayeeList, PayeeMerge, PayeeName, Payees,
+        TransactionPage, TransactionRow, payee_merge_path, payee_name_path, payee_path,
         transactions_path,
     };
 
@@ -1028,6 +1232,291 @@ mod in_the_app {
         assert_eq!(
             payee(&app, "DNB brukskonto", -401_00).await.as_deref(),
             Some("ISHAVSKRAFT AS")
+        );
+    }
+
+    /// The history's payments to KMyMoney's generic payee "Supermarked" and
+    /// to "Telenor", on the DNB current account, besides the accounts of
+    /// [`app`].
+    async fn app_with_history() -> App {
+        let mut accounts = test_app::accounts();
+        accounts.push(test_app::account(
+            "DNB Sparekonto",
+            "DNB",
+            Some("1234.60.33334"),
+        ));
+        test_app::app(&History {
+            accounts,
+            transactions: vec![
+                Transaction {
+                    date: "2024-12-02".into(),
+                    payee: Some("Supermarked".into()),
+                    legs: vec![Leg {
+                        account: 0,
+                        amount: -333_00,
+                        statement_text: None,
+                    }],
+                    splits: Vec::new(),
+                    trades: Vec::new(),
+                },
+                Transaction {
+                    date: "2024-12-03".into(),
+                    payee: Some("Telenor".into()),
+                    legs: vec![Leg {
+                        account: 0,
+                        amount: -444_00,
+                        statement_text: None,
+                    }],
+                    splits: Vec::new(),
+                    trades: Vec::new(),
+                },
+            ],
+            ..History::default()
+        })
+        .await
+    }
+
+    /// The payees as the payee screen lists them: name and number of
+    /// transactions.
+    async fn listed(app: &App) -> Vec<(String, u64)> {
+        let list: PayeeList = test_app::get_json(app, PAYEE_LIST_PATH).await;
+        list.payees
+            .into_iter()
+            .map(|payee| (payee.name, payee.transactions))
+            .collect()
+    }
+
+    /// The id of the payee `name`, as the payee screen lists it.
+    async fn payee_id(app: &App, name: &str) -> i64 {
+        let list: PayeeList = test_app::get_json(app, PAYEE_LIST_PATH).await;
+        list.payees
+            .into_iter()
+            .find(|payee| payee.name == name)
+            .expect("the payee listed")
+            .id
+    }
+
+    /// Renames the payee `id` to `name`: how it was answered, and the name
+    /// as set if it was.
+    async fn rename(app: &App, id: i64, name: &str) -> (StatusCode, Option<String>) {
+        let response = test_app::request(
+            app,
+            "PUT",
+            &payee_name_path(id),
+            Some(&serde_json::to_value(PayeeName { name: name.into() }).unwrap()),
+        )
+        .await;
+        let status = response.status();
+        if status != StatusCode::OK {
+            return (status, None);
+        }
+        let named: PayeeName = serde_json::from_str(&test_app::text(response).await).unwrap();
+        (status, Some(named.name))
+    }
+
+    /// Merges the payee `id` into the payee `into`: how it was answered.
+    async fn merge(app: &App, id: i64, into: i64) -> StatusCode {
+        test_app::request(
+            app,
+            "POST",
+            &payee_merge_path(id),
+            Some(&serde_json::to_value(PayeeMerge { into }).unwrap()),
+        )
+        .await
+        .status()
+    }
+
+    #[tokio::test]
+    async fn the_payees_are_listed_alphabetically_with_their_number_of_transactions() {
+        let app = app_with_history().await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+
+        let listed = listed(&app).await;
+
+        assert!(listed.contains(&("Telenor Norge AS".into(), 2)));
+        assert!(listed.contains(&("Telenor".into(), 1)));
+        assert!(listed.contains(&("Supermarked".into(), 1)));
+        assert!(listed.contains(&("Ishavskraft AS".into(), 1)));
+        assert!(listed.is_sorted_by_key(|(name, _)| name.to_lowercase()));
+    }
+
+    #[tokio::test]
+    async fn a_renamed_payee_names_its_transactions_and_those_imported_later() {
+        let app = app_with_history().await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+
+        let telenor = payee_id(&app, "Telenor Norge AS").await;
+        assert_eq!(
+            rename(&app, telenor, "  Telenor  Mobil ").await,
+            (StatusCode::OK, Some("Telenor Mobil".into()))
+        );
+        let supermarked = payee_id(&app, "Supermarked").await;
+        assert_eq!(
+            rename(&app, supermarked, "Rema 1000").await,
+            (StatusCode::OK, Some("Rema 1000".into()))
+        );
+
+        // The history's transaction too.
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -333_00).await.as_deref(),
+            Some("Rema 1000")
+        );
+        // Derived anew, as for a statement imported later, the text leads
+        // to the renamed payee.
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -898_00).await.as_deref(),
+            Some("Telenor Mobil")
+        );
+        assert_eq!(
+            payee(&app, "DNB brukskonto", 898_00).await.as_deref(),
+            Some("Telenor Mobil")
+        );
+        let listed = listed(&app).await;
+        assert!(listed.contains(&("Telenor Mobil".into(), 2)));
+        assert!(!listed.iter().any(|(name, _)| name == "Telenor Norge AS"));
+    }
+
+    #[tokio::test]
+    async fn a_merged_payees_transactions_and_texts_go_to_the_remaining_payee() {
+        let app = app_with_history().await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+
+        let derived = payee_id(&app, "Telenor Norge AS").await;
+        let history = payee_id(&app, "Telenor").await;
+        assert_eq!(merge(&app, derived, history).await, StatusCode::OK);
+
+        for amount in [-898_00, 898_00, -444_00] {
+            assert_eq!(
+                payee(&app, "DNB brukskonto", amount).await.as_deref(),
+                Some("Telenor")
+            );
+        }
+        let payees = listed(&app).await;
+        assert!(payees.contains(&("Telenor".into(), 3)));
+        assert!(!payees.iter().any(|(name, _)| name == "Telenor Norge AS"));
+
+        // Renamed after, the remaining payee keeps the texts merged into it.
+        assert_eq!(
+            rename(&app, history, "Telenor Mobil").await,
+            (StatusCode::OK, Some("Telenor Mobil".into()))
+        );
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        for amount in [-898_00, 898_00, -444_00] {
+            assert_eq!(
+                payee(&app, "DNB brukskonto", amount).await.as_deref(),
+                Some("Telenor Mobil")
+            );
+        }
+        assert!(listed(&app).await.contains(&("Telenor Mobil".into(), 3)));
+    }
+
+    #[tokio::test]
+    async fn a_payee_renamed_back_keeps_its_transactions() {
+        let app = app_with_history().await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+        let jula = payee_id(&app, "Jula Tromsø AS").await;
+
+        assert_eq!(rename(&app, jula, "Jula").await.0, StatusCode::OK);
+        assert_eq!(
+            rename(&app, jula, "Jula Tromsø AS").await,
+            (StatusCode::OK, Some("Jula Tromsø AS".into()))
+        );
+        // Only the case changed.
+        assert_eq!(
+            rename(&app, jula, "JULA TROMSØ AS").await,
+            (StatusCode::OK, Some("JULA TROMSØ AS".into()))
+        );
+
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -209_70).await.as_deref(),
+            Some("JULA TROMSØ AS")
+        );
+    }
+
+    #[tokio::test]
+    async fn no_payee_is_renamed_to_another_ones_name_or_none_nor_merged_into_itself_or_with_an_intermediary()
+     {
+        let app = app_with_history().await;
+        test_app::upload(
+            &app,
+            &[(
+                "januar.pdf",
+                &test_app::changed("dnb-current", "Vipps:troms Billett", "Vipps              "),
+            )],
+        )
+        .await;
+        let jula = payee_id(&app, "Jula Tromsø AS").await;
+        let vipps = payee_id(&app, "Vipps").await;
+
+        assert_eq!(
+            rename(&app, jula, "telenor").await,
+            (StatusCode::CONFLICT, None)
+        );
+        assert_eq!(
+            rename(&app, jula, "  ").await,
+            (StatusCode::UNPROCESSABLE_ENTITY, None)
+        );
+        assert_eq!(
+            rename(&app, 999_999, "Jula").await,
+            (StatusCode::NOT_FOUND, None)
+        );
+        assert_eq!(
+            merge(&app, jula, jula).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            merge(&app, vipps, jula).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            merge(&app, jula, vipps).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(merge(&app, jula, 999_999).await, StatusCode::NOT_FOUND);
+        assert_eq!(merge(&app, 999_999, jula).await, StatusCode::NOT_FOUND);
+
+        let listed = listed(&app).await;
+        assert!(listed.contains(&("Telenor".into(), 1)));
+        assert!(listed.contains(&("Jula Tromsø AS".into(), 1)));
+        assert!(listed.contains(&("Vipps".into(), 1)));
+    }
+
+    #[tokio::test]
+    async fn converting_again_clears_the_payees_renamed() {
+        let app = app_with_history().await;
+        let supermarked = payee_id(&app, "Supermarked").await;
+        assert_eq!(
+            rename(&app, supermarked, "Rema 1000").await.0,
+            StatusCode::OK
+        );
+
+        crate::conversion::put(&app.ledger, &History::default())
+            .await
+            .unwrap();
+
+        assert!(listed(&app).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn no_payee_is_renamed_to_a_name_merged_into_another() {
+        let app = app_with_history().await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+        let derived = payee_id(&app, "Telenor Norge AS").await;
+        let telenor = payee_id(&app, "Telenor").await;
+        assert_eq!(merge(&app, derived, telenor).await, StatusCode::OK);
+        let jula = payee_id(&app, "Jula Tromsø AS").await;
+
+        assert_eq!(
+            rename(&app, jula, "telenor norge as").await,
+            (StatusCode::CONFLICT, None)
+        );
+
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -898_00).await.as_deref(),
+            Some("Telenor")
         );
     }
 }

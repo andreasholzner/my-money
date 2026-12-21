@@ -16,8 +16,8 @@ export default defineConfig({
   // all of them, making and numbering accounts; and the "dismissing" (the
   // things to do, the API key). The archive (US-20) is looked at once the
   // filing is done; the refiling (US-22) changes it; the flagging (US-34)
-  // uploads a statement failing its checks; the payees (US-36) change one,
-  // and run last.
+  // uploads a statement failing its checks; the payees (US-36, US-37)
+  // change them, and run last.
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",

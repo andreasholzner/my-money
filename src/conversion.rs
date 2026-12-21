@@ -199,6 +199,7 @@ async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<i64> {
         "split",
         "leg",
         "txn",
+        "payee_former_name",
         "payee",
         "price",
         "security",

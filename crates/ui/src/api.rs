@@ -6,11 +6,12 @@ use gloo_net::http::Request;
 use my_money_types::{
     ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, Check, DEVICE_PATH, Device,
     FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements, MISSING_PATH, MissingStatements,
-    NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview, PAYEES_PATH,
-    PayeeChoice, Payees, READ_AGAIN_PATH, ReadAgain, SETTINGS_PATH, STATEMENTS_PATH, Settings,
-    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
-    TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version, accepted_path,
-    account_number_path, dismiss_path, document_path, filing_path, payee_path, transactions_path,
+    NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview, PAYEE_LIST_PATH,
+    PAYEES_PATH, PayeeChoice, PayeeList, PayeeMerge, PayeeName, Payees, READ_AGAIN_PATH, ReadAgain,
+    SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind,
+    ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
+    UPLOAD_FIELD, Upload, Version, accepted_path, account_number_path, dismiss_path, document_path,
+    filing_path, payee_merge_path, payee_name_path, payee_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -111,6 +112,48 @@ pub async fn choose_payee(row_id: i64, name: &str) -> Result<String, Failed> {
     checked(&response)?;
     let chosen: PayeeChoice = response.json().await.map_err(|_| Failed)?;
     Ok(chosen.name)
+}
+
+/// The payees with their number of transactions (US-37).
+pub async fn payee_list() -> Result<PayeeList, Failed> {
+    get(PAYEE_LIST_PATH).await
+}
+
+/// Why a payee was not renamed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NotRenamed {
+    /// Another payee has the name: the two are to be merged.
+    Taken,
+    Failed,
+}
+
+/// Renames the payee `id` to `name` (US-37): its name as set.
+pub async fn rename_payee(id: i64, name: &str) -> Result<String, NotRenamed> {
+    let response = Request::put(&payee_name_path(id))
+        .json(&PayeeName {
+            name: name.to_string(),
+        })
+        .map_err(|_| NotRenamed::Failed)?
+        .send()
+        .await
+        .map_err(|_| NotRenamed::Failed)?;
+    if response.status() == 409 {
+        return Err(NotRenamed::Taken);
+    }
+    checked(&response).map_err(|_| NotRenamed::Failed)?;
+    let named: PayeeName = response.json().await.map_err(|_| NotRenamed::Failed)?;
+    Ok(named.name)
+}
+
+/// Merges the payee `id` into the payee `into`, which remains (US-37).
+pub async fn merge_payee(id: i64, into: i64) -> Result<(), Failed> {
+    let response = Request::post(&payee_merge_path(id))
+        .json(&PayeeMerge { into })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
 }
 
 /// The statement archive (US-20).

@@ -14,6 +14,7 @@ mod flagged;
 mod missing;
 mod not_imported;
 mod overview;
+mod payees;
 mod read_again;
 mod settings;
 mod texts;
@@ -26,6 +27,7 @@ use flagged::FlaggedScreen;
 use missing::MissingScreen;
 use not_imported::NotImportedScreen;
 use overview::OverviewScreen;
+use payees::PayeesScreen;
 use read_again::ReadAgainScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
@@ -70,6 +72,9 @@ enum Route {
         /// The statements flagged (US-34).
         #[route("/flagged")]
         FlaggedScreen {},
+        /// The payees, to rename and merge (US-37).
+        #[route("/payees")]
+        PayeesScreen {},
         /// The statement archive (US-20); at an account's documents, if
         /// given, where its page leads.
         #[route("/archive?:account")]
@@ -203,6 +208,7 @@ fn Frame() -> Element {
                 nav { id: "menu",
                     Link { to: Route::UploadScreen {}, onclick: move |_| menu_open.set(false), {texts.upload} }
                     Link { to: Route::ArchiveScreen { account: String::new() }, onclick: move |_| menu_open.set(false), {texts.archive} }
+                    Link { to: Route::PayeesScreen {}, onclick: move |_| menu_open.set(false), {texts.payees} }
                     Link { to: Route::SettingsScreen {}, onclick: move |_| menu_open.set(false), {texts.settings} }
                     form { method: "post", action: "/language", class: "language",
                         input { r#type: "hidden", name: "language", value: other.code() }
