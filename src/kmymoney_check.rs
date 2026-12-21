@@ -1,8 +1,9 @@
 //! The check of the importers against KMyMoney (US-29), run on the notebook:
 //! every statement in the owner's folder, read by the app's own recognizer
 //! and importers, compared per account with the KMyMoney file. Transactions
-//! pair up by booking date and amount; what is on one side only and the
-//! month ends where the balances differ are reported. The pairs go to the
+//! pair up by booking date and amount, then where KMyMoney dates them a few
+//! days otherwise or splits one in several; what is on one side only and
+//! the month ends where the balances differ are reported. The pairs go to the
 //! app, which keeps them to learn from and takes KMyMoney's category over
 //! for those of January–March 2025.
 
@@ -57,8 +58,15 @@ pub struct Check {
 #[derive(Debug, Default, PartialEq)]
 pub struct AccountCheck {
     pub years: BTreeMap<String, YearCheck>,
-    /// How many transactions paired up.
+    /// How many statement lines paired up.
     pub paired: usize,
+    /// Of them, how many with a KMyMoney transaction of another day.
+    pub apart: usize,
+    /// Of them, how many with several KMyMoney transactions of one day.
+    pub combined: usize,
+    /// KMyMoney transactions of one day that cancel each other out, left
+    /// aside.
+    pub cancelling: usize,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -189,7 +197,20 @@ pub fn send(url: &str, api_key: &str, pairs: &Pairs) -> anyhow::Result<Taken> {
 pub fn report(check: &Check) -> String {
     let mut text = String::new();
     for (name, account) in &check.accounts {
-        text += &format!("{name}: {} paired\n", account.paired);
+        text += &format!("{name}: {} paired", account.paired);
+        if account.apart > 0 {
+            text += &format!(", {} of them days apart", account.apart);
+        }
+        if account.combined > 0 {
+            text += &format!(", {} with several in KMyMoney", account.combined);
+        }
+        if account.cancelling > 0 {
+            text += &format!(
+                "; {} in KMyMoney that cancel out left aside",
+                account.cancelling
+            );
+        }
+        text += "\n";
         for (year, differences) in &account.years {
             text += &format!("  {year}\n");
             for (side, lines) in [
@@ -361,54 +382,122 @@ fn compare(
                     && date <= period.end.as_str()
             })
     };
-    // By booking date and amount: KMyMoney's and the statements'.
-    type Side<'a> = (Vec<&'a Leg>, Vec<&'a PrintedTransaction>);
-    let mut by_day: BTreeMap<(&str, i64), Side> = BTreeMap::new();
-    for leg in legs.iter().filter(|leg| covered(&leg.date)) {
-        by_day
-            .entry((&leg.date, leg.amount))
-            .or_default()
-            .0
-            .push(leg);
+    let printed: Vec<&PrintedTransaction> = statements
+        .iter()
+        .flat_map(|(_, statement)| &statement.transactions)
+        .filter(|printed| printed.booking_date.as_str() <= RECONCILED_UNTIL)
+        .collect();
+    let mut check = AccountCheck::default();
+    // The KMyMoney transactions each statement line pairs with, and the
+    // statement line each of them pairs with.
+    let mut legs_of: Vec<Vec<usize>> = vec![Vec::new(); printed.len()];
+    let mut line_of: Vec<Option<usize>> = vec![None; legs.len()];
+
+    // By booking date and amount, in the order of each side.
+    let mut same_day: HashMap<(&str, i64), Vec<usize>> = HashMap::new();
+    for (j, leg) in legs.iter().enumerate().rev() {
+        if covered(&leg.date) {
+            same_day.entry((&leg.date, leg.amount)).or_default().push(j);
+        }
     }
-    for (_, statement) in statements {
-        for printed in &statement.transactions {
-            if printed.booking_date.as_str() <= RECONCILED_UNTIL {
-                by_day
-                    .entry((&printed.booking_date, printed.amount))
-                    .or_default()
-                    .1
-                    .push(printed);
+    for (i, printed) in printed.iter().enumerate() {
+        if let Some(j) = same_day
+            .get_mut(&(printed.booking_date.as_str(), printed.amount))
+            .and_then(Vec::pop)
+        {
+            legs_of[i].push(j);
+            line_of[j] = Some(i);
+        }
+    }
+
+    // What KMyMoney dates otherwise: the same amount, the nearest first.
+    let days: Vec<Option<i64>> = printed
+        .iter()
+        .map(|p| day_number(&p.booking_date))
+        .collect();
+    let leg_days: Vec<Option<i64>> = legs.iter().map(|leg| day_number(&leg.date)).collect();
+    let apart =
+        |i: usize, j: usize| Some((leg_days[j]? - days[i]?).abs()).filter(|d| *d <= DAYS_APART);
+    let mut nearest = Vec::new();
+    for i in (0..printed.len()).filter(|i| legs_of[*i].is_empty()) {
+        for j in (0..legs.len()).filter(|j| line_of[*j].is_none()) {
+            if legs[j].amount == printed[i].amount
+                && let Some(days) = apart(i, j)
+            {
+                nearest.push((days, &printed[i].booking_date, &legs[j].date, i, j));
             }
         }
     }
-    let mut check = AccountCheck::default();
+    nearest.sort();
+    for (days, _, _, i, j) in nearest {
+        if legs_of[i].is_empty() && line_of[j].is_none() {
+            legs_of[i].push(j);
+            line_of[j] = Some(i);
+            if days > 0 {
+                check.apart += 1;
+            }
+        }
+    }
+
+    // One statement line against KMyMoney transactions of one day that add
+    // up to it, the nearest day first.
+    for i in 0..printed.len() {
+        if !legs_of[i].is_empty() {
+            continue;
+        }
+        let mut by_day: BTreeMap<(i64, &str), Vec<usize>> = BTreeMap::new();
+        for j in (0..legs.len()).filter(|j| line_of[*j].is_none()) {
+            if let Some(days) = apart(i, j) {
+                by_day.entry((days, &legs[j].date)).or_default().push(j);
+            }
+        }
+        let adding_up = by_day.values().find_map(|day| {
+            let sum = |group: &[usize]| group.iter().map(|j| legs[*j].amount).sum::<i64>();
+            let n = day.len();
+            let twos = (0..n).flat_map(|a| (a + 1..n).map(move |b| vec![day[a], day[b]]));
+            let threes = (0..n).flat_map(|a| {
+                (a + 1..n).flat_map(move |b| (b + 1..n).map(move |c| vec![day[a], day[b], day[c]]))
+            });
+            twos.chain(threes)
+                .find(|group| sum(group) == printed[i].amount)
+        });
+        if let Some(group) = adding_up {
+            for j in &group {
+                line_of[*j] = Some(i);
+            }
+            legs_of[i] = group;
+            check.combined += 1;
+        }
+    }
+
+    // KMyMoney transactions of one day that cancel each other out.
+    let mut aside = vec![false; legs.len()];
+    for j in 0..legs.len() {
+        if line_of[j].is_some() || aside[j] || !covered(&legs[j].date) {
+            continue;
+        }
+        if let Some(k) = (j + 1..legs.len()).find(|k| {
+            line_of[*k].is_none()
+                && !aside[*k]
+                && legs[*k].date == legs[j].date
+                && legs[*k].amount == -legs[j].amount
+        }) {
+            aside[j] = true;
+            aside[k] = true;
+            check.cancelling += 2;
+        }
+    }
+
     let mut pairs = Vec::new();
-    for ((date, amount), (kmymoney, printed)) in by_day {
-        let year = check.years.entry(date[..4].to_string()).or_default();
-        for (leg, printed) in kmymoney.iter().zip(&printed) {
-            pairs.push(Pair {
-                account: account.name.clone(),
-                date: date.to_string(),
-                amount,
-                statement_text: printed.statement_text.clone(),
-                payee: leg.payee.clone(),
-                splits: leg.splits.clone(),
-                take_over: date >= TAKEN_OVER_FROM,
-            });
-        }
-        check.paired += kmymoney.len().min(printed.len());
-        for leg in kmymoney.iter().skip(printed.len()) {
-            year.only_in_kmymoney.push(Line {
-                date: date.to_string(),
-                amount,
-                text: leg.text(),
-            });
-        }
-        for printed in printed.iter().skip(kmymoney.len()) {
+    for (printed, paired) in printed.iter().zip(&legs_of) {
+        if paired.is_empty() {
+            let year = check
+                .years
+                .entry(printed.booking_date[..4].to_string())
+                .or_default();
             year.only_on_statements.push(Line {
-                date: date.to_string(),
-                amount,
+                date: printed.booking_date.clone(),
+                amount: printed.amount,
                 // On one line of the report.
                 text: printed
                     .statement_text
@@ -416,8 +505,47 @@ fn compare(
                     .collect::<Vec<_>>()
                     .join(" / "),
             });
+            continue;
+        }
+        let paired: Vec<&Leg> = paired.iter().map(|j| &legs[*j]).collect();
+        pairs.push(Pair {
+            account: account.name.clone(),
+            date: printed.booking_date.clone(),
+            amount: printed.amount,
+            statement_text: printed.statement_text.clone(),
+            payee: paired.iter().find_map(|leg| leg.payee.clone()),
+            // None where one of them is a transfer or not mapped.
+            splits: if paired.iter().any(|leg| leg.splits.is_empty()) {
+                Vec::new()
+            } else {
+                paired.iter().flat_map(|leg| leg.splits.clone()).collect()
+            },
+            take_over: printed.booking_date.as_str() >= TAKEN_OVER_FROM,
+        });
+        check.paired += 1;
+    }
+    pairs.sort_by(|a, b| (&a.date, a.amount).cmp(&(&b.date, b.amount)));
+    for (j, leg) in legs.iter().enumerate() {
+        if line_of[j].is_none() && !aside[j] && covered(&leg.date) {
+            let year = check.years.entry(leg.date[..4].to_string()).or_default();
+            year.only_in_kmymoney.push(Line {
+                date: leg.date.clone(),
+                amount: leg.amount,
+                text: leg.text(),
+            });
         }
     }
+    for year in check.years.values_mut() {
+        for lines in [&mut year.only_in_kmymoney, &mut year.only_on_statements] {
+            lines.sort_by(|a, b| (&a.date, a.amount).cmp(&(&b.date, b.amount)));
+        }
+    }
+
+    // A KMyMoney transaction paired with a statement line counts on its day.
+    let day_of = |j: usize| match line_of[j] {
+        Some(i) => printed[i].booking_date.as_str(),
+        None => legs[j].date.as_str(),
+    };
     for (read, statement) in statements {
         let period = &read.statement.period;
         let from = period.start.as_deref().unwrap_or(&period.end);
@@ -432,10 +560,9 @@ fn compare(
                     .filter(|t| t.booking_date <= date)
                     .map(|t| t.amount)
                     .sum::<i64>();
-            let in_kmymoney: i64 = legs
-                .iter()
-                .filter(|leg| leg.date <= date)
-                .map(|leg| leg.amount)
+            let in_kmymoney: i64 = (0..legs.len())
+                .filter(|j| day_of(*j) <= date.as_str())
+                .map(|j| legs[j].amount)
                 .sum();
             if on_statement != in_kmymoney {
                 check
@@ -456,6 +583,18 @@ fn compare(
     }
     check.years.retain(|_, year| *year != YearCheck::default());
     (check, pairs)
+}
+
+/// How many days apart a KMyMoney transaction and the statement line it
+/// pairs with may be, where KMyMoney dates it otherwise than the bank books
+/// it: a transfer by the other account's day, a card settlement by the card
+/// statement's, a fund purchase by its trade date.
+const DAYS_APART: i64 = 7;
+
+/// `date` (`YYYY-MM-DD`) as a number of days.
+fn day_number(date: &str) -> Option<i64> {
+    let format = time::macros::format_description!("[year]-[month]-[day]");
+    Some(time::Date::parse(date, format).ok()?.to_julian_day().into())
 }
 
 /// The last days of the months from `from`'s to `to`'s (`YYYY-MM-DD`)
@@ -626,7 +765,7 @@ mod tests {
             1000_00,
             &[
                 ("2025-01-03", -43_00, "Visa Rema"),
-                ("2025-01-06", -100_00, "Visa Rema Storgata"),
+                ("2025-01-16", -100_00, "Visa Rema Storgata"),
             ],
         )];
 
@@ -641,7 +780,170 @@ mod tests {
         );
         assert_eq!(
             year.only_on_statements,
-            [line("2025-01-06", -100_00, "Visa Rema Storgata")]
+            [line("2025-01-16", -100_00, "Visa Rema Storgata")]
+        );
+    }
+
+    #[test]
+    fn what_kmymoney_dates_otherwise_pairs_up_to_7_days_apart_the_nearest_first() {
+        let file = kmymoney(
+            &[
+                payment("T1", "2025-01-10", -100, "P1", "C1"),
+                payment("T2", "2025-01-13", -100, "P1", "C1"),
+                // Counts on the statement's day in the balance of January.
+                payment("T3", "2025-01-30", -50, "P1", "C1"),
+                payment("T4", "2025-01-03", -20, "P1", "C1"),
+            ]
+            .concat(),
+        );
+        let statements = [statement(
+            "2025-01-01",
+            "2025-02-28",
+            1000_00,
+            &[
+                ("2025-01-14", -100_00, "Visa Rema 1"),
+                ("2025-01-09", -100_00, "Visa Rema 2"),
+                ("2025-02-03", -50_00, "Visa Rema 3"),
+                ("2025-01-11", -20_00, "Visa Rema 4"),
+            ],
+        )];
+
+        let check = check(&file, &mapping_of(&file), &statements).unwrap();
+
+        let account = &check.accounts["DNB brukskonto"];
+        assert_eq!((account.paired, account.apart), (3, 3));
+        let year = &account.years["2025"];
+        assert_eq!(
+            year.only_in_kmymoney,
+            [line("2025-01-03", -20_00, "Rema 1000 — Notiz")]
+        );
+        assert_eq!(
+            year.only_on_statements,
+            [line("2025-01-11", -20_00, "Visa Rema 4")]
+        );
+        assert_eq!(year.balances, []);
+        let paired: Vec<(&str, &str)> = check
+            .pairs
+            .pairs
+            .iter()
+            .map(|p| (p.date.as_str(), p.statement_text.as_str()))
+            .collect();
+        assert_eq!(
+            paired,
+            [
+                ("2025-01-09", "Visa Rema 2"),
+                ("2025-01-14", "Visa Rema 1"),
+                ("2025-02-03", "Visa Rema 3"),
+            ]
+        );
+    }
+
+    #[test]
+    fn one_statement_line_pairs_with_kmymoney_transactions_of_one_day_that_add_up_to_it() {
+        // KMyMoney splits the quarter's interest into debit and credit
+        // interest, dated the day after the bank's settlement.
+        let file = kmymoney(
+            &[
+                payment("T1", "2025-01-01", -15, "P1", "C1"),
+                payment("T2", "2025-01-01", 1, "P2", "C2"),
+                payment("T3", "2025-01-01", -7, "P1", "C1"),
+            ]
+            .concat(),
+        );
+        let statements = [statement(
+            "2024-12-01",
+            "2025-01-31",
+            1000_00,
+            &[("2024-12-31", -14_00, "Abrechnung 31.12.2024")],
+        )];
+
+        let check = check(&file, &mapping_of(&file), &statements).unwrap();
+
+        let account = &check.accounts["DNB brukskonto"];
+        assert_eq!((account.paired, account.combined), (1, 1));
+        let year = &account.years["2025"];
+        assert_eq!(
+            year.only_in_kmymoney,
+            [line("2025-01-01", -7_00, "Rema 1000 — Notiz")]
+        );
+        assert!(!account.years.contains_key("2024"));
+        assert_eq!(
+            check.pairs.pairs,
+            [Pair {
+                account: "DNB brukskonto".into(),
+                date: "2024-12-31".into(),
+                amount: -14_00,
+                statement_text: "Abrechnung 31.12.2024".into(),
+                payee: Some("Rema 1000".into()),
+                splits: vec![
+                    PairSplit {
+                        category: "Lebensmittel".into(),
+                        amount: -15_00,
+                        currency: "NOK".into(),
+                    },
+                    PairSplit {
+                        category: "Gehalt".into(),
+                        amount: 1_00,
+                        currency: "NOK".into(),
+                    },
+                ],
+                take_over: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn kmymoney_transactions_of_one_day_that_cancel_each_other_out_are_left_aside() {
+        let file = kmymoney(
+            &[
+                payment("T1", "2025-01-10", 150, "P2", "C2"),
+                payment("T2", "2025-01-10", -150, "P1", "C1"),
+                payment("T3", "2025-01-12", -150, "P1", "C1"),
+            ]
+            .concat(),
+        );
+        let statements = [statement("2025-01-01", "2025-01-31", 1000_00, &[])];
+
+        let check = check(&file, &mapping_of(&file), &statements).unwrap();
+
+        let account = &check.accounts["DNB brukskonto"];
+        assert_eq!(account.cancelling, 2);
+        assert_eq!(
+            account.years["2025"].only_in_kmymoney,
+            [line("2025-01-12", -150_00, "Rema 1000 — Notiz")]
+        );
+    }
+
+    #[test]
+    fn the_report_counts_the_pairs_kmymoney_dates_otherwise_and_what_it_left_aside() {
+        let file = kmymoney(
+            &[
+                payment("T1", "2025-01-03", -43, "P1", "C1"),
+                payment("T2", "2025-01-10", -100, "P1", "C1"),
+                payment("T3", "2025-01-20", -15, "P1", "C1"),
+                payment("T4", "2025-01-20", 1, "P2", "C2"),
+                payment("T5", "2025-01-25", 9, "P2", "C2"),
+                payment("T6", "2025-01-25", -9, "P1", "C1"),
+            ]
+            .concat(),
+        );
+        let statements = [statement(
+            "2025-01-01",
+            "2025-01-31",
+            1000_00,
+            &[
+                ("2025-01-03", -43_00, "Visa Rema"),
+                ("2025-01-11", -100_00, "Visa Rema"),
+                ("2025-01-21", -14_00, "Abrechnung"),
+            ],
+        )];
+
+        let report = report(&check(&file, &mapping_of(&file), &statements).unwrap());
+
+        assert_eq!(
+            report,
+            "DNB brukskonto: 3 paired, 1 of them days apart, 1 with several in KMyMoney; \
+             2 in KMyMoney that cancel out left aside\n"
         );
     }
 

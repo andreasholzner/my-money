@@ -122,7 +122,12 @@ filed as a statement the app did not recognize.
 
 **`check kmymoney`** (US-29) reads every statement in the statements' folders, of any year, with
 the app's recognizer and importers, and compares it per account with the KMyMoney file:
-transactions pair up by booking date and amount. Only the days the statements cover are compared,
+transactions pair up by booking date and amount. What is left pairs up where KMyMoney dates it
+otherwise: the same amount up to 7 days apart, the nearest first, or one statement line against
+two or three KMyMoney transactions of one day that add up to it (DKB's quarterly interest, split
+into debit and credit interest in KMyMoney). These pairs are counted per account, not listed, and
+count on the statement's day in the balances; two KMyMoney transactions of one day that cancel
+each other out are left aside and counted. Only the days the statements cover are compared,
 up to 31.03.2025, the day KMyMoney was reconciled to; a statement replaced by a later issued one
 is left out (US-27). It lists by account and year:
 
