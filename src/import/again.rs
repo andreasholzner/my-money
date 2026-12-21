@@ -21,6 +21,7 @@ use my_money_types::{
 use super::IMPORTERS;
 use super::store::read_statements_again;
 use crate::archive::{self, Document, Recorded, Source};
+use crate::categorize::{AUTOMATIC_ORIGIN, PROPOSED_ORIGIN};
 use crate::language::Language;
 use crate::ledger::{Changing, Ledger};
 use crate::recognition::{self, Bank, Recognized};
@@ -302,8 +303,13 @@ impl Snapshot {
              FROM split JOIN category ON category.id = split.category_id \
                   LEFT JOIN category AS parent ON parent.id = category.parent_id \
              WHERE split.txn_id IN (SELECT txn_id FROM leg WHERE document_id IS NOT NULL) \
+               AND (split.origin IS NULL OR split.origin NOT IN (?, ?)) \
              ORDER BY split.id"
         ))
+        // A category the app came to itself (US-38, US-39) is nothing the
+        // owner set.
+        .bind(AUTOMATIC_ORIGIN)
+        .bind(PROPOSED_ORIGIN)
         .fetch_all(ledger.pool())
         .await?;
         let legs = rows
@@ -585,6 +591,16 @@ mod tests {
             "UPDATE txn SET payee_id = 9002, payee_derived = 0 WHERE id = 9001",
         )
         .await;
+        // A category the app came to itself, proposed (US-39) or
+        // automatic (US-38), on the line that is none: nothing the owner
+        // set either.
+        run(
+            &app,
+            "INSERT INTO category (id, name_de, name_no) VALUES (9001, 'Reisen', 'Reise'); \
+             INSERT INTO split (txn_id, category_id, amount, currency, origin) \
+             VALUES (9003, 9001, -100, 'NOK', 'proposed'), (9003, 9001, -100, 'NOK', 'automatic')",
+        )
+        .await;
         read_by(&app, &sample("dnb-current"), "dnb-1").await;
         // N26's read again too, unchanged.
         read_by(&app, &sample("n26"), "n26-0").await;
@@ -626,7 +642,8 @@ mod tests {
                                 categories: vec![],
                             }),
                         },
-                        // Its payee only derived: nothing the owner set.
+                        // Its payee only derived and its category only
+                        // proposed: nothing the owner set.
                         StatementChange::Gone {
                             transaction: nok("2025-01-15", -2_00, "Rest", Facts::default()),
                             interpretation: None,

@@ -79,7 +79,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-36](#us-36--look-through-intermediaries)                 | 🚧    | Look through intermediaries                 | [Categorizing](#categorizing)     |
 | [US-37](#us-37--rename-and-merge-payees)                     | ✅    | Rename and merge payees                     | [Categorizing](#categorizing)     |
 | [US-38](#us-38--categorize-unambiguous-payees-automatically) | ✅    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
-| [US-39](#us-39--propose-a-category)                          | 📋    | Propose a category                          | [Categorizing](#categorizing)     |
+| [US-39](#us-39--propose-a-category)                          | 🚧    | Propose a category                          | [Categorizing](#categorizing)     |
 | [US-40](#us-40--to-review-list)                              | 📋    | To-review list                              | [Categorizing](#categorizing)     |
 | [US-41](#us-41--set-a-category-with-taps)                    | 📋    | Set a category with taps                    | [Categorizing](#categorizing)     |
 | [US-42](#us-42--split-a-transaction)                         | 📋    | Split a transaction                         | [Categorizing](#categorizing)     |
@@ -678,13 +678,15 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-39 — Propose a category
 
-**Planned 📋** — As the owner, I want the most likely category proposed for a transaction whose payee is ambiguous, so confirming is one tap.
+**In progress 🚧** — As the owner, I want the most likely category proposed for a transaction whose payee is ambiguous, so confirming is one tap.
 
 **Acceptance criteria:**
 - A transaction whose payee has earlier transactions in the same direction, but with more than one category or only one, gets a proposal: the category used most often for that payee, the most recent one on a tie.
 - A transaction of a new payee gets no proposal and stays without category.
 - A transaction whose payee is an intermediary without a named party (US-36) gets no proposal from the intermediary's history and stays without category.
 - A proposal counts as not reviewed until the owner confirms it (US-40).
+
+**Notes:** A proposal shows as the transaction's category, marked as proposed in the transaction list and the details, which say why. Earlier transactions are those US-38 counts, a transaction split into several categories counting for none of them, so a payee with only splits gets no proposal. "The most recent one on a tie" is the tied category used last. A proposal is worked out again whenever the ledger changes, as an automatic category is, so it turns automatic once the payee has had one category often enough. Like an automatic category, it is nothing the owner set: a transaction gone on reading a statement again does not list it (US-28) (2026-12-21).
 
 ### US-40 — To-review list
 

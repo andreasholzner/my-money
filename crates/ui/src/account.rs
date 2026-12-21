@@ -6,7 +6,7 @@
 
 use dioxus::prelude::*;
 use my_money_types::{
-    AccountNumber, AccountSummary, Categorized, Facts, Language, Line, NumberProblem,
+    AccountNumber, AccountSummary, Categorized, Facts, Guess, Language, Line, NumberProblem,
     TransactionQuery, TransactionRow,
 };
 
@@ -394,8 +394,8 @@ fn one_line(text: Option<&str>) -> String {
 
 /// The row's category; for a split the number of its parts, on a wide line
 /// their categories; for a transfer the other account, leading to the same
-/// transfer there. A category taken over from KMyMoney, or set
-/// automatically (US-38), is marked as such.
+/// transfer there. A category taken over from KMyMoney, set automatically
+/// (US-38) or proposed (US-39), is marked as such.
 fn category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
     let named = named_category(row, line, texts);
     if row.category_from_kmymoney {
@@ -403,13 +403,42 @@ fn category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
             {named}
             span { class: "origin", " · {texts.from_kmymoney}" }
         }
-    } else if row.category_automatic {
+    } else if let Some(guess) = row.category_guess {
+        let (mark, explained) = guessed(guess, texts);
         rsx! {
             {named}
-            span { class: "origin automatic", title: texts.automatic_explained, " · {texts.automatic}" }
+            span { class: "origin {guess_class(guess)}", title: explained, " · {mark}" }
         }
     } else {
         named
+    }
+}
+
+/// A category the app came to, in the details: its mark, and why.
+fn guessed_category(category: &str, guess: Guess, texts: &Texts) -> Element {
+    let (mark, explained) = guessed(guess, texts);
+    rsx! {
+        dt { {texts.category} }
+        dd { class: "guessed-category {guess_class(guess)}",
+            "{category} · {mark}"
+            br {}
+            span { class: "explained", {explained} }
+        }
+    }
+}
+
+/// The mark of a category the app came to, and why it did.
+fn guessed(guess: Guess, texts: &Texts) -> (&'static str, &'static str) {
+    match guess {
+        Guess::Automatic => (texts.automatic, texts.automatic_explained),
+        Guess::Proposed => (texts.proposed, texts.proposed_explained),
+    }
+}
+
+fn guess_class(guess: Guess) -> &'static str {
+    match guess {
+        Guess::Automatic => "automatic",
+        Guess::Proposed => "proposed",
     }
 }
 
@@ -511,13 +540,8 @@ fn Details(
                 dt { {texts.statement_text} }
                 dd { class: "statement-text", {text} }
             }
-            if let Some(category) = details.automatic_category {
-                dt { {texts.category} }
-                dd { class: "automatic-category",
-                    "{category} · {texts.automatic}"
-                    br {}
-                    span { class: "explained", {texts.automatic_explained} }
-                }
+            if let Some((category, guess)) = details.guessed_category {
+                {guessed_category(category, guess, texts)}
             }
             if !details.splits.is_empty() {
                 dt { {texts.splits} }

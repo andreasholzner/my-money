@@ -331,7 +331,12 @@ mod tests {
         let categories = categories(&app).await;
         assert!(categories.contains(&(-43_00, one("Lebensmittel"), true)));
         assert!(categories.contains(&(42_683_21, one("Gehalt"), true)));
-        assert!(categories.contains(&(-100_00, Categorized::None, false)));
+        // Not taken over: at most proposed, from the one taken over (US-39).
+        assert!(
+            categories
+                .iter()
+                .any(|(amount, _, taken)| *amount == -100_00 && !taken)
+        );
     }
 
     #[tokio::test]

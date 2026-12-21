@@ -705,10 +705,10 @@ pub struct TransactionRow {
     /// the owner changes it.
     #[serde(default)]
     pub category_from_kmymoney: bool,
-    /// Whether the category was set automatically, its payee having always
-    /// had it (US-38), until the owner changes it.
+    /// Whether the category was set automatically (US-38) or only proposed
+    /// (US-39), until the owner changes or confirms it.
     #[serde(default)]
-    pub category_automatic: bool,
+    pub category_guess: Option<Guess>,
     /// For a transfer: the other account's side of it.
     pub transfer: Option<OtherSide>,
     /// The details, shown when the row is tapped.
@@ -793,6 +793,17 @@ pub struct SplitLine {
     pub currency: String,
 }
 
+/// How the app came to a category the owner has not set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Guess {
+    /// The payee has always had it (US-38).
+    Automatic,
+    /// The payee has had it most often, or last on a tie (US-39): not
+    /// reviewed until the owner confirms it.
+    Proposed,
+}
+
 /// What a transaction's details show that its line does not (US-73): a tap
 /// opens them only if there is something.
 #[derive(Clone, Debug, PartialEq)]
@@ -810,9 +821,9 @@ pub struct Details<'a> {
     pub facts: Option<&'a Facts>,
     /// Whether it may still change (US-34), which the line marks too.
     pub possibly_changing: bool,
-    /// The category, if it was set automatically (US-38), which the line
-    /// marks too: the details say why.
-    pub automatic_category: Option<&'a str>,
+    /// The category, if it was set automatically (US-38) or proposed
+    /// (US-39), which the line marks too: the details say why.
+    pub guessed_category: Option<(&'a str, Guess)>,
 }
 
 impl Details<'_> {
@@ -822,7 +833,7 @@ impl Details<'_> {
             && self.other_side.is_none()
             && self.facts.is_none()
             && !self.possibly_changing
-            && self.automatic_category.is_none()
+            && self.guessed_category.is_none()
     }
 }
 
@@ -867,8 +878,8 @@ impl TransactionRow {
             }),
             facts: Some(&self.facts).filter(|facts| !facts.is_empty()),
             possibly_changing: self.possibly_changing,
-            automatic_category: match &self.category {
-                Categorized::One { name } if self.category_automatic => Some(name),
+            guessed_category: match (&self.category, self.category_guess) {
+                (Categorized::One { name }, Some(guess)) => Some((name, guess)),
                 _ => None,
             },
         }
@@ -1565,7 +1576,7 @@ mod tests {
             balance: 0,
             category: Categorized::None,
             category_from_kmymoney: false,
-            category_automatic: false,
+            category_guess: None,
             transfer: None,
             statement_text: statement_text.map(Into::into),
             splits: vec![],
@@ -1575,26 +1586,28 @@ mod tests {
     }
 
     #[test]
-    fn an_automatic_category_opens_the_details_on_either_line_and_is_named_there() {
-        let automatic = TransactionRow {
-            category: Categorized::One {
-                name: "Strom".into(),
-            },
-            category_automatic: true,
-            ..row(Some("Ishavskraft AS"), Some("Ishavskraft AS"))
-        };
-        for line in [Line::Narrow, Line::Wide] {
-            assert_eq!(
-                automatic.details("NOK", line).automatic_category,
-                Some("Strom")
-            );
-            assert!(!automatic.details("NOK", line).is_empty());
+    fn a_guessed_category_opens_the_details_on_either_line_and_is_named_there() {
+        for guess in [Guess::Automatic, Guess::Proposed] {
+            let guessed = TransactionRow {
+                category: Categorized::One {
+                    name: "Strom".into(),
+                },
+                category_guess: Some(guess),
+                ..row(Some("Ishavskraft AS"), Some("Ishavskraft AS"))
+            };
+            for line in [Line::Narrow, Line::Wide] {
+                assert_eq!(
+                    guessed.details("NOK", line).guessed_category,
+                    Some(("Strom", guess))
+                );
+                assert!(!guessed.details("NOK", line).is_empty());
+            }
+            let set = TransactionRow {
+                category_guess: None,
+                ..guessed
+            };
+            assert!(set.details("NOK", Line::Wide).is_empty());
         }
-        let set = TransactionRow {
-            category_automatic: false,
-            ..automatic
-        };
-        assert!(set.details("NOK", Line::Wide).is_empty());
     }
 
     #[test]

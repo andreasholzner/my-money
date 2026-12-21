@@ -1,11 +1,14 @@
-//! Categorizing automatically (US-38): an imported transaction whose payee
-//! has always had one category, in the transaction's direction, gets that
-//! category, marked as automatic. Derived anew from all of the ledger at
-//! the end of each change, as the payees are (US-35), so a change by the
+//! Categorizing automatically (US-38) and proposing a category (US-39): an
+//! imported transaction whose payee has always had one category, in the
+//! transaction's direction, gets that category, marked as automatic; one
+//! whose payee had several, or had it only once, gets the category used
+//! most often proposed, marked as such. Derived anew from all of the ledger
+//! at the end of each change, as the payees are (US-35), so a change by the
 //! owner counts at once.
 
 use std::collections::HashMap;
 
+use my_money_types::Guess;
 use sqlx::SqliteConnection;
 
 use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
@@ -13,6 +16,24 @@ use crate::payee::key;
 
 /// A split's `origin` when its category was set automatically.
 pub const AUTOMATIC_ORIGIN: &str = "automatic";
+/// A split's `origin` when its category is only proposed.
+pub const PROPOSED_ORIGIN: &str = "proposed";
+
+/// How the app came to a split of this `origin`, if it did.
+pub fn guess(origin: &str) -> Option<Guess> {
+    match origin {
+        AUTOMATIC_ORIGIN => Some(Guess::Automatic),
+        PROPOSED_ORIGIN => Some(Guess::Proposed),
+        _ => None,
+    }
+}
+
+fn origin(guess: Guess) -> &'static str {
+    match guess {
+        Guess::Automatic => AUTOMATIC_ORIGIN,
+        Guess::Proposed => PROPOSED_ORIGIN,
+    }
+}
 
 /// How many earlier transactions in one direction a payee needs, at least, all of one
 /// category, for its next one to get that category.
@@ -22,24 +43,26 @@ const ENOUGH: usize = 2;
 /// shop's refund is not a purchase.
 type Out = bool;
 
-/// What a payee's earlier transactions in one direction had: per
-/// transaction, its category, or none for one split into several
-/// categories.
-type Earlier = HashMap<(i64, Out), Vec<Option<i64>>>;
+/// One of a payee's earlier transactions: its date, and its category, or
+/// none if split into several categories.
+type Dated = (String, Option<i64>);
+
+/// What a payee's earlier transactions in one direction had.
+type Earlier = HashMap<(i64, Out), Vec<Dated>>;
 
 /// Gives every imported transaction the owner has not categorized, nor
-/// KMyMoney (US-29), the category its payee has always had: in at least
-/// [`ENOUGH`] earlier transactions in the same direction, all of it. The
-/// earlier transactions are the history, those categorized since by the
-/// owner or taken over from KMyMoney, and KMyMoney's pairs (US-29) of
-/// transactions neither the history nor the ledger has. Transfers,
-/// intermediaries without a named party (US-36) and split transactions get
-/// none; an automatic category that no longer follows is taken away.
+/// KMyMoney (US-29), the category its earlier transactions in the same
+/// direction lead to ([`lead_to`]). The earlier transactions are the
+/// history, those categorized since by the owner or taken over from
+/// KMyMoney, and KMyMoney's pairs (US-29) of transactions neither the
+/// history nor the ledger has. Transfers, intermediaries without a named
+/// party (US-36) and split transactions get none; a category guessed
+/// before that no longer follows is taken away.
 pub(crate) async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     let earlier = earlier(tx).await?;
 
     // Imported transactions of one leg with a payee that is no
-    // intermediary, and none but an automatic category if any.
+    // intermediary, and none but a guessed category if any.
     let uncategorized: Vec<(i64, i64, String, i64)> = sqlx::query_as(
         "SELECT leg.txn_id, leg.amount, account.currency, txn.payee_id \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
@@ -49,34 +72,35 @@ pub(crate) async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
            AND NOT EXISTS (SELECT 1 FROM leg AS other \
                            WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
            AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
-                           AND (split.origin IS NULL OR split.origin <> ?))",
+                           AND (split.origin IS NULL OR split.origin NOT IN (?, ?)))",
     )
     .bind(AUTOMATIC_ORIGIN)
+    .bind(PROPOSED_ORIGIN)
     .fetch_all(&mut *tx)
     .await?;
-    let mut automatic: HashMap<i64, i64> =
-        sqlx::query_as("SELECT txn_id, category_id FROM split WHERE origin = ?")
+    let mut guessed: HashMap<i64, (i64, Guess)> =
+        sqlx::query_as("SELECT txn_id, category_id, origin FROM split WHERE origin IN (?, ?)")
             .bind(AUTOMATIC_ORIGIN)
+            .bind(PROPOSED_ORIGIN)
             .fetch_all(&mut *tx)
             .await?
             .into_iter()
+            .filter_map(|(txn_id, category, origin): (i64, i64, String)| {
+                Some((txn_id, (category, guess(&origin)?)))
+            })
             .collect();
 
     for (txn_id, amount, currency, payee) in uncategorized {
-        let category = (amount != 0)
+        let guess = (amount != 0)
             .then(|| earlier.get(&(payee, amount < 0)))
             .flatten()
-            .and_then(|categories| always(categories));
-        let had = automatic.remove(&txn_id);
-        if had == category {
+            .and_then(|categories| lead_to(categories));
+        let had = guessed.remove(&txn_id);
+        if had == guess {
             continue;
         }
-        sqlx::query("DELETE FROM split WHERE txn_id = ? AND origin = ?")
-            .bind(txn_id)
-            .bind(AUTOMATIC_ORIGIN)
-            .execute(&mut *tx)
-            .await?;
-        if let Some(category) = category {
+        forget(tx, txn_id).await?;
+        if let Some((category, guess)) = guess {
             sqlx::query(
                 "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
                  VALUES (?, ?, ?, ?, ?)",
@@ -85,37 +109,64 @@ pub(crate) async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
             .bind(category)
             .bind(amount)
             .bind(&currency)
-            .bind(AUTOMATIC_ORIGIN)
+            .bind(origin(guess))
             .execute(&mut *tx)
             .await?;
         }
     }
     // Those left are no longer open to it: categorized otherwise, or no
     // longer of a payee that may have one.
-    for txn_id in automatic.into_keys() {
-        sqlx::query("DELETE FROM split WHERE txn_id = ? AND origin = ?")
-            .bind(txn_id)
-            .bind(AUTOMATIC_ORIGIN)
-            .execute(&mut *tx)
-            .await?;
+    for txn_id in guessed.into_keys() {
+        forget(tx, txn_id).await?;
     }
     Ok(())
 }
 
-/// The one category of `categories`, if there are [`ENOUGH`] and all are
-/// the same.
-fn always(categories: &[Option<i64>]) -> Option<i64> {
-    let first = (*categories.first()?)?;
-    (categories.len() >= ENOUGH && categories.iter().all(|&c| c == Some(first))).then_some(first)
+/// Takes away the category guessed for a transaction.
+async fn forget(tx: &mut SqliteConnection, txn_id: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM split WHERE txn_id = ? AND origin IN (?, ?)")
+        .bind(txn_id)
+        .bind(AUTOMATIC_ORIGIN)
+        .bind(PROPOSED_ORIGIN)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// The category a payee's earlier transactions lead to: automatically the
+/// one all of them had, if there are [`ENOUGH`] (US-38); else proposed the
+/// one most of them had, the one had last on a tie (US-39). A transaction
+/// split into several categories counts for none of them.
+fn lead_to(earlier: &[Dated]) -> Option<(i64, Guess)> {
+    let first = earlier.first()?.1;
+    if earlier.len() >= ENOUGH
+        && let Some(first) = first
+        && earlier.iter().all(|(_, c)| *c == Some(first))
+    {
+        return Some((first, Guess::Automatic));
+    }
+    // Per category: how often, and the last day.
+    let mut used: HashMap<i64, (usize, &str)> = HashMap::new();
+    for (date, category) in earlier {
+        if let Some(category) = category {
+            let (times, last) = used.entry(*category).or_insert((0, date));
+            *times += 1;
+            *last = (*last).max(date.as_str());
+        }
+    }
+    used.into_iter()
+        .max_by(|(a, used_a), (b, used_b)| used_a.cmp(used_b).then(b.cmp(a)))
+        .map(|(category, _)| (category, Guess::Proposed))
 }
 
 /// The categories of each payee's earlier transactions, by direction.
 async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
     let mut earlier = Earlier::new();
-    // The history and what is categorized since, other than automatically:
+    // The history and what is categorized since, other than guessed:
     // transactions of one leg, a transfer having no category.
-    let categorized: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
-        "SELECT txn.payee_id, leg.amount, min(split.category_id), count(DISTINCT split.category_id) \
+    let categorized: Vec<(i64, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT txn.payee_id, txn.date, leg.amount, min(split.category_id), \
+                count(DISTINCT split.category_id) \
          FROM txn JOIN leg ON leg.txn_id = txn.id JOIN split ON split.txn_id = txn.id \
          WHERE txn.payee_id IS NOT NULL \
            AND (split.origin IS NULL OR split.origin = ?) \
@@ -126,13 +177,13 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
     .bind(KMYMONEY_ORIGIN)
     .fetch_all(&mut *tx)
     .await?;
-    for (payee, amount, category, categories) in categorized {
+    for (payee, date, amount, category, categories) in categorized {
         if amount != 0 {
             let category = (categories == 1).then_some(category);
             earlier
                 .entry((payee, amount < 0))
                 .or_default()
-                .push(category);
+                .push((date, category));
         }
     }
 
@@ -140,8 +191,8 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
     // imported: those before are the history's own transactions, and those
     // imported have KMyMoney's category taken over.
     let payees = crate::payee::by_key(tx).await?;
-    let pairs: Vec<(String, i64, i64)> = sqlx::query_as(
-        "SELECT pair.payee, pair.amount, pair.category_id FROM kmymoney_pair AS pair \
+    let pairs: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT pair.payee, pair.date, pair.amount, pair.category_id FROM kmymoney_pair AS pair \
          WHERE pair.payee IS NOT NULL AND pair.category_id IS NOT NULL AND pair.date > ? \
            AND NOT EXISTS (SELECT 1 FROM leg JOIN txn ON txn.id = leg.txn_id \
                            WHERE leg.document_id IS NOT NULL \
@@ -152,14 +203,14 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
     .bind(crate::history::LAST_DAY)
     .fetch_all(&mut *tx)
     .await?;
-    for (payee, amount, category) in pairs {
+    for (payee, date, amount, category) in pairs {
         if let Some(&payee) = payees.get(&key(&payee))
             && amount != 0
         {
             earlier
                 .entry((payee, amount < 0))
                 .or_default()
-                .push(Some(category));
+                .push((date, Some(category)));
         }
     }
     Ok(earlier)
@@ -171,7 +222,7 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode, header};
     use my_money_types::{
-        Categorized, TransactionPage, TransactionRow, payee_path, transactions_path,
+        Categorized, Guess, TransactionPage, TransactionRow, payee_path, transactions_path,
     };
 
     use crate::config::Password;
@@ -246,11 +297,15 @@ mod tests {
             .expect("an imported row of the amount")
     }
 
-    /// The row's category, and whether it is automatic.
-    async fn category(app: &App, amount: i64) -> (Categorized, bool) {
+    /// The row's category, and how the app came to it.
+    async fn category(app: &App, amount: i64) -> (Categorized, Option<Guess>) {
         let row = imported(app, amount).await;
-        (row.category, row.category_automatic)
+        (row.category, row.category_guess)
     }
+
+    const AUTOMATIC: Option<Guess> = Some(Guess::Automatic);
+    const PROPOSED: Option<Guess> = Some(Guess::Proposed);
+    const NONE: (Categorized, Option<Guess>) = (Categorized::None, None);
 
     fn one(name: &str) -> Categorized {
         Categorized::One { name: name.into() }
@@ -261,13 +316,17 @@ mod tests {
         let app = app(vec![
             earlier("2024-10-31", "Ishavskraft AS", -390_00, &[STROM]),
             earlier("2024-11-29", "Ishavskraft AS", -410_00, &[STROM]),
-            // One earlier transaction alone is not enough.
+            // One earlier transaction alone is not enough: it is only
+            // proposed (US-39).
             earlier("2024-11-30", "Jula Tromsø AS", -99_00, &[LEBENSMITTEL]),
         ])
         .await;
 
-        assert_eq!(category(&app, -472_91).await, (one("Strom"), true));
-        assert_eq!(category(&app, -209_70).await, (Categorized::None, false));
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), AUTOMATIC));
+        assert_eq!(
+            category(&app, -209_70).await,
+            (one("Lebensmittel"), PROPOSED)
+        );
     }
 
     #[tokio::test]
@@ -278,13 +337,13 @@ mod tests {
         ])
         .await;
 
-        assert_eq!(category(&app, -898_00).await, (one("Telefon"), true));
+        assert_eq!(category(&app, -898_00).await, (one("Telefon"), AUTOMATIC));
         // The refund: money in, which the payee never had.
-        assert_eq!(category(&app, 898_00).await, (Categorized::None, false));
+        assert_eq!(category(&app, 898_00).await, NONE);
     }
 
     #[tokio::test]
-    async fn a_payee_with_more_than_one_category_or_a_split_gets_none() {
+    async fn a_payee_with_more_than_one_category_or_a_split_gets_none_automatically() {
         let app = app(vec![
             earlier("2024-10-31", "Ishavskraft AS", -390_00, &[STROM]),
             earlier("2024-11-29", "Ishavskraft AS", -410_00, &[TELEFON]),
@@ -303,8 +362,9 @@ mod tests {
         ])
         .await;
 
-        assert_eq!(category(&app, -472_91).await, (Categorized::None, false));
-        assert_eq!(category(&app, -209_70).await, (Categorized::None, false));
+        assert_eq!(category(&app, -472_91).await.1, PROPOSED);
+        // Splits alone propose nothing.
+        assert_eq!(category(&app, -209_70).await, NONE);
     }
 
     #[tokio::test]
@@ -315,7 +375,7 @@ mod tests {
         ])
         .await;
 
-        assert_eq!(category(&app, -472_91).await, (one("Strom"), true));
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), AUTOMATIC));
     }
 
     /// A pair of the DNB current account, as the check sends it (US-29).
@@ -367,7 +427,7 @@ mod tests {
             "Strom",
         );
         send_pairs(&app, vec![november.clone()]).await;
-        assert_eq!(category(&app, -472_91).await, (Categorized::None, false));
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), PROPOSED));
 
         // One of February, whose statement is not imported: a second one.
         let february = pair(
@@ -378,7 +438,7 @@ mod tests {
             "Strom",
         );
         send_pairs(&app, vec![november, february]).await;
-        assert_eq!(category(&app, -472_91).await, (one("Strom"), true));
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), AUTOMATIC));
     }
 
     #[tokio::test]
@@ -411,7 +471,7 @@ mod tests {
         let row = imported(&app, -472_91).await;
         assert_eq!(row.category, one("Lebensmittel"));
         assert!(row.category_from_kmymoney);
-        assert!(!row.category_automatic);
+        assert_eq!(row.category_guess, None);
         assert_eq!(row.splits.len(), 1);
     }
 
@@ -446,7 +506,7 @@ mod tests {
         send_pairs(&app, vec![january]).await;
         assert!(imported(&app, -209_70).await.category_from_kmymoney);
 
-        assert_eq!(category(&app, -472_91).await, (one("Strom"), true));
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), AUTOMATIC));
     }
 
     #[tokio::test]
@@ -485,8 +545,8 @@ mod tests {
         .unwrap();
         app.ledger.change(async |_| Ok(())).await.unwrap();
 
-        assert_eq!(category(&app, -472_91).await, (Categorized::None, false));
-        assert_eq!(category(&app, -898_00).await, (one("Lebensmittel"), false));
+        assert_eq!(category(&app, -472_91).await.1, PROPOSED);
+        assert_eq!(category(&app, -898_00).await, (one("Lebensmittel"), None));
     }
 
     #[tokio::test]
@@ -514,5 +574,108 @@ mod tests {
         let row = imported(&app, -43_00).await;
         assert!(row.payee_intermediary);
         assert_eq!(row.category, Categorized::None);
+    }
+
+    #[tokio::test]
+    async fn a_payee_with_more_than_one_category_gets_the_one_used_most_often_proposed() {
+        let app = app(vec![
+            earlier("2024-09-30", "Ishavskraft AS", -380_00, &[STROM]),
+            earlier("2024-10-31", "Ishavskraft AS", -390_00, &[STROM]),
+            earlier("2024-11-29", "Ishavskraft AS", -410_00, &[TELEFON]),
+            // A split counts for none of its categories.
+            earlier(
+                "2024-12-30",
+                "Ishavskraft AS",
+                -99_00,
+                &[TELEFON, TELEFON, LEBENSMITTEL],
+            ),
+        ])
+        .await;
+
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), PROPOSED));
+    }
+
+    #[tokio::test]
+    async fn on_a_tie_the_category_used_last_is_proposed() {
+        let app = app(vec![
+            earlier("2024-12-30", "Ishavskraft AS", -390_00, &[STROM]),
+            earlier("2024-10-31", "Ishavskraft AS", -390_00, &[TELEFON]),
+            earlier("2024-09-30", "Ishavskraft AS", -380_00, &[STROM]),
+            earlier("2024-11-29", "Ishavskraft AS", -410_00, &[TELEFON]),
+            earlier("2024-11-10", "Telenor Norge AS", -898_00, &[LEBENSMITTEL]),
+            earlier("2024-10-10", "Telenor Norge AS", -898_00, &[TELEFON]),
+        ])
+        .await;
+
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), PROPOSED));
+        assert_eq!(
+            category(&app, -898_00).await,
+            (one("Lebensmittel"), PROPOSED)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_payee_gets_no_proposal() {
+        let app = app(vec![earlier(
+            "2024-11-29",
+            "Ishavskraft AS",
+            -410_00,
+            &[STROM],
+        )])
+        .await;
+
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), PROPOSED));
+        assert_eq!(category(&app, -209_70).await, NONE);
+    }
+
+    #[tokio::test]
+    async fn an_intermediary_without_a_named_party_gets_no_proposal() {
+        let app = test_app::app(&History {
+            accounts: test_app::accounts(),
+            categories: categories(),
+            transactions: vec![earlier("2024-10-31", "Vipps", -40_00, &[LEBENSMITTEL])],
+            ..History::default()
+        })
+        .await;
+
+        test_app::upload(
+            &app,
+            &[(
+                "januar.pdf",
+                &test_app::changed("dnb-current", "Vipps:troms Billett", "Vipps              "),
+            )],
+        )
+        .await;
+
+        let row = imported(&app, -43_00).await;
+        assert!(row.payee_intermediary);
+        assert_eq!((row.category, row.category_guess), NONE);
+    }
+
+    #[tokio::test]
+    async fn a_proposal_goes_once_the_payee_always_had_one_category() {
+        let app = app(vec![earlier(
+            "2024-11-29",
+            "Ishavskraft AS",
+            -410_00,
+            &[STROM],
+        )])
+        .await;
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), PROPOSED));
+
+        // A second earlier one alike, as KMyMoney's pair of a month not
+        // imported brings.
+        send_pairs(
+            &app,
+            vec![pair(
+                "2025-02-28",
+                -450_00,
+                "Giro\nIshavskraft AS",
+                "Ishavskraft AS",
+                "Strom",
+            )],
+        )
+        .await;
+        assert_eq!(category(&app, -472_91).await, (one("Strom"), AUTOMATIC));
     }
 }
