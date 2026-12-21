@@ -18,6 +18,8 @@ out/
 # project specific
 /data/
 /TODO.md
+# The commands on the notebook: the owner's paths (docs/deployment.md).
+/my-money.toml
 .env
 
 # The browser tests (e2e/)

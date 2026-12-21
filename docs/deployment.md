@@ -40,62 +40,119 @@ server and drives the app in a headless Chromium against the real server, on a l
 filled with made-up accounts (Playwright, in `e2e/`; needs Node). The first run installs
 Playwright and its browser.
 
-### The check on the real statements (US-18, US-19, US-23–US-27)
+## The commands on the notebook
 
-The recognizer is tested on samples made from the owner's statements, with names, addresses,
-account numbers and amounts replaced (`testdata/statements/`). Whether it reads the real ones is
-checked on the notebook, where they are, by a test that `cargo test` leaves out unless asked:
+The KMyMoney file and the real statements never leave the notebook (Privacy in `finance.md`).
+What is done with them runs there, as `my-money-convert`, built with the app
+(`cargo build --release`; then `target/release/my-money-convert`):
 
-```sh
-MY_MONEY_STATEMENTS=<DNB folder>:<N26 folder>:<DKB folder> \
-MY_MONEY_KMYMONEY=data/Penger.kmy MY_MONEY_MAPPING=data/categories.toml \
-    cargo test --lib real_statements -- --ignored --nocapture
+```text
+my-money-convert [--config <file>] draft
+my-money-convert [--config <file>] convert
+my-money-convert [--config <file>] check [statements] [documents] [kmymoney]
+my-money-convert [--config <file>] take-over
+my-money-convert help
 ```
 
-`MY_MONEY_STATEMENTS` names the folders of the statements, separated by `:`; every PDF in them
-and below is read. The KMyMoney file and the category mapping are those `my-money-convert` takes
-(see "Converting the history from KMyMoney" below). The test converts the history in memory into
-a ledger of its own in a temporary folder and uploads every statement to it, one by one. Nothing
-is sent to the deployed app, and nothing of it is kept.
+| Command     | Does                                                                                         | Sends to the app |
+|-------------|----------------------------------------------------------------------------------------------|------------------|
+| `draft`     | Writes a first category mapping to edit (US-14, US-15).                                      | nothing          |
+| `convert`   | Converts the history from KMyMoney and replaces all of the app's data with it (US-13).       | the history      |
+| `check`     | The local checks below, all three unless some are named.                                     | nothing          |
+| `take-over` | Compares the statements with KMyMoney and sends the pairs it finds (US-29).                  | the pairs        |
 
-It prints how many statements were filed under each account, and passes only if every one of
-them:
+Each ends with an error status on any failure. `check` also does if the check of the statements
+or of the documents finds a problem; the differences from KMyMoney are only listed, since some
+are known and left as they are.
 
-- is filed under an account, or is already there as another file of the same statement;
-- is neither refused nor left in the list to file;
-- has its opening balance read, which a new account made from it would start at (US-19);
+### The configuration file
+
+What the commands read is set in `my-money.toml` in the current folder, or the file `--config`
+names. It is the owner's own and not in the repo (`.gitignore` leaves it out):
+
+```toml
+# The app, for `convert` and `take-over`.
+app = "https://my-money.fly.dev"
+
+# The KMyMoney file, and the category mapping `draft` writes and the owner edits.
+kmymoney = "data/Penger.kmy"
+mapping  = "data/categories.toml"
+
+# The folders of the statements of DNB, N26 and DKB: every PDF in them and below is one.
+statements = ["~/Bank/DNB/Kontoutskrift", "~/Bank/N26/Kontoauszüge", "~/Bank/DKB/Kontoauszüge"]
+
+# The folders of all their documents, statements included. The statements' folders if left out.
+documents = ["~/Bank/DNB", "~/Bank/N26", "~/Bank/DKB"]
+```
+
+A relative path is taken from the folder the file is in, `~/` from the home folder. A setting the
+command does not know is refused, so a misspelt one is not quietly left out. The API key is not in
+the file: `convert` and `take-over` take it from `MY_MONEY_API_KEY`, so it is in no file and no
+shell history (`read -s MY_MONEY_API_KEY && export MY_MONEY_API_KEY`).
+
+### The local checks (`check`)
+
+The recognizer and the importers are tested on samples made from the owner's statements, with
+names, addresses, account numbers and amounts replaced (`testdata/`). Whether they read the real
+ones is checked on the notebook, where they are. `check statements` and `check documents` convert
+the accounts from the KMyMoney file in memory into a ledger of their own in a temporary folder,
+and file every PDF into it one by one, as an upload would. Nothing is sent to the deployed app,
+and nothing of it is kept. A PDF the reader cannot read at all is named as such.
+
+**`check statements`** (US-18, US-19, US-23–US-27) prints how many statements were filed under
+each account. It finds a problem in any statement that is not:
+
+- filed under an account, or already there as another file of the same statement;
+- neither refused nor left in the list to file;
+- read with its opening balance, which a new account made from it would start at (US-19);
 - if it is a statement of a period ending in 2025 or later that an importer reads (DNB current
-  and savings accounts, US-23, US-24; N26, US-25; DKB, US-26), is imported, and its opening
-  balance plus its transactions gives its closing balance; or is replaced by a later issued
-  statement of the account that covers its whole period (US-27). One whose period overlaps an
-  imported statement's in part fails.
+  and savings accounts, US-23, US-24; N26, US-25; DKB, US-26), imported, with its opening balance
+  plus its transactions giving its closing balance; or replaced by a later issued statement of
+  the account that covers its whole period (US-27). One whose period overlaps an imported
+  statement's in part is a problem.
 
-Otherwise it names each PDF that failed, and why. Run it after a change to the recognizer or an
-importer, and after adding a missing account number in KMyMoney.
+Run it after a change to the recognizer or an importer, and after adding a missing account number
+in KMyMoney.
+
+**`check documents`** (US-21) prints a line for every PDF in the documents' folders that is not a
+statement the app recognized: filed, with its bank, account (or "the bank's own"), type and date;
+or "LEFT TO FILE", with what the app read of it if it names an account the ledger does not have.
+Look through the list for anything filed wrong. It finds a problem if a PDF is refused, or one is
+filed as a statement the app did not recognize.
+
+**`check kmymoney`** (US-29) reads every statement in the statements' folders, of any year, with
+the app's recognizer and importers, and compares it per account with the KMyMoney file:
+transactions pair up by booking date and amount. Only the days the statements cover are compared,
+up to 31.03.2025, the day KMyMoney was reconciled to; a statement replaced by a later issued one
+is left out (US-27). It lists by account and year:
+
+- the transactions only in KMyMoney (with its payee and memo) and only on a statement (with its
+  statement text);
+- the month ends where KMyMoney's balance is not the statement's;
+- the statements not read in full, the statements of an account KMyMoney does not have, and the
+  KMyMoney categories the mapping lacks (their pairs go without a category).
+
+A difference where KMyMoney is wrong is fixed in KMyMoney, then `convert` again; one where an
+importer is wrong is fixed in the importer. The check is done when every difference is
+explained: for January–March 2025 by a fix, before that also as "KMyMoney is known to differ
+here, left as is".
 
 A change to what the recognizer or an importer reads raises its version, one per bank (`dnb-1`,
 `n26-1`, …, in the recognizer and in each importer). After the deploy, the things to do on the
 next use have a line for the statements an older version read, and one tap reads them all again
 from the archive (US-28).
 
-### The check on the real documents (US-21)
+### Taking KMyMoney's categories over (`take-over`, US-29)
 
-The bank documents (tax summaries, fee statements, letters, …) are checked the same way, on the
-folders of all of DNB's, N26's and DKB's documents, statements included, in `MY_MONEY_DOCUMENTS`:
-
-```sh
-MY_MONEY_DOCUMENTS="<DNB folder>:<N26 folder>:<DKB folder>" \
-MY_MONEY_KMYMONEY=data/Penger.kmy MY_MONEY_MAPPING=data/categories.toml \
-    cargo test --release --lib real_bank_documents -- --ignored --nocapture
-```
-
-It prints a line for every PDF that is not a statement the app recognized: filed, with its bank,
-account (or "the bank's own"), type and date; or "LEFT TO FILE", with what the app read of it if
-it names an account the ledger does not have. Look through the list for anything filed wrong. It
-passes unless a PDF is refused, or one is filed as a statement it did not recognize.
-
-Note that `./data` also holds the KMyMoney file; the app only adds `ledger.db` and `archive/`
-beside it. Set `MY_MONEY_DATA_DIR` to keep a trial run apart.
+`take-over` makes the same comparison as `check kmymoney` and sends every pair it finds to the app
+with the API key (`POST /api/kmymoney-pairs`): the statement text, with KMyMoney's payee and
+categories. The app keeps them all, of any year, to learn payees and categories from (US-35,
+US-38, US-39), in place of those sent before. Onto each imported transaction of January–March
+2025 that paired up it puts KMyMoney's category, marked "aus KMyMoney" / "fra KMyMoney" in the
+transaction list; a category the owner set stays. It prints how many categories it took over,
+how many it left, and for how many pairs it found no imported transaction, as their statement is
+not uploaded yet, or its importer reads its text otherwise now. Running it again changes nothing
+more. `convert` drops the pairs and what was taken over, so run `take-over` again after it.
 
 ## On Fly.io
 
@@ -243,18 +300,18 @@ curl -fsS -H "Authorization: Bearer $KEY" "https://$FLY_APP.fly.dev/api/backup/d
 
 ### Converting the history from KMyMoney (US-13 to US-15)
 
-A one-time step: `my-money-convert`, built with the app (`cargo build --release`), reads the
-KMyMoney file on the notebook and sends the converted history up to 31.12.2024 to the app,
-which replaces **all** its accounts, categories, securities and transactions with it. The
-KMyMoney file never leaves the notebook.
+A one-time step: `my-money-convert convert` reads the KMyMoney file on the notebook and sends the
+converted history up to 31.12.2024 to the app, which replaces **all** its accounts, categories,
+securities and transactions with it. The KMyMoney file never leaves the notebook. The paths and
+the app come from the configuration file (see "The commands on the notebook" above).
 
 ```sh
 # 1. Draft the category mapping, then edit it: every category needs a German and a Norwegian
 #    name; check the lines marked "not paired". A second draft refuses to overwrite the file.
-my-money-convert draft data/Penger.kmy data/categories.toml
+my-money-convert draft
 
 # 2. Convert, with the API key from the settings screen. Run again after changing the mapping.
-MY_MONEY_API_KEY=<key> my-money-convert convert data/Penger.kmy data/categories.toml "https://$FLY_APP.fly.dev"
+MY_MONEY_API_KEY=<key> my-money-convert convert
 ```
 
 `convert` refuses while a category used up to the cutover has no mapping, and lists those. The
@@ -262,7 +319,8 @@ app replaces nothing unless the history matches what the command computed from t
 file: every account's balance and every security's units at every month end, every category's
 total per year and currency. Otherwise the command lists each difference (account, security or
 category, month or year, both values) and ends with an error status. The route is
-`POST /api/conversion`; besides the backup it is the only one the API key opens.
+`POST /api/conversion`; besides the backup and the pairs of `take-over` it is the only one the
+API key opens.
 
 ### On the phone (US-6)
 

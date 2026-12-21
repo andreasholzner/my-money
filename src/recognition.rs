@@ -100,6 +100,12 @@ pub fn recognize_statement(pdf: &[u8]) -> Option<Statement> {
     }
 }
 
+/// Whether the PDF reader can read `pdf` at all: a broken PDF it cannot is
+/// left to file, as one it does not recognize.
+pub fn is_readable(pdf: &[u8]) -> bool {
+    text_of(pdf).is_some()
+}
+
 /// The text `pdf` holds, if it can be read. The reader panics on some broken
 /// PDFs: that is a PDF it cannot read, not a reason to stop the server.
 fn text_of(pdf: &[u8]) -> Option<String> {

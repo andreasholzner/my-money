@@ -328,9 +328,9 @@ async fn write(tx: &mut SqliteConnection, history: &History) -> sqlx::Result<()>
 }
 
 /// Puts `history` in place of the ledger's content, unchecked: for tests
-/// that need a ledger with something in it.
-#[cfg(test)]
-pub(crate) async fn put(ledger: &Ledger, history: &History) -> anyhow::Result<()> {
+/// that need a ledger with something in it, and for the local checks on the
+/// notebook, which file the real statements into a ledger of their own.
+pub async fn put(ledger: &Ledger, history: &History) -> anyhow::Result<()> {
     let mut tx = ledger.pool().begin().await?;
     clear(&mut tx).await?;
     write(&mut tx, history).await?;

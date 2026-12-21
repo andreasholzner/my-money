@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 
@@ -144,40 +144,17 @@ pub fn check(
     Ok(check)
 }
 
-/// Every statement in `folder` and the folders in it that the app
-/// recognizes and has an importer for, as it reads them; and how many PDFs
-/// it does not recognize as such, bank documents among them.
-pub fn read_folder(folder: &Path) -> anyhow::Result<(Vec<ReadStatement>, usize)> {
-    let mut files = Vec::new();
-    let mut folders = vec![folder.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in
-            std::fs::read_dir(&folder).with_context(|| format!("reading {}", folder.display()))?
-        {
-            let path = entry?.path();
-            if path.is_dir() {
-                folders.push(path);
-            } else if path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
-            {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
+/// Every statement among `pdfs` that the app recognizes and has an importer
+/// for, as it reads them; and how many PDFs it does not recognize as such,
+/// bank documents among them.
+pub fn read(pdfs: &[PathBuf]) -> anyhow::Result<(Vec<ReadStatement>, usize)> {
     let mut statements = Vec::new();
     let mut others = 0;
-    for path in files {
-        let pdf = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-        let recognized = recognize_statement(&pdf).zip(crate::import::read(&pdf));
-        match recognized {
+    for path in pdfs {
+        let pdf = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        match recognize_statement(&pdf).zip(crate::import::read(&pdf)) {
             Some((statement, reading)) => statements.push(ReadStatement {
-                file: path
-                    .strip_prefix(folder)
-                    .unwrap_or(&path)
-                    .display()
-                    .to_string(),
+                file: path.display().to_string(),
                 statement,
                 reading,
             }),
