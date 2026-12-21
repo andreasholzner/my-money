@@ -13,7 +13,7 @@ use my_money_types::{
 };
 
 use crate::archive;
-use crate::ledger::Ledger;
+use crate::ledger::{Changing, Ledger};
 use crate::recognition;
 
 /// GET [`my_money_types::TO_FILE_PATH`].
@@ -63,15 +63,14 @@ pub async fn pdf(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response 
 /// list to file, one uploaded by mistake, file and all; `409` for one that
 /// is filed.
 pub async fn delete(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response {
-    let deleted = async {
-        let _filing = ledger.filing().lock().await;
-        let Some(document) = archive::document(&ledger, id).await? else {
+    let deleted = ledger.change(async |ledger| {
+        let Some(document) = archive::document(ledger, id).await? else {
             return anyhow::Ok(StatusCode::NOT_FOUND);
         };
-        if !document.is_to_file(&crate::account_number::accounts(&ledger).await?) {
+        if !document.is_to_file(&crate::account_number::accounts(ledger).await?) {
             return Ok(StatusCode::CONFLICT);
         }
-        archive::remove_file(&ledger, &document.path, || async {
+        archive::remove_file(ledger, &document.path, || async {
             sqlx::query("DELETE FROM document WHERE id = ?")
                 .bind(id)
                 .execute(ledger.pool())
@@ -80,7 +79,7 @@ pub async fn delete(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
         })
         .await?;
         Ok(StatusCode::NO_CONTENT)
-    };
+    });
     match deleted.await {
         Ok(status) => status.into_response(),
         Err(error) => {
@@ -95,12 +94,11 @@ pub async fn delete(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
 /// `409` for a statement the app recognized, whose filing is read from it,
 /// and for one in the list already.
 pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response {
-    let sent_back = async {
-        let _filing = ledger.filing().lock().await;
-        let Some(document) = archive::document(&ledger, id).await? else {
+    let sent_back = ledger.change(async |ledger| {
+        let Some(document) = archive::document(ledger, id).await? else {
             return anyhow::Ok(StatusCode::NOT_FOUND);
         };
-        let accounts = crate::account_number::accounts(&ledger).await?;
+        let accounts = crate::account_number::accounts(ledger).await?;
         let Some((was, _)) = document.filed_under(&accounts) else {
             return Ok(StatusCode::CONFLICT);
         };
@@ -108,12 +106,12 @@ pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
             return Ok(StatusCode::CONFLICT);
         }
         let path = archive::free_path(
-            &ledger,
+            ledger,
             &archive::to_file_path(&document.sha256),
             Some(&document.path),
         )
         .await?;
-        archive::move_file(&ledger, &document.path, &path, || async {
+        archive::move_file(ledger, &document.path, &path, || async {
             sqlx::query(
                 "UPDATE document SET filing = NULL, bank = ?, account = ?, number = NULL, \
                                      iban = NULL, path = ? \
@@ -129,7 +127,7 @@ pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
         })
         .await?;
         Ok(StatusCode::NO_CONTENT)
-    };
+    });
     match sent_back.await {
         Ok(status) => status.into_response(),
         Err(error) => {
@@ -174,8 +172,20 @@ pub async fn file(
     }
 }
 
+/// Files the document `id` as the owner says. A statement filed under an
+/// account that takes its number is then imported like any (US-23), as the
+/// change ends.
 async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result<(), NotFiled>> {
-    let _filing = ledger.filing().lock().await;
+    ledger
+        .change(async |ledger| file_as_in(ledger, id, how).await)
+        .await
+}
+
+async fn file_as_in(
+    ledger: &Changing<'_>,
+    id: i64,
+    how: FileAs,
+) -> anyhow::Result<Result<(), NotFiled>> {
     let Some(document) = archive::document(ledger, id).await? else {
         return Ok(Err(NotFiled::NoSuchDocument));
     };
@@ -186,7 +196,7 @@ async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result
     if filed && document.is_read_statement() {
         return Ok(Err(NotFiled::Filed));
     }
-    let outcome = match how {
+    match how {
         FileAs::ByHand {
             bank,
             account,
@@ -209,13 +219,7 @@ async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result
             new_account(ledger, &document, &accounts, name.trim()).await
         }
         _ => Ok(Err(FilingProblem::Invalid.into())),
-    }?;
-    // A statement filed under an account that takes its number is then
-    // imported like any (US-23).
-    if outcome.is_ok() {
-        crate::import::catch_up_locked(ledger).await?;
     }
-    Ok(outcome)
 }
 
 /// Files a statement whose number belongs to no account under a new account
@@ -290,7 +294,7 @@ async fn new_account(
 /// named `name`, which has none and takes the statement's: its statements,
 /// this one and those to come, are filed under it by themselves.
 async fn under_account(
-    ledger: &Ledger,
+    ledger: &Changing<'_>,
     document: &archive::Document,
     accounts: &[crate::account_number::Account],
     name: &str,
@@ -848,6 +852,40 @@ mod tests {
             matches!(&lines[0].outcome, Outcome::Filed(f) if f.account.as_deref() == Some("DKB-Cash")),
             "{lines:?}"
         );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_account_taking_a_statements_number_takes_what_was_filed_by_hand_under_it_into_its_folder()
+     {
+        let app = app(&history(without_dkb())).await;
+        upload(&app, &[("brev.pdf", &bank_document())]).await;
+        let letter = id_of(&app, &bank_document()).await;
+        let by_hand = serde_json::json!({
+            "how": "by_hand",
+            "bank": "DKB",
+            "account": "DKB-Cash",
+            "kind": {"bank_document": {"date": "2025-02-20"}},
+        });
+        assert_eq!(file(&app, letter, by_hand).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(archive(&app).await, vec!["DKB/DKB-Cash/2025-02-20.pdf"]);
+        upload(&app, &[("dkb.pdf", &sample("dkb-new"))]).await;
+        let statement = id_of(&app, &sample("dkb-new")).await;
+
+        let under = serde_json::json!({"how": "under_account", "account": "DKB-Cash"});
+        assert_eq!(file(&app, statement, under).await.0, StatusCode::NO_CONTENT);
+
+        assert_eq!(
+            archive(&app).await,
+            vec![
+                "DKB/DE22120300001012345678/2023-07-05_2023-10-04.pdf",
+                "DKB/DE22120300001012345678/2025-02-20.pdf",
+            ]
+        );
+        // Put where it belongs, it stays there.
+        let before = archive(&app).await;
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        assert_eq!(archive(&app).await, before);
         app.ledger.close().await.unwrap();
     }
 

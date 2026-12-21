@@ -24,9 +24,10 @@ pub struct Ledger {
     db_path: PathBuf,
     archive_dir: PathBuf,
     created_at: OffsetDateTime,
-    /// Held while a document is filed (US-17), so that two uploads at once
-    /// cannot both file the same statement.
-    filing: std::sync::Arc<tokio::sync::Mutex<()>>,
+    /// Held through each [`Ledger::change`] (ADR-0009): so that two uploads
+    /// at once cannot both file the same statement (US-17), and no change
+    /// comes between one and bringing the archive and the import in step.
+    changing: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Ledger {
@@ -57,7 +58,7 @@ impl Ledger {
             db_path,
             archive_dir,
             created_at,
-            filing: Default::default(),
+            changing: Default::default(),
         })
     }
 
@@ -69,10 +70,25 @@ impl Ledger {
         &self.archive_dir
     }
 
-    /// The lock held while a document is filed, and while the conversion
-    /// replaces the accounts it is filed under.
-    pub(crate) fn filing(&self) -> &tokio::sync::Mutex<()> {
-        &self.filing
+    /// Makes a change to the accounts or the documents (ADR-0009): one at a
+    /// time, and once `change` succeeded, every document is put where it
+    /// belongs under the accounts as they are now and the import is brought
+    /// in step, before the next change may start. What `change` gives is
+    /// given back; if it fails, nothing more is done, and the next change
+    /// brings the archive and the import in step. A change with nothing in
+    /// it does only that.
+    pub async fn change<T>(
+        &self,
+        change: impl AsyncFnOnce(&Changing<'_>) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let changing = Changing {
+            ledger: self,
+            _one_at_a_time: self.changing.lock().await,
+        };
+        let changed = change(&changing).await?;
+        crate::archive::put_in_place(&changing).await?;
+        crate::import::catch_up(&changing).await?;
+        Ok(changed)
     }
 
     pub(crate) fn pool(&self) -> &SqlitePool {
@@ -105,6 +121,21 @@ impl Ledger {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+}
+
+/// The ledger while a [`Ledger::change`] is made: what needs no other change
+/// to come between takes it rather than the [`Ledger`].
+pub struct Changing<'a> {
+    ledger: &'a Ledger,
+    _one_at_a_time: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl std::ops::Deref for Changing<'_> {
+    type Target = Ledger;
+
+    fn deref(&self) -> &Ledger {
+        self.ledger
     }
 }
 

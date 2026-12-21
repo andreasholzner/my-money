@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::archive::{self, Document, NewDocument};
 use crate::import::{self, Import};
-use crate::ledger::Ledger;
+use crate::ledger::{Changing, Ledger};
 use crate::recognition::{self, Recognized, Statement};
 
 /// The most one batch may weigh: 50 statements of a few hundred kilobytes
@@ -69,18 +69,31 @@ pub async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Resu
     }
     let pdf = bytes.clone();
     let recognized = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?;
-    let statement = match &recognized {
-        Some(Recognized::Statement(statement)) => Some(statement),
-        _ => None,
-    };
 
     // One file at a time: what is already there is looked up and the new one
     // filed without another upload between them.
-    let _filing = ledger.filing().lock().await;
-    if let Some(outcome) = already_there(ledger, &sha256, statement).await? {
+    ledger
+        .change(async |ledger| file_in(ledger, file, &bytes, &sha256, &recognized).await)
+        .await
+}
+
+/// [`file_one`]'s filing of the document `bytes`, `recognized` as it is,
+/// within a change.
+async fn file_in(
+    ledger: &Changing<'_>,
+    file: &str,
+    bytes: &[u8],
+    sha256: &[u8],
+    recognized: &Option<Recognized>,
+) -> anyhow::Result<Outcome> {
+    let statement = match recognized {
+        Some(Recognized::Statement(statement)) => Some(statement),
+        _ => None,
+    };
+    if let Some(outcome) = already_there(ledger, sha256, statement).await? {
         return Ok(outcome);
     }
-    let path = match &recognized {
+    let path = match recognized {
         Some(Recognized::Statement(statement)) => {
             archive::statement_path(statement.bank.name(), &statement.iban, &statement.period)
         }
@@ -93,14 +106,14 @@ pub async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Resu
             &document.date,
             document.document_type,
         ),
-        None => archive::to_file_path(&sha256),
+        None => archive::to_file_path(sha256),
     };
     // A document filed by hand may be at that place already.
     let path = archive::free_path(ledger, &path, None).await?;
-    let new = match &recognized {
+    let new = match recognized {
         Some(Recognized::Statement(statement)) => NewDocument {
             uploaded_name: file,
-            sha256: &sha256,
+            sha256,
             filing: Some("read"),
             kind: Some("statement"),
             bank: Some(statement.bank.name()),
@@ -113,7 +126,7 @@ pub async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Resu
         },
         Some(Recognized::BankDocument(document)) => NewDocument {
             uploaded_name: file,
-            sha256: &sha256,
+            sha256,
             filing: Some("read"),
             kind: Some("bank_document"),
             bank: Some(document.bank.name()),
@@ -126,13 +139,13 @@ pub async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Resu
         },
         None => NewDocument {
             uploaded_name: file,
-            sha256: &sha256,
+            sha256,
             ..NewDocument::default()
         },
     };
-    archive::store(ledger, &path, &bytes, &new).await?;
+    archive::store(ledger, &path, bytes, &new).await?;
     let stored = sqlx::query_as::<_, Document>("SELECT * FROM document WHERE sha256 = ?")
-        .bind(&sha256)
+        .bind(sha256)
         .fetch_one(ledger.pool())
         .await?;
     Ok(

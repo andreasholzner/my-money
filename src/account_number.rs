@@ -17,8 +17,7 @@ use axum::{
 };
 use my_money_types::{AccountNumber, NumberProblem};
 
-use crate::archive;
-use crate::ledger::Ledger;
+use crate::ledger::{Changing, Ledger};
 
 /// An account of the ledger, with what its numbers need.
 #[derive(Debug, sqlx::FromRow)]
@@ -151,10 +150,10 @@ pub enum NotSet {
 }
 
 /// Gives the account `account_id` the number and IBAN `corrected`, trimmed,
-/// an empty one as none; refused if another account has either. The caller
-/// holds the filing lock: filing goes by the numbers.
+/// an empty one as none; refused if another account has either. Within a
+/// change: filing goes by the numbers.
 pub async fn give(
-    ledger: &Ledger,
+    ledger: &Changing<'_>,
     account_id: i64,
     corrected: AccountNumber,
 ) -> anyhow::Result<Result<(), NotSet>> {
@@ -199,51 +198,17 @@ fn taken<'a>(
 }
 
 /// Sets the account's number and IBAN; the documents filed by hand under it
-/// move to the folder of its new number, as filing them now would put them.
+/// move to the folder of its new number as the change ends, as its
+/// statements follow their numbers, their imported transactions with them
+/// (US-23).
 async fn set(
     ledger: &Ledger,
     account_id: i64,
     corrected: AccountNumber,
 ) -> anyhow::Result<Result<(), NotSet>> {
-    // Not while a document is filed: it goes by the numbers.
-    let _filing = ledger.filing().lock().await;
-    if let Err(not_set) = give(ledger, account_id, corrected).await? {
-        return Ok(Err(not_set));
-    }
-    let accounts = accounts(ledger).await?;
-    let account = accounts
-        .iter()
-        .find(|a| a.id == account_id)
-        .expect("the account is there still");
-    let by_hand: Vec<archive::Document> =
-        sqlx::query_as("SELECT * FROM document WHERE filing = 'by_hand' AND account = ?")
-            .bind(&account.name)
-            .fetch_all(ledger.pool())
-            .await?;
-    for document in by_hand {
-        let Some(filing) = document.filed_by_hand() else {
-            continue;
-        };
-        let path = archive::free_path(
-            ledger,
-            &archive::by_hand_path(&filing.bank, Some(account), &filing.kind),
-            Some(&document.path),
-        )
-        .await?;
-        archive::move_file(ledger, &document.path, &path, || async {
-            sqlx::query("UPDATE document SET path = ? WHERE id = ?")
-                .bind(&path)
-                .bind(document.id)
-                .execute(ledger.pool())
-                .await?;
-            Ok(())
-        })
-        .await?;
-    }
-    // Statements follow their numbers, their imported transactions with
-    // them (US-23).
-    crate::import::catch_up_locked(ledger).await?;
-    Ok(Ok(()))
+    ledger
+        .change(async |ledger| give(ledger, account_id, corrected).await)
+        .await
 }
 
 #[cfg(test)]

@@ -50,23 +50,25 @@ async fn replace_checked(
     ledger: &Ledger,
     upload: &Upload,
 ) -> anyhow::Result<Vec<crate::history::Difference>> {
-    // Not while a document is filed (US-19): filing reads the accounts and
-    // then writes them, which a conversion between would undo.
-    let _filing = ledger.filing().lock().await;
-    let mut tx = ledger.pool().begin().await?;
-    clear(&mut tx).await?;
-    write(&mut tx, &upload.history).await?;
-    let stored = figures(&mut tx).await?;
-    let differences = differences(&upload.figures, &stored);
-    if differences.is_empty() {
-        tx.commit().await?;
-        // The imported transactions went with the rest: the statements in
-        // the archive are read again (US-23).
-        crate::import::catch_up_locked(ledger).await?;
-    } else {
-        tx.rollback().await?;
-    }
-    Ok(differences)
+    // A change of its own (US-19): filing reads the accounts and then writes
+    // them, which a conversion between would undo. The imported transactions
+    // go with the rest: as the change ends, the statements in the archive
+    // are read again (US-23).
+    ledger
+        .change(async |ledger| {
+            let mut tx = ledger.pool().begin().await?;
+            clear(&mut tx).await?;
+            write(&mut tx, &upload.history).await?;
+            let stored = figures(&mut tx).await?;
+            let differences = differences(&upload.figures, &stored);
+            if differences.is_empty() {
+                tx.commit().await?;
+            } else {
+                tx.rollback().await?;
+            }
+            Ok(differences)
+        })
+        .await
 }
 
 /// What the history must keep to, beyond what the ledger's tables enforce,

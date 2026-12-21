@@ -12,7 +12,7 @@ use my_money_types::{DocumentType, Filing, Kind, OtherStatement, Period, Place, 
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::account_number::{Account, account_of, accounts, plain};
-use crate::ledger::Ledger;
+use crate::ledger::{Changing, Ledger};
 
 /// The archive's folder for documents not filed yet.
 const TO_FILE_FOLDER: &str = "to-file";
@@ -330,6 +330,50 @@ fn folder_name(name: &str) -> String {
     }
 }
 
+/// Puts every document where it belongs under the accounts as they are
+/// now (ADR-0009), at the end of each change to the ledger: one filed by
+/// hand under an account moves to the account's folder, which follows its
+/// number. Doing it again changes nothing.
+pub async fn put_in_place(ledger: &Changing<'_>) -> anyhow::Result<()> {
+    let accounts = accounts(ledger).await?;
+    let by_hand: Vec<Document> =
+        sqlx::query_as("SELECT * FROM document WHERE filing = 'by_hand' AND account IS NOT NULL")
+            .fetch_all(ledger.pool())
+            .await?;
+    for document in by_hand {
+        let Some((filing, Some(account))) = document.filed_under(&accounts) else {
+            continue;
+        };
+        let place = by_hand_path(&filing.bank, Some(account), &filing.kind);
+        if is_at(&document.path, &place) {
+            continue;
+        }
+        let path = free_path(ledger, &place, Some(&document.path)).await?;
+        move_file(ledger, &document.path, &path, || async {
+            sqlx::query("UPDATE document SET path = ? WHERE id = ?")
+                .bind(&path)
+                .bind(document.id)
+                .execute(ledger.pool())
+                .await?;
+            Ok(())
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+/// Whether a document at `path` is at `place`: there, or beside a document
+/// there already, as [`free_path`] puts it.
+fn is_at(path: &str, place: &str) -> bool {
+    let stem = place.strip_suffix(".pdf").unwrap_or(place);
+    path == place
+        || path
+            .strip_prefix(stem)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .and_then(|rest| rest.strip_suffix(".pdf"))
+            .is_some_and(|n| n.parse::<u32>().is_ok_and(|n| n >= 2))
+}
+
 /// `path`, or if a document is there already, the first of `name-2.pdf`,
 /// `name-3.pdf`, … that is free; a document's `own` path is free for it.
 pub async fn free_path(ledger: &Ledger, path: &str, own: Option<&str>) -> sqlx::Result<String> {
@@ -490,6 +534,15 @@ fn data_dir(ledger: &Ledger) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_document_beside_another_at_its_place_is_at_its_place() {
+        assert!(is_at("DNB/123/2025-02-20.pdf", "DNB/123/2025-02-20.pdf"));
+        assert!(is_at("DNB/123/2025-02-20-2.pdf", "DNB/123/2025-02-20.pdf"));
+        assert!(!is_at("DNB/123/2025-02-20-1.pdf", "DNB/123/2025-02-20.pdf"));
+        assert!(!is_at("DNB/123/2025-02-20-x.pdf", "DNB/123/2025-02-20.pdf"));
+        assert!(!is_at("DNB/Konto/2025-02-20.pdf", "DNB/123/2025-02-20.pdf"));
+    }
 
     #[test]
     fn a_name_that_cannot_be_a_folder_is_made_into_one() {

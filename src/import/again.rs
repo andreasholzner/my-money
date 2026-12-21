@@ -19,7 +19,7 @@ use my_money_types::{
 };
 
 use super::IMPORTERS;
-use super::store::read_again_locked;
+use super::store::read_statements_again;
 use crate::archive::{self, Document};
 use crate::language::Language;
 use crate::ledger::Ledger;
@@ -111,13 +111,16 @@ pub async fn read_again(State(ledger): State<Ledger>, language: Language) -> Res
 /// refiled; and gives what changed in the ledger and the archive. One that
 /// cannot be read from the archive stays as it was, still to read again.
 async fn read_all_again(ledger: &Ledger, language: Language) -> anyhow::Result<ReadAgain> {
-    let _filing = ledger.filing().lock().await;
-    let before = Snapshot::take(ledger, language).await?;
-    let mut again = recognize_again(ledger).await?;
-    again.extend(importer_changed(ledger).await?);
-    read_again_locked(ledger, &again).await?;
-    let after = Snapshot::take(ledger, language).await?;
-    Ok(after.changes_since(&before))
+    ledger
+        .change(async |ledger| {
+            let before = Snapshot::take(ledger, language).await?;
+            let mut again = recognize_again(ledger).await?;
+            again.extend(importer_changed(ledger).await?);
+            read_statements_again(ledger, &again).await?;
+            let after = Snapshot::take(ledger, language).await?;
+            Ok(after.changes_since(&before))
+        })
+        .await
 }
 
 /// Recognizes again each statement whose recognizer changed: one now read

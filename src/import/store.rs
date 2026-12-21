@@ -34,7 +34,7 @@ use super::{IMPORTERS, PrintedTransaction, Reading, StatementRead};
 use crate::account_number::Account;
 use crate::archive::{self, Document};
 use crate::history::LAST_DAY;
-use crate::ledger::Ledger;
+use crate::ledger::{Changing, Ledger};
 use crate::recognition::recognize_statement;
 
 /// What became of a statement read for import.
@@ -71,18 +71,14 @@ fn is_after_cutover(document: &Document) -> bool {
             .is_some_and(|end| end > LAST_DAY)
 }
 
-/// Imports the statement `document`, just filed, if it is due: the caller
-/// holds the filing lock. `None` if it is not due. Others it sets aside
-/// leave the ledger (US-27).
-pub async fn import_filed(ledger: &Ledger, document: &Document) -> anyhow::Result<Option<Import>> {
+/// Imports the statement `document`, just filed in the change being made,
+/// if it is due. `None` if it is not due. Others it sets aside leave the
+/// ledger (US-27).
+pub async fn import_filed(
+    ledger: &Changing<'_>,
+    document: &Document,
+) -> anyhow::Result<Option<Import>> {
     sync(ledger, Some(document.id), &HashSet::new()).await
-}
-
-/// Brings the imported transactions in line with the archive (see the
-/// module's documentation), taking the filing lock.
-pub async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
-    let _filing = ledger.filing().lock().await;
-    catch_up_locked(ledger).await
 }
 
 /// What was read of a statement, as far as catching up needs it.
@@ -95,23 +91,26 @@ struct ReadFor {
     problem: Option<String>,
 }
 
-/// [`catch_up`], for a caller that holds the filing lock already: once it
-/// has changed where statements are filed, before letting go of it. A
+/// Brings the imported transactions in line with the archive (see the
+/// module's documentation), at the end of each change to the ledger. A
 /// statement that cannot be read from the archive is left for the next
 /// time, without stopping the others.
-pub(crate) async fn catch_up_locked(ledger: &Ledger) -> anyhow::Result<()> {
+pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
     sync(ledger, None, &HashSet::new()).await.map(|_| ())
 }
 
-/// [`catch_up_locked`], reading the statements `again` once more from the
+/// [`catch_up`], reading the statements `again` once more from the
 /// archive (US-28), even where they are in the ledger already: their
 /// transactions stay where they print them still, with what the owner set
 /// on them.
-pub(super) async fn read_again_locked(ledger: &Ledger, again: &HashSet<i64>) -> anyhow::Result<()> {
+pub(super) async fn read_statements_again(
+    ledger: &Changing<'_>,
+    again: &HashSet<i64>,
+) -> anyhow::Result<()> {
     sync(ledger, None, again).await.map(|_| ())
 }
 
-/// [`catch_up_locked`]; and what became of the statement `uploaded`, if
+/// [`catch_up`]; and what became of the statement `uploaded`, if
 /// given and due, failing if it cannot be read. The statements `again`,
 /// if still due, are read again (US-28); one that cannot be read from the
 /// archive stays as it was.
@@ -1126,7 +1125,7 @@ mod tests {
         .await
         .unwrap();
 
-        super::catch_up(&app.ledger).await.unwrap();
+        app.ledger.change(async |_| Ok(())).await.unwrap();
 
         assert_eq!(
             transactions(&app, "DNB Sparekonto Pluss").await.rows.len(),
@@ -1193,7 +1192,7 @@ mod tests {
         .await
         .unwrap();
 
-        super::catch_up(&app.ledger).await.unwrap();
+        app.ledger.change(async |_| Ok(())).await.unwrap();
 
         assert_eq!(transactions(&app, "N26 Konto").await.rows.len(), 8);
         app.ledger.close().await.unwrap();
@@ -1250,7 +1249,7 @@ mod tests {
         .await
         .unwrap();
 
-        super::catch_up(&app.ledger).await.unwrap();
+        app.ledger.change(async |_| Ok(())).await.unwrap();
 
         assert_eq!(transactions(&app, "DKB-Cash").await.rows.len(), 1);
         app.ledger.close().await.unwrap();
@@ -1293,8 +1292,8 @@ mod tests {
             .unwrap();
         assert_eq!(transactions(&app, "DNB brukskonto").await.rows, vec![]);
 
-        super::catch_up(&app.ledger).await.unwrap();
-        super::catch_up(&app.ledger).await.unwrap();
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        app.ledger.change(async |_| Ok(())).await.unwrap();
 
         assert_eq!(transactions(&app, "DNB brukskonto").await.rows.len(), 18);
         app.ledger.close().await.unwrap();

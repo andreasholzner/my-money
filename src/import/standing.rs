@@ -466,7 +466,7 @@ mod tests {
             .execute(app.ledger.pool())
             .await
             .unwrap();
-        super::super::catch_up(&app.ledger).await.unwrap();
+        app.ledger.change(async |_| Ok(())).await.unwrap();
         // Covering it, but issued earlier: no correction of it.
         let earlier = changed_all(
             "n26",

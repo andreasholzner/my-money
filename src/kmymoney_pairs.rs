@@ -80,17 +80,18 @@ pub struct Taken {
 /// 422 naming an account or category the ledger does not have; then
 /// nothing changes.
 pub async fn take(State(ledger): State<Ledger>, Json(pairs): Json<Pairs>) -> Response {
-    // Not while a statement is imported: it may replace the transactions.
-    let _filing = ledger.filing().lock().await;
-    let result = async {
-        let mut tx = ledger.pool().begin().await?;
-        let taken = take_in(&mut tx, &pairs).await?;
-        if taken.is_ok() {
-            tx.commit().await?;
-        }
-        anyhow::Ok(taken)
-    }
-    .await;
+    // A change of its own: not while a statement is imported, which may
+    // replace the transactions.
+    let result = ledger
+        .change(async |ledger| {
+            let mut tx = ledger.pool().begin().await?;
+            let taken = take_in(&mut tx, &pairs).await?;
+            if taken.is_ok() {
+                tx.commit().await?;
+            }
+            Ok(taken)
+        })
+        .await;
     match result {
         Ok(Ok(taken)) => Json(taken).into_response(),
         Ok(Err(unknown)) => (StatusCode::UNPROCESSABLE_ENTITY, unknown).into_response(),
