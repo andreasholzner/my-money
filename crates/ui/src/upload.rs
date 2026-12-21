@@ -6,7 +6,7 @@
 //! way shows how far it is.
 
 use dioxus::prelude::*;
-use my_money_types::{Outcome, UploadLine};
+use my_money_types::{Outcome, StatementChange, UploadLine};
 use wasm_bindgen::JsCast;
 
 use crate::{Route, api, use_language};
@@ -131,6 +131,20 @@ pub fn UploadScreen() -> Element {
                         li { class: outcome_class(&line.outcome),
                             span { class: "file", {line.file.clone()} }
                             span { class: "outcome", {texts.outcome(language, &line.outcome)} }
+                            // Gone with what the owner set on them, as a
+                            // statement it replaced had them (US-41).
+                            if !line.gone.is_empty() {
+                                ul { class: "changes",
+                                    for gone in line.gone.iter() {
+                                        li {
+                                            {texts.statement_change(language, &StatementChange::Gone {
+                                                transaction: gone.transaction.clone(),
+                                                interpretation: Some(gone.interpretation.clone()),
+                                            })}
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

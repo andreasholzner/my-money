@@ -4,15 +4,16 @@
 
 use gloo_net::http::Request;
 use my_money_types::{
-    ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, Check, DEVICE_PATH, Device,
-    FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements, MISSING_PATH, MissingStatements,
-    NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview, PAYEE_LIST_PATH,
-    PAYEES_PATH, PayeeChoice, PayeeList, PayeeMerge, PayeeName, Payees, READ_AGAIN_PATH,
-    REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH,
-    STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo,
-    ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload,
-    Version, accepted_path, account_number_path, dismiss_path, document_path, filing_path,
-    payee_merge_path, payee_name_path, payee_path, transactions_path,
+    ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, CategoryChoice,
+    CategoryChoices, CategorySet, Check, DEVICE_PATH, Device, FLAGGED_PATH, FileAs, FilingProblem,
+    FlaggedStatements, MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported,
+    NumberProblem, OVERVIEW_PATH, Overview, PAYEE_LIST_PATH, PAYEES_PATH, PayeeChoice, PayeeList,
+    PayeeMerge, PayeeName, Payees, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain,
+    Review, ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH,
+    TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage,
+    TransactionQuery, UPLOAD_FIELD, Upload, Version, accepted_path, account_number_path,
+    category_path, dismiss_path, document_path, filing_path, payee_merge_path, payee_name_path,
+    payee_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -113,6 +114,26 @@ pub async fn choose_payee(row_id: i64, name: &str) -> Result<String, Failed> {
     checked(&response)?;
     let chosen: PayeeChoice = response.json().await.map_err(|_| Failed)?;
     Ok(chosen.name)
+}
+
+/// The categories to choose from for the transaction of the row `row_id`
+/// (US-41).
+pub async fn category_choices(row_id: i64) -> Result<CategoryChoices, Failed> {
+    get(&category_path(row_id)).await
+}
+
+/// Sets the category of the transaction of the row `row_id` (US-41): its
+/// name as set.
+pub async fn choose_category(row_id: i64, category_id: i64) -> Result<String, Failed> {
+    let response = Request::put(&category_path(row_id))
+        .json(&CategoryChoice { category_id })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)?;
+    let set: CategorySet = response.json().await.map_err(|_| Failed)?;
+    Ok(set.name)
 }
 
 /// The payees with their number of transactions (US-37).

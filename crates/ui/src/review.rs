@@ -6,6 +6,7 @@
 use dioxus::prelude::*;
 use my_money_types::{ReviewGroup, ReviewRow};
 
+use crate::category::CategoryPicker;
 use crate::{Route, api, use_language};
 
 /// The list, read when the screen opens and after each confirmation.
@@ -97,6 +98,7 @@ fn Group(group: ReviewGroup, confirmed: EventHandler) -> Element {
                         proposed: row.proposed.and_then(|id| {
                             group.proposals.iter().find(|proposal| proposal.category_id == id).map(|proposal| proposal.category.clone())
                         }),
+                        set: move |_| confirmed.call(()),
                     }
                 }
             }
@@ -105,10 +107,13 @@ fn Group(group: ReviewGroup, confirmed: EventHandler) -> Element {
 }
 
 /// A transaction to review, leading to its row on its account; with the
-/// category `proposed` for it, if one is.
+/// category `proposed` for it, if one is. Its category is set here too
+/// (US-41): `set` is called once it is.
 #[component]
-fn Row(row: ReviewRow, proposed: Option<String>) -> Element {
+fn Row(row: ReviewRow, proposed: Option<String>, set: EventHandler) -> Element {
     let (language, texts) = use_language();
+    let mut picking = use_signal(|| false);
+    let id = row.id;
     let text = row
         .statement_text
         .as_deref()
@@ -125,6 +130,24 @@ fn Row(row: ReviewRow, proposed: Option<String>) -> Element {
                     span { class: "proposed", "{texts.proposed}: {category}" }
                 }
                 span { class: "amount", {language.format_money(row.amount, &row.currency)} }
+            }
+            button {
+                r#type: "button",
+                class: "choose-category",
+                "aria-expanded": if picking() { "true" } else { "false" },
+                onclick: move |_| picking.toggle(),
+                {texts.choose_category}
+            }
+            if picking() {
+                CategoryPicker {
+                    row_id: id,
+                    done: move |chosen: Option<String>| {
+                        picking.set(false);
+                        if chosen.is_some() {
+                            set.call(());
+                        }
+                    },
+                }
             }
         }
     }

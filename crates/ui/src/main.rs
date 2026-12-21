@@ -10,6 +10,7 @@ use wasm_bindgen::{JsCast, closure::Closure};
 mod account;
 mod api;
 mod archive;
+mod category;
 mod flagged;
 mod missing;
 mod not_imported;

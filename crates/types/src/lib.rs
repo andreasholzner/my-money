@@ -244,6 +244,68 @@ pub struct PayeeMerge {
     pub into: i64,
 }
 
+/// Where the category of one transaction is set (US-41), by the id of one
+/// of its rows: a `GET` answers the [`CategoryChoices`] for it, in the
+/// device's language; a `PUT` of a [`CategoryChoice`] sets it as the
+/// owner's, answered with the [`CategorySet`]. `404` if there is no such
+/// row or category, `422` if the transaction is a transfer or split.
+pub const CATEGORY_ROUTE: &str = "/api/rows/{row_id}/category";
+
+/// [`CATEGORY_ROUTE`] for one row.
+pub fn category_path(row_id: i64) -> String {
+    CATEGORY_ROUTE.replace("{row_id}", &row_id.to_string())
+}
+
+/// The categories to choose from for one transaction: those used most for
+/// its payee first, then those used most overall, then all of them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CategoryChoices {
+    /// The ids of the categories used most for the transaction's payee,
+    /// most used first; none for an intermediary without a named party
+    /// (US-36).
+    pub for_payee: Vec<i64>,
+    /// The ids of the categories used most overall, most used first, those
+    /// for the payee left out.
+    pub most_used: Vec<i64>,
+    /// Every category, as a tree: each followed by its subcategories, by
+    /// name in the device's language.
+    pub categories: Vec<CategoryOption>,
+}
+
+/// A category to choose.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryOption {
+    pub id: i64,
+    /// `Parent › Name` in the device's language.
+    pub name: String,
+    /// The same in the other language, which a search finds it by too.
+    pub other_name: String,
+    /// How deep it is in the tree: 0 at the top.
+    pub depth: usize,
+}
+
+impl CategoryOption {
+    /// Whether a search for `search` finds it: in either language,
+    /// whatever the case.
+    pub fn found_by(&self, search: &str) -> bool {
+        let search = search.trim().to_lowercase();
+        self.name.to_lowercase().contains(&search)
+            || self.other_name.to_lowercase().contains(&search)
+    }
+}
+
+/// The category chosen for a transaction.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategoryChoice {
+    pub category_id: i64,
+}
+
+/// The category set, named `Parent › Name` in the device's language.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CategorySet {
+    pub name: String,
+}
+
 /// The transactions to review (US-40): a `GET` answers [`Review`].
 pub const REVIEW_PATH: &str = "/api/review";
 
@@ -994,6 +1056,17 @@ pub struct UploadLine {
     /// The file's name, as the device had it.
     pub file: String,
     pub outcome: Outcome,
+    /// The transactions of a statement it replaced (US-27) that are gone
+    /// from the ledger, carrying what the owner had set on them (US-41).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<GoneTransaction>,
+}
+
+/// A transaction gone from the ledger, and what the owner had set on it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GoneTransaction {
+    pub transaction: ReadTransaction,
+    pub interpretation: Interpretation,
 }
 
 /// What became of one uploaded file.

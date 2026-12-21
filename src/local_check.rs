@@ -13,6 +13,7 @@ use axum::body::Bytes;
 use my_money_types::{Kind, Outcome, Place};
 
 use crate::history::{Account, History, LAST_DAY};
+use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recognition::{self, Recognized};
 use crate::statements::file_one;
@@ -67,7 +68,14 @@ impl Trial {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        file_one(&self.ledger, &name, Bytes::copy_from_slice(bytes)).await
+        let (outcome, _) = file_one(
+            &self.ledger,
+            Language::default(),
+            &name,
+            Bytes::copy_from_slice(bytes),
+        )
+        .await?;
+        Ok(outcome)
     }
 
     async fn close(self) -> anyhow::Result<()> {

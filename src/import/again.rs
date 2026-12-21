@@ -14,8 +14,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{
-    Facts, Filing, Interpretation, Money, ReadAgain, ReadTransaction, StatementChange,
-    StatementChanged, ToReadAgain,
+    Facts, Filing, GoneTransaction, Interpretation, Money, ReadAgain, ReadTransaction,
+    StatementChange, StatementChanged, ToReadAgain,
 };
 
 use super::IMPORTERS;
@@ -280,70 +280,7 @@ impl Snapshot {
             })
             .collect();
 
-        let rows: Vec<LegRow> = sqlx::query_as(
-            "SELECT leg.id, leg.txn_id, leg.document_id, txn.date, leg.amount, account.currency, \
-                    leg.statement_text, \
-                    CASE WHEN txn.payee_derived = 0 THEN payee.name END AS payee, \
-                    leg.date_of_use, leg.value_date, \
-                    leg.other_party, leg.kind, leg.bank_category, leg.iban, leg.bic, \
-                    leg.reference, leg.original_amount, leg.original_currency, \
-                    leg.exchange_rate, leg.card_fee, leg.archive_reference \
-             FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
-                  LEFT JOIN payee ON payee.id = txn.payee_id \
-             WHERE leg.document_id IS NOT NULL",
-        )
-        .fetch_all(ledger.pool())
-        .await?;
-        let name_column = match language {
-            Language::German => "name_de",
-            Language::Norwegian => "name_no",
-        };
-        let splits: Vec<(i64, Option<String>, String)> = sqlx::query_as(&format!(
-            "SELECT split.txn_id, parent.{name_column}, category.{name_column} \
-             FROM split JOIN category ON category.id = split.category_id \
-                  LEFT JOIN category AS parent ON parent.id = category.parent_id \
-             WHERE split.txn_id IN (SELECT txn_id FROM leg WHERE document_id IS NOT NULL) \
-               AND (split.origin IS NULL OR split.origin NOT IN (?, ?)) \
-             ORDER BY split.id"
-        ))
-        // A category the app came to itself (US-38, US-39) is nothing the
-        // owner set.
-        .bind(AUTOMATIC_ORIGIN)
-        .bind(PROPOSED_ORIGIN)
-        .fetch_all(ledger.pool())
-        .await?;
-        let legs = rows
-            .into_iter()
-            .map(|row| {
-                let categories: Vec<String> = splits
-                    .iter()
-                    .filter(|(txn, _, _)| *txn == row.txn_id)
-                    .map(|(_, parent, name)| match parent {
-                        Some(parent) => format!("{parent} › {name}"),
-                        None => name.clone(),
-                    })
-                    .collect();
-                let interpretation =
-                    (row.payee.is_some() || !categories.is_empty()).then(|| Interpretation {
-                        payee: row.payee.clone(),
-                        categories,
-                    });
-                (
-                    row.id,
-                    LegState {
-                        document: row.document_id,
-                        transaction: ReadTransaction {
-                            date: row.date.clone(),
-                            amount: row.amount,
-                            currency: row.currency.clone(),
-                            statement_text: row.statement_text.clone(),
-                            facts: row.facts(),
-                        },
-                        interpretation,
-                    },
-                )
-            })
-            .collect();
+        let legs = imported_legs(ledger, language).await?;
         Ok(Snapshot { statements, legs })
     }
 
@@ -415,6 +352,116 @@ impl Snapshot {
         ReadAgain {
             statements: statements.into_iter().map(|(_, s)| s).collect(),
         }
+    }
+}
+
+/// Every transaction imported from a statement, by its leg's id, with what
+/// the owner set on it, categories named in `language`.
+async fn imported_legs(
+    ledger: &Ledger,
+    language: Language,
+) -> anyhow::Result<HashMap<i64, LegState>> {
+    let rows: Vec<LegRow> = sqlx::query_as(
+        "SELECT leg.id, leg.txn_id, leg.document_id, txn.date, leg.amount, account.currency, \
+                leg.statement_text, \
+                CASE WHEN txn.payee_derived = 0 THEN payee.name END AS payee, \
+                leg.date_of_use, leg.value_date, \
+                leg.other_party, leg.kind, leg.bank_category, leg.iban, leg.bic, \
+                leg.reference, leg.original_amount, leg.original_currency, \
+                leg.exchange_rate, leg.card_fee, leg.archive_reference \
+         FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
+              LEFT JOIN payee ON payee.id = txn.payee_id \
+         WHERE leg.document_id IS NOT NULL",
+    )
+    .fetch_all(ledger.pool())
+    .await?;
+    let name_column = match language {
+        Language::German => "name_de",
+        Language::Norwegian => "name_no",
+    };
+    let splits: Vec<(i64, Option<String>, String)> = sqlx::query_as(&format!(
+        "SELECT split.txn_id, parent.{name_column}, category.{name_column} \
+         FROM split JOIN category ON category.id = split.category_id \
+              LEFT JOIN category AS parent ON parent.id = category.parent_id \
+         WHERE split.txn_id IN (SELECT txn_id FROM leg WHERE document_id IS NOT NULL) \
+           AND (split.origin IS NULL OR split.origin NOT IN (?, ?)) \
+         ORDER BY split.id"
+    ))
+    // A category the app came to itself (US-38, US-39) is nothing the
+    // owner set.
+    .bind(AUTOMATIC_ORIGIN)
+    .bind(PROPOSED_ORIGIN)
+    .fetch_all(ledger.pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let categories: Vec<String> = splits
+                .iter()
+                .filter(|(txn, _, _)| *txn == row.txn_id)
+                .map(|(_, parent, name)| match parent {
+                    Some(parent) => format!("{parent} › {name}"),
+                    None => name.clone(),
+                })
+                .collect();
+            let interpretation =
+                (row.payee.is_some() || !categories.is_empty()).then(|| Interpretation {
+                    payee: row.payee.clone(),
+                    categories,
+                });
+            (
+                row.id,
+                LegState {
+                    document: row.document_id,
+                    transaction: ReadTransaction {
+                        date: row.date.clone(),
+                        amount: row.amount,
+                        currency: row.currency.clone(),
+                        statement_text: row.statement_text.clone(),
+                        facts: row.facts(),
+                    },
+                    interpretation,
+                },
+            )
+        })
+        .collect())
+}
+
+/// What the owner set on the transactions imported from statements, at one
+/// moment: to tell those gone since carrying it, when a later statement
+/// replaces one (US-27, US-41).
+pub struct Interpreted(HashMap<i64, LegState>);
+
+impl Interpreted {
+    pub async fn take(ledger: &Ledger, language: Language) -> anyhow::Result<Interpreted> {
+        let mut legs = imported_legs(ledger, language).await?;
+        legs.retain(|_, leg| leg.interpretation.is_some());
+        Ok(Interpreted(legs))
+    }
+
+    /// Those gone from the ledger by now, by date.
+    pub async fn gone_since(self, ledger: &Ledger) -> anyhow::Result<Vec<GoneTransaction>> {
+        let there: HashSet<i64> = sqlx::query_scalar("SELECT id FROM leg")
+            .fetch_all(ledger.pool())
+            .await?
+            .into_iter()
+            .collect();
+        let mut gone: Vec<(i64, GoneTransaction)> = self
+            .0
+            .into_iter()
+            .filter(|(id, _)| !there.contains(id))
+            .filter_map(|(id, leg)| {
+                Some((
+                    id,
+                    GoneTransaction {
+                        transaction: leg.transaction,
+                        interpretation: leg.interpretation?,
+                    },
+                ))
+            })
+            .collect();
+        gone.sort_by(|(a, x), (b, y)| (&x.transaction.date, a).cmp(&(&y.transaction.date, b)));
+        Ok(gone.into_iter().map(|(_, gone)| gone).collect())
     }
 }
 

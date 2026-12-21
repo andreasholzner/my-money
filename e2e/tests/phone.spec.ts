@@ -65,7 +65,9 @@ test("at phone width a purchase opens for its statement text, but not for its on
   await expect(purchase.locator(".payee")).toHaveText("Rema 1000");
 
   expect(await opens(purchase.locator(".line"))).toBe(true);
-  await purchase.locator(".line").tap();
+  // Its category is the button that sets it (US-41): the rest of the line
+  // opens it.
+  await purchase.locator(".line .payee").tap();
   await expect(purchase.locator(".details .statement-text")).toHaveText("REMA 1000 OSLO");
   await expect(purchase.locator(".details .splits")).toHaveCount(0);
 });

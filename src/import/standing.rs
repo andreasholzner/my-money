@@ -105,10 +105,12 @@ pub fn set_aside(candidates: &[Candidate]) -> HashMap<i64, SetAside> {
 #[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use crate::test_app::*;
+    use axum::http::StatusCode;
     use my_money_types::{
-        ArchivedDocument, ImportProblem, NOT_IMPORTED_PATH, NotImported, OtherStatement, Outcome,
-        Overview, Period, StatementImport, THINGS_TO_DO_PATH, ThingToDo, ThingsToDo,
-        TransactionPage, document_path, transactions_path,
+        ArchivedDocument, GoneTransaction, ImportProblem, Interpretation, NOT_IMPORTED_PATH,
+        NotImported, OtherStatement, Outcome, Overview, Period, ReadTransaction, StatementImport,
+        THINGS_TO_DO_PATH, ThingToDo, ThingsToDo, TransactionPage, document_path,
+        transactions_path,
     };
 
     /// DNB's January statement, issued on 31.01.2025.
@@ -285,6 +287,53 @@ mod tests {
             .find(|row| row.amount == 42_683_21)
             .unwrap();
         assert_eq!(after.category, categorized);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_transaction_gone_with_what_the_owner_set_on_it_is_shown_on_the_uploads_line() {
+        let app = app(&history(accounts())).await;
+        upload(&app, &[("januar.pdf", &january())]).await;
+        let restaurant = sqlx::query(
+            "INSERT INTO category (name_de, name_no) VALUES ('Restaurant', 'Restaurant')",
+        )
+        .execute(app.ledger.pool())
+        .await
+        .unwrap()
+        .last_insert_rowid();
+        let cafe = transactions(&app, "DNB brukskonto")
+            .await
+            .rows
+            .into_iter()
+            .find(|row| row.statement_text.as_deref() == Some("Visa\nBlaa Rock Cafe AS"))
+            .unwrap();
+        let response = request(
+            &app,
+            "PUT",
+            &my_money_types::category_path(cafe.id),
+            Some(&serde_json::json!({ "category_id": restaurant })),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let lines = upload(&app, &[("rettet.pdf", &december_and_january())]).await;
+
+        assert_eq!(
+            lines[0].gone,
+            [GoneTransaction {
+                transaction: ReadTransaction {
+                    date: cafe.date.clone(),
+                    amount: cafe.amount,
+                    currency: "NOK".into(),
+                    statement_text: cafe.statement_text.clone(),
+                    facts: cafe.facts.clone(),
+                },
+                interpretation: Interpretation {
+                    payee: None,
+                    categories: vec!["Restaurant".into()],
+                },
+            }]
+        );
         app.ledger.close().await.unwrap();
     }
 

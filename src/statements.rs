@@ -9,11 +9,12 @@ use axum::{
     extract::{Multipart, State},
     response::{IntoResponse, Response},
 };
-use my_money_types::{Outcome, Place, Refusal, UPLOAD_FIELD, Upload, UploadLine};
+use my_money_types::{GoneTransaction, Outcome, Place, Refusal, UPLOAD_FIELD, Upload, UploadLine};
 use sha2::{Digest, Sha256};
 
 use crate::archive::{self, Recorded, Source};
-use crate::import::{self, Import};
+use crate::import::{self, Import, Interpreted};
+use crate::language::Language;
 use crate::ledger::{Changing, Ledger};
 use crate::recognition::{self, Recognized};
 
@@ -23,7 +24,11 @@ pub const BODY_LIMIT: usize = 256 * 1024 * 1024;
 
 /// POST [`my_money_types::STATEMENTS_PATH`]: takes every file of the batch
 /// in turn, each on its own: one that fails does not stop the others.
-pub async fn upload(State(ledger): State<Ledger>, mut multipart: Multipart) -> Response {
+pub async fn upload(
+    State(ledger): State<Ledger>,
+    language: Language,
+    mut multipart: Multipart,
+) -> Response {
     let mut lines = Vec::new();
     loop {
         let field = match multipart.next_field().await {
@@ -42,14 +47,18 @@ pub async fn upload(State(ledger): State<Ledger>, mut multipart: Multipart) -> R
             Ok(bytes) => bytes,
             Err(error) => return (error.status(), error.body_text()).into_response(),
         };
-        let outcome = match file_one(&ledger, &file, bytes).await {
-            Ok(outcome) => outcome,
+        let (outcome, gone) = match file_one(&ledger, language, &file, bytes).await {
+            Ok(filed) => filed,
             Err(error) => {
                 tracing::error!("Filing the uploaded {file:?} failed: {error:#}");
-                Outcome::Refused(Refusal::NotStored)
+                (Outcome::Refused(Refusal::NotStored), Vec::new())
             }
         };
-        lines.push(UploadLine { file, outcome });
+        lines.push(UploadLine {
+            file,
+            outcome,
+            gone,
+        });
     }
     Json(Upload { lines }).into_response()
 }
@@ -58,15 +67,22 @@ pub async fn upload(State(ledger): State<Ledger>, mut multipart: Multipart) -> R
 /// or bank document under the account with its number, or into the list to
 /// file if no account has it; a bank document that names no account under
 /// its bank (US-21); anything else into the list to file (US-19). Unless it
-/// is kept already.
-pub async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Result<Outcome> {
+/// is kept already. With it, the transactions of a statement it replaced
+/// that are gone carrying what the owner set on them (US-41), categories
+/// named in `language`.
+pub async fn file_one(
+    ledger: &Ledger,
+    language: Language,
+    file: &str,
+    bytes: Bytes,
+) -> anyhow::Result<(Outcome, Vec<GoneTransaction>)> {
     if !is_pdf(&bytes) {
-        return Ok(Outcome::Refused(Refusal::NotPdf));
+        return Ok((Outcome::Refused(Refusal::NotPdf), Vec::new()));
     }
     let sha256 = Sha256::digest(&bytes).to_vec();
     // The same bytes are the same document: not recognized again.
     if let Some(placed) = archive::with_hash(ledger, &sha256).await? {
-        return Ok(already_there(placed));
+        return Ok((already_there(placed), Vec::new()));
     }
     let pdf = bytes.clone();
     let recognized = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?;
@@ -74,7 +90,12 @@ pub async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Resu
     // One file at a time: what is already there is looked up and the new one
     // filed without another upload between them.
     ledger
-        .change(async |ledger| file_in(ledger, file, &bytes, &sha256, &recognized).await)
+        .change(async |ledger| {
+            let before = Interpreted::take(ledger, language).await?;
+            let outcome = file_in(ledger, file, &bytes, &sha256, &recognized).await?;
+            let gone = before.gone_since(ledger).await?;
+            Ok((outcome, gone))
+        })
         .await
 }
 
@@ -170,6 +191,7 @@ mod tests {
                     filing: dnb_current(),
                     transactions: 18
                 },
+                gone: Vec::new(),
             }]
         );
         assert_eq!(archive(&app).await.len(), 1);
@@ -180,6 +202,7 @@ mod tests {
         UploadLine {
             file: file.into(),
             outcome,
+            gone: Vec::new(),
         }
     }
 

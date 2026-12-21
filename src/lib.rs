@@ -8,6 +8,7 @@ pub mod archive;
 pub mod auth;
 pub mod backup;
 pub mod categorize;
+pub mod category;
 pub mod config;
 pub mod conversion;
 pub mod convert;

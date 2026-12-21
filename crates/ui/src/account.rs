@@ -7,9 +7,10 @@
 use dioxus::prelude::*;
 use my_money_types::{
     AccountNumber, AccountSummary, Categorized, Facts, Guess, Language, Line, NumberProblem,
-    TransactionQuery, TransactionRow,
+    SplitLine, TransactionQuery, TransactionRow,
 };
 
+use crate::category::CategoryPicker;
 use crate::flagged::AccountFlags;
 use crate::texts::Texts;
 use crate::{Route, api, use_language, use_line};
@@ -52,6 +53,8 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     let mut loading = use_signal(|| true);
     let mut failed = use_signal(|| false);
     let mut open = use_signal(|| None::<i64>);
+    // The row whose category is being chosen (US-41).
+    let mut picking = use_signal(|| None::<i64>);
     let mut editing_number = use_signal(|| false);
     // Only the answer to the latest request counts: typing a search sends
     // one per letter.
@@ -219,6 +222,26 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     open: open() == Some(row.id),
                     chosen: at == Some(row.id),
                     ontoggle: move |id: i64| open.set(if open() == Some(id) { None } else { Some(id) }),
+                    picking: picking() == Some(row.id),
+                    onpick: move |id: Option<i64>| picking.set(id),
+                    // Set by the owner (US-41): this row alone changes; the
+                    // others' guesses follow on the next load.
+                    oncategory: {
+                        let currency = currency.clone();
+                        move |(id, name): (i64, String)| {
+                            picking.set(None);
+                            if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
+                                row.splits = vec![SplitLine {
+                                    category: name.clone(),
+                                    amount: row.amount,
+                                    currency: currency.clone(),
+                                }];
+                                row.category = Categorized::One { name };
+                                row.category_guess = None;
+                                row.category_from_kmymoney = false;
+                            }
+                        }
+                    },
                     // Set by hand (US-36): this row alone changes.
                     onpayee: move |(id, payee): (i64, String)| {
                         if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
@@ -331,6 +354,12 @@ fn Row(
     ontoggle: EventHandler<i64>,
     /// The row's payee set by hand, with the row's id.
     onpayee: EventHandler<(i64, String)>,
+    /// Whether its category is being chosen (US-41).
+    picking: bool,
+    /// The row whose category to choose, `None` to stop choosing.
+    onpick: EventHandler<Option<i64>>,
+    /// The row's category set by the owner, with the row's id.
+    oncategory: EventHandler<(i64, String)>,
 ) -> Element {
     let (language, texts) = use_language();
     let line = use_line();
@@ -382,11 +411,41 @@ fn Row(
                     span { class: "text", {one_line(row.statement_text_of_its_own())} }
                 }
                 span { class: "amount", {language.format_decimal(row.amount, 2)} }
-                span { class: "category", {category(&row, line, texts)} }
+                // The category is what sets it (US-41), on any transaction
+                // that may have one: not a transfer, nor a split (US-42).
+                if choosable(&row) {
+                    button {
+                        r#type: "button",
+                        class: "category",
+                        title: texts.change_category,
+                        "aria-expanded": if picking { "true" } else { "false" },
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            onpick.call(if picking { None } else { Some(id) });
+                        },
+                        onkeydown: move |event| event.stop_propagation(),
+                        if row.category == Categorized::None {
+                            span { class: "choose", {texts.choose_category} }
+                        } else {
+                            {category(&row, line, texts)}
+                        }
+                    }
+                } else {
+                    span { class: "category", {category(&row, line, texts)} }
+                }
                 span { class: "balance", {language.format_decimal(row.balance, 2)} }
                 // Its statement does not add up (US-34).
                 if row.possibly_changing {
                     span { class: "possibly-changing", title: texts.possibly_changing_explained, "⚠ {texts.possibly_changing}" }
+                }
+            }
+            if picking {
+                CategoryPicker {
+                    row_id: id,
+                    done: move |set: Option<String>| match set {
+                        Some(name) => oncategory.call((id, name)),
+                        None => onpick.call(None),
+                    },
                 }
             }
             if open {
@@ -394,6 +453,12 @@ fn Row(
             }
         }
     }
+}
+
+/// Whether the owner may set the row's category (US-41): not a transfer's,
+/// which has none, nor a split's, changed as parts (US-42).
+fn choosable(row: &TransactionRow) -> bool {
+    row.transfer.is_none() && !matches!(row.category, Categorized::Split { .. })
 }
 
 /// A statement text of several lines on one line.

@@ -200,6 +200,33 @@ body:has(.transactions) { max-width: 80rem; }
 .review .rows .text, .review .rows .account { color: #666; font-size: 0.9em; overflow-wrap: anywhere; }
 .review .rows .proposed { color: #666; font-size: 0.85em; font-style: italic; }
 
+/* Setting a category (US-41): the category on a line is the button that
+   opens the picker under it, looking like the text it is; the picker's
+   choices are buttons big enough for a finger. */
+.transactions button.category {
+  font: inherit; color: #555; background: none; border: 0; padding: 0; text-align: left;
+  cursor: pointer; min-height: 1.5rem; overflow-wrap: anywhere; justify-self: start;
+}
+.transactions button.category:hover, .transactions button.category:focus-visible { text-decoration: underline; }
+.transactions button.category .choose { color: #1a5fb4; font-size: 0.9em; }
+.category-picker { padding: 0.5rem 0 0.75rem 1rem; background: #f3f7fb; border-bottom: 1px solid #eee; }
+.category-picker h3 { font-size: 0.9em; margin: 0.5rem 0 0.25rem; color: #555; }
+.category-picker .category-quick { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.category-picker button { padding: 0.25rem 0.75rem; min-height: 2.25rem; }
+.category-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+.category-search input { padding: 0.5rem; min-width: 0; flex: 1 1 12rem; max-width: 24rem; }
+.category-tree { list-style: none; padding: 0; margin: 0; max-height: 50vh; overflow-y: auto; }
+.category-tree button { width: 100%; max-width: 24rem; text-align: left; background: none; border: 0; border-bottom: 1px solid #e4e4e4; }
+.category-tree button:hover, .category-tree button:focus-visible { background: #e3edf7; }
+.category-tree .depth-1 { padding-left: 1.75rem; }
+.category-tree .depth-2 { padding-left: 2.75rem; }
+.category-tree .depth-3 { padding-left: 3.75rem; }
+.category-picker [role="alert"] { color: #b3261e; }
+.category-picker .buttons { margin-top: 0.5rem; }
+.review .rows > li { padding-bottom: 0.25rem; }
+.review .choose-category { padding: 0.25rem 0.75rem; min-height: 2.25rem; }
+.upload-lines .changes { margin: 0.25rem 0 0; padding-left: 1.2rem; font-size: 0.95em; }
+
 /* The phone: each transaction in two lines, date, payee and amount first,
    category and balance below. */
 @media (max-width: 40rem) {

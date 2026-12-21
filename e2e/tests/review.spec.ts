@@ -2,8 +2,9 @@
 // line of the things to do is in to-file.spec.ts, which dismisses it); a
 // group's proposal confirmed with one tap; a transaction leads to its row
 // on its account; the account shows only the automatic categories when
-// filtered. Runs after the payees (US-36, US-37),
-// last, as it changes payees and categories of the statements uploaded.
+// filtered. Runs after the payees (US-36, US-37), as it changes payees and
+// categories of the statements uploaded; only setting categories (US-41)
+// comes after it.
 import { expect, type Page, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
 

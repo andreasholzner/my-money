@@ -68,7 +68,11 @@ pub async fn read(ledger: &Ledger, language: Language) -> anyhow::Result<Review>
     .fetch_all(ledger.pool())
     .await?;
 
-    let names = category_names(ledger, language).await?;
+    let names: HashMap<i64, String> = crate::category::names(ledger, language)
+        .await?
+        .into_iter()
+        .map(|(id, (name, _))| (id, name))
+        .collect();
     let mut groups: Vec<ReviewGroup> = Vec::new();
     let mut payees: Vec<Option<i64>> = Vec::new();
     for row in rows {
@@ -176,34 +180,6 @@ struct ToReview {
     payee: Option<String>,
     payee_intermediary: bool,
     proposed: Option<i64>,
-}
-
-/// Every category's name in `language`: `Parent › Name` for one with a
-/// parent.
-async fn category_names(
-    ledger: &Ledger,
-    language: Language,
-) -> anyhow::Result<HashMap<i64, String>> {
-    let column = match language {
-        Language::German => "name_de",
-        Language::Norwegian => "name_no",
-    };
-    let names: Vec<(i64, Option<String>, String)> = sqlx::query_as(&format!(
-        "SELECT category.id, parent.{column}, category.{column} \
-         FROM category LEFT JOIN category AS parent ON parent.id = category.parent_id"
-    ))
-    .fetch_all(ledger.pool())
-    .await?;
-    Ok(names
-        .into_iter()
-        .map(|(id, parent, name)| {
-            let name = match parent {
-                Some(parent) => format!("{parent} › {name}"),
-                None => name,
-            };
-            (id, name)
-        })
-        .collect())
 }
 
 /// POST [`my_money_types::REVIEW_CONFIRMED_PATH`]: the category proposed
