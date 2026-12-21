@@ -7,13 +7,13 @@ use my_money_types::{
     ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, CategoryChoice,
     CategoryChoices, CategorySet, Check, DEVICE_PATH, Device, FLAGGED_PATH, FileAs, FilingProblem,
     FlaggedStatements, MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported,
-    NumberProblem, OVERVIEW_PATH, Overview, PAYEE_LIST_PATH, PAYEES_PATH, PayeeChoice, PayeeList,
-    PayeeMerge, PayeeName, Payees, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain,
-    Review, ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH,
-    TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage,
-    TransactionQuery, UPLOAD_FIELD, Upload, Version, accepted_path, account_number_path,
-    category_path, dismiss_path, document_path, filing_path, payee_merge_path, payee_name_path,
-    payee_path, transactions_path,
+    NumberProblem, OVERVIEW_PATH, Overview, PAYEE_LIST_PATH, PAYEES_PATH, PartChoice, PayeeChoice,
+    PayeeList, PayeeMerge, PayeeName, Payees, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH,
+    ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine,
+    SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery,
+    ToFile, ToReadAgain, TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version,
+    accepted_path, account_number_path, category_path, dismiss_path, document_path, filing_path,
+    payee_merge_path, payee_name_path, payee_path, split_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -128,6 +128,32 @@ pub async fn choose_category(row_id: i64, category_id: i64) -> Result<String, Fa
     let response = Request::put(&category_path(row_id))
         .json(&CategoryChoice { category_id })
         .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)?;
+    let set: CategorySet = response.json().await.map_err(|_| Failed)?;
+    Ok(set.name)
+}
+
+/// Splits the transaction of the row `row_id` into `parts` (US-42), the
+/// last one's amount what is left: the parts as set.
+pub async fn split(row_id: i64, parts: Vec<PartChoice>) -> Result<Vec<SplitLine>, Failed> {
+    let response = Request::put(&split_path(row_id))
+        .json(&SplitParts { parts })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)?;
+    let set: SplitSet = response.json().await.map_err(|_| Failed)?;
+    Ok(set.parts)
+}
+
+/// Undoes the split of the transaction of the row `row_id` (US-42): the
+/// name of its one category then.
+pub async fn undo_split(row_id: i64) -> Result<String, Failed> {
+    let response = Request::delete(&split_path(row_id))
         .send()
         .await
         .map_err(|_| Failed)?;

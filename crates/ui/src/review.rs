@@ -141,7 +141,7 @@ fn Row(row: ReviewRow, proposed: Option<String>, set: EventHandler) -> Element {
             if picking() {
                 CategoryPicker {
                     row_id: id,
-                    done: move |chosen: Option<String>| {
+                    done: move |chosen: Option<(i64, String)>| {
                         picking.set(false);
                         if chosen.is_some() {
                             set.call(());

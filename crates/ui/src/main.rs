@@ -19,6 +19,7 @@ mod payees;
 mod read_again;
 mod review;
 mod settings;
+mod split;
 mod texts;
 mod to_file;
 mod upload;

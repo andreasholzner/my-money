@@ -358,9 +358,9 @@ async fn read_page(
         Language::Norwegian => "name_no",
     };
     let splits: Vec<SplitRow> = sqlx::query_as(&format!(
-        "SELECT split.txn_id, parent.{name_column} AS parent, category.{name_column} AS name, \
+        "SELECT split.txn_id, split.category_id, parent.{name_column} AS parent, category.{name_column} AS name, \
                 split.amount, \
-                split.currency, split.origin \
+                split.currency, split.origin, split.note \
          FROM split JOIN category ON category.id = split.category_id \
               LEFT JOIN category AS parent ON parent.id = category.parent_id \
          WHERE split.txn_id IN (SELECT value FROM json_each(?)) \
@@ -388,12 +388,14 @@ async fn read_page(
             let splits: Vec<SplitLine> = splits_of
                 .clone()
                 .map(|split| SplitLine {
+                    category_id: split.category_id,
                     category: match &split.parent {
                         Some(parent) => format!("{parent} › {}", split.name),
                         None => split.name.clone(),
                     },
                     amount: split.amount,
                     currency: split.currency.clone(),
+                    note: split.note.clone(),
                 })
                 .collect();
             let category = match splits.as_slice() {
@@ -457,11 +459,13 @@ async fn read_page(
 #[derive(sqlx::FromRow)]
 struct SplitRow {
     txn_id: i64,
+    category_id: i64,
     parent: Option<String>,
     name: String,
     amount: i64,
     currency: String,
     origin: Option<String>,
+    note: Option<String>,
 }
 
 /// A transaction's leg on another account than the one listed.
@@ -1015,14 +1019,18 @@ mod tests {
             split_row.splits,
             vec![
                 SplitLine {
+                    category_id: 2,
                     category: "Haushalt › Lebensmittel".into(),
                     amount: -150_00,
-                    currency: "NOK".into()
+                    currency: "NOK".into(),
+                    note: None,
                 },
                 SplitLine {
+                    category_id: 1,
                     category: "Haushalt".into(),
                     amount: -50_00,
-                    currency: "NOK".into()
+                    currency: "NOK".into(),
+                    note: None,
                 },
             ]
         );

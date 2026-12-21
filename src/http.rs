@@ -99,6 +99,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             my_money_types::CATEGORY_ROUTE,
             get(crate::category::choices).put(crate::category::choose),
         )
+        .route(
+            my_money_types::SPLIT_ROUTE,
+            put(crate::split::split).delete(crate::split::undo),
+        )
         .route(my_money_types::REVIEW_PATH, get(crate::review::list))
         .route(
             my_money_types::REVIEW_CONFIRMED_PATH,

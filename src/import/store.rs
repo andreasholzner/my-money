@@ -671,6 +671,9 @@ async fn add(
             .bind(&facts.archive_reference)
             .execute(&mut *tx)
             .await?;
+        if let Some(leg) = leg {
+            crate::split::hold_what_is_left(tx, leg).await?;
+        }
         added += 1;
     }
     Ok((added, own.into_iter().map(|leg| leg.id).collect()))

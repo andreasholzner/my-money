@@ -29,6 +29,7 @@ pub mod payee;
 pub mod recognition;
 pub mod recovery;
 pub mod review;
+pub mod split;
 pub mod statements;
 #[cfg(test)]
 mod test_app;

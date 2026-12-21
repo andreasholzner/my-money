@@ -306,6 +306,46 @@ pub struct CategorySet {
     pub name: String,
 }
 
+/// Where one transaction is split into parts (US-42), by the id of one of
+/// its rows: a `PUT` of [`SplitParts`] splits it, or changes its split,
+/// answered with the parts as set in the device's language; a `DELETE`
+/// undoes the split, the first part's category then the whole
+/// transaction's, answered with the [`CategorySet`]. `404` if there is no
+/// such row or category, `422` if the transaction is a transfer, the parts
+/// are fewer than two or one of them comes to nothing, or, for a
+/// `DELETE`, it is not split.
+pub const SPLIT_ROUTE: &str = "/api/rows/{row_id}/split";
+
+/// [`SPLIT_ROUTE`] for one row.
+pub fn split_path(row_id: i64) -> String {
+    SPLIT_ROUTE.replace("{row_id}", &row_id.to_string())
+}
+
+/// The parts a transaction is split into, in order. The last part's amount
+/// is not given: it holds what is left, so the parts add up to the
+/// transaction's amount, which never changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SplitParts {
+    pub parts: Vec<PartChoice>,
+}
+
+/// One part of a split: its category, its amount in the account's
+/// currency, negative for money out, and its note. The last part's amount
+/// is ignored.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PartChoice {
+    pub category_id: i64,
+    pub amount: i64,
+    pub note: Option<String>,
+}
+
+/// The parts of a split as set, each named `Parent › Name` in the device's
+/// language.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SplitSet {
+    pub parts: Vec<SplitLine>,
+}
+
 /// The transactions to review (US-40): a `GET` answers [`Review`].
 pub const REVIEW_PATH: &str = "/api/review";
 
@@ -395,6 +435,46 @@ pub enum Language {
     German,
     #[serde(rename = "nb")]
     Norwegian,
+}
+
+/// An amount the owner typed, in minor units, as either language writes
+/// it or with a point for the decimals: "-12,50", "−1 234,5", "12.50",
+/// "1.234". `None` if it is no amount, or has more than two decimals.
+pub fn parse_amount(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let (negative, text) = match text.strip_prefix(['-', '\u{2212}']) {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    // A comma is the decimals'; else a last point before one or two
+    // digits is. Any other point or space groups the digits.
+    let (whole, fraction) = match text.split_once(',') {
+        Some(split) => split,
+        None => match text.rsplit_once('.') {
+            Some((whole, fraction)) if (1..=2).contains(&fraction.len()) => (whole, fraction),
+            _ => (text, ""),
+        },
+    };
+    let whole: String = whole
+        .chars()
+        .filter(|c| !matches!(c, '.' | ' ' | '\u{a0}' | '\u{202f}'))
+        .collect();
+    let digits = |part: &str| part.chars().all(|c| c.is_ascii_digit());
+    if fraction.len() > 2
+        || !digits(&whole)
+        || !digits(fraction)
+        || (whole.is_empty() && fraction.is_empty())
+    {
+        return None;
+    }
+    let cents = format!("{fraction:0<2}").parse::<i64>().ok()?;
+    let units = if whole.is_empty() {
+        0
+    } else {
+        whole.parse::<i64>().ok()?
+    };
+    let amount = units.checked_mul(100)?.checked_add(cents)?;
+    Some(if negative { -amount } else { amount })
 }
 
 impl Language {
@@ -938,9 +1018,15 @@ pub struct OtherSide {
 /// One part of a transaction in one category.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SplitLine {
+    /// The category's id, to change the split by (US-42).
+    #[serde(default)]
+    pub category_id: i64,
     pub category: String,
     pub amount: i64,
     pub currency: String,
+    /// The part's own note (US-42), if it has one.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// How the app came to a category the owner has not set.
@@ -1670,6 +1756,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_typed_amount_is_read_as_either_language_writes_it_or_with_a_point() {
+        let read = parse_amount;
+        assert_eq!(read("12,50"), Some(12_50));
+        assert_eq!(read("-12,5"), Some(-12_50));
+        assert_eq!(read("\u{2212}3,00"), Some(-3_00));
+        assert_eq!(read(" 1.234,56 "), Some(1_234_56));
+        assert_eq!(read("1\u{a0}234,56"), Some(1_234_56));
+        assert_eq!(read("1 234"), Some(1_234_00));
+        assert_eq!(read("+7"), Some(7_00));
+        // A point before one or two digits at the end is the decimals'.
+        assert_eq!(read("12.5"), Some(12_50));
+        assert_eq!(read("12.50"), Some(12_50));
+        assert_eq!(read("1.234"), Some(1_234_00));
+        assert_eq!(read(",5"), Some(50));
+        for no in [
+            "",
+            "-",
+            "abc",
+            "1,234",
+            "1,2,3",
+            "12,5x",
+            "1.2.3,4.5",
+            "--1",
+            ",",
+        ] {
+            assert_eq!(read(no), None, "{no:?}");
+        }
+    }
+
+    #[test]
     fn a_moment_is_written_to_the_minute_with_the_languages_word_for_at() {
         let moment = "2026-12-17T14:03:59Z";
         assert_eq!(
@@ -1823,9 +1939,11 @@ mod tests {
 
     fn part(category: &str, amount: i64) -> SplitLine {
         SplitLine {
+            category_id: 0,
             category: category.into(),
             amount,
             currency: "NOK".into(),
+            note: None,
         }
     }
 

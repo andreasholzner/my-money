@@ -12,6 +12,7 @@ use my_money_types::{
 
 use crate::category::CategoryPicker;
 use crate::flagged::AccountFlags;
+use crate::split::{Split, SplitForm};
 use crate::texts::Texts;
 use crate::{Route, api, use_language, use_line};
 
@@ -55,6 +56,8 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     let mut open = use_signal(|| None::<i64>);
     // The row whose category is being chosen (US-41).
     let mut picking = use_signal(|| None::<i64>);
+    // The row whose split is being changed (US-42).
+    let mut splitting = use_signal(|| None::<i64>);
     let mut editing_number = use_signal(|| false);
     // Only the answer to the latest request counts: typing a search sends
     // one per letter.
@@ -228,15 +231,49 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     // others' guesses follow on the next load.
                     oncategory: {
                         let currency = currency.clone();
-                        move |(id, name): (i64, String)| {
+                        move |(id, (category_id, name)): (i64, (i64, String))| {
                             picking.set(None);
                             if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
                                 row.splits = vec![SplitLine {
+                                    category_id,
                                     category: name.clone(),
                                     amount: row.amount,
                                     currency: currency.clone(),
+                                    note: None,
                                 }];
                                 row.category = Categorized::One { name };
+                                row.category_guess = None;
+                                row.category_from_kmymoney = false;
+                            }
+                        }
+                    },
+                    splitting: splitting() == Some(row.id),
+                    onsplitting: move |id: Option<i64>| {
+                        picking.set(None);
+                        splitting.set(id);
+                    },
+                    // Split or undone (US-42): this row alone changes.
+                    onsplit: {
+                        let currency = currency.clone();
+                        move |(id, split): (i64, Split)| {
+                            splitting.set(None);
+                            if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
+                                match split {
+                                    Split::Parts(parts) => {
+                                        row.category = Categorized::Split { parts: parts.len() };
+                                        row.splits = parts;
+                                    }
+                                    Split::Undone(category_id, name) => {
+                                        row.splits = vec![SplitLine {
+                                            category_id,
+                                            category: name.clone(),
+                                            amount: row.amount,
+                                            currency: currency.clone(),
+                                            note: None,
+                                        }];
+                                        row.category = Categorized::One { name };
+                                    }
+                                }
                                 row.category_guess = None;
                                 row.category_from_kmymoney = false;
                             }
@@ -358,8 +395,15 @@ fn Row(
     picking: bool,
     /// The row whose category to choose, `None` to stop choosing.
     onpick: EventHandler<Option<i64>>,
-    /// The row's category set by the owner, with the row's id.
-    oncategory: EventHandler<(i64, String)>,
+    /// The row's category set by the owner, its id and name, with the
+    /// row's id.
+    oncategory: EventHandler<(i64, (i64, String))>,
+    /// Whether its split is being changed (US-42).
+    splitting: bool,
+    /// The row whose split to change, `None` to stop.
+    onsplitting: EventHandler<Option<i64>>,
+    /// The row's split as changed, with the row's id.
+    onsplit: EventHandler<(i64, Split)>,
 ) -> Element {
     let (language, texts) = use_language();
     let line = use_line();
@@ -442,14 +486,27 @@ fn Row(
             if picking {
                 CategoryPicker {
                     row_id: id,
-                    done: move |set: Option<String>| match set {
-                        Some(name) => oncategory.call((id, name)),
+                    done: move |set: Option<(i64, String)>| match set {
+                        Some(set) => oncategory.call((id, set)),
                         None => onpick.call(None),
+                    },
+                    onsplit: move |_| onsplitting.call(Some(id)),
+                }
+            }
+            if splitting {
+                SplitForm {
+                    row_id: id,
+                    amount: row.amount,
+                    currency: currency.clone(),
+                    splits: row.splits.clone(),
+                    done: move |split: Option<Split>| match split {
+                        Some(split) => onsplit.call((id, split)),
+                        None => onsplitting.call(None),
                     },
                 }
             }
             if open {
-                Details { row: row.clone(), currency, line, language, onpayee }
+                Details { row: row.clone(), currency, line, language, onpayee, onsplitting }
             }
         }
     }
@@ -602,6 +659,8 @@ fn Details(
     line: Line,
     language: Language,
     onpayee: EventHandler<(i64, String)>,
+    /// Starts changing the row's split (US-42), with its id.
+    onsplitting: EventHandler<Option<i64>>,
 ) -> Element {
     let texts = crate::texts::texts(language);
     let details = row.details(&currency, line);
@@ -620,16 +679,32 @@ fn Details(
             if let Some((category, guess)) = details.guessed_category {
                 {guessed_category(category, guess, texts)}
             }
-            if !details.splits.is_empty() {
+            // Any transaction but a transfer may be split (US-42).
+            if !details.splits.is_empty() || row.transfer.is_none() {
                 dt { {texts.splits} }
                 dd {
-                    ul { class: "splits",
-                        for split in details.splits.iter() {
-                            li {
-                                span { {split.category.clone()} }
-                                " "
-                                span { class: "amount", {language.format_money(split.amount, &split.currency)} }
+                    if !details.splits.is_empty() {
+                        ul { class: "splits",
+                            for split in details.splits.iter() {
+                                li {
+                                    span { class: "part-category",
+                                        {split.category.clone()}
+                                        if let Some(note) = &split.note {
+                                            span { class: "note", " · {note}" }
+                                        }
+                                    }
+                                    " "
+                                    span { class: "amount", {language.format_money(split.amount, &split.currency)} }
+                                }
                             }
+                        }
+                    }
+                    if row.transfer.is_none() {
+                        button {
+                            r#type: "button",
+                            class: "split",
+                            onclick: move |_| onsplitting.call(Some(id)),
+                            if details.splits.is_empty() { {texts.split} } else { {texts.change_split} }
                         }
                     }
                 }

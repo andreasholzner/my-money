@@ -82,7 +82,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-39](#us-39--propose-a-category)                          | ✅    | Propose a category                          | [Categorizing](#categorizing)     |
 | [US-40](#us-40--to-review-list)                              | ✅    | To-review list                              | [Categorizing](#categorizing)     |
 | [US-41](#us-41--set-a-category-with-taps)                    | ✅    | Set a category with taps                    | [Categorizing](#categorizing)     |
-| [US-42](#us-42--split-a-transaction)                         | 📋    | Split a transaction                         | [Categorizing](#categorizing)     |
+| [US-42](#us-42--split-a-transaction)                         | 🚧    | Split a transaction                         | [Categorizing](#categorizing)     |
 | [US-43](#us-43--create-and-rename-categories)                | 📋    | Create and rename categories                | [Categorizing](#categorizing)     |
 | [US-44](#us-44--match-transfers-in-one-currency)             | 📋    | Match transfers in one currency             | [Transfers](#transfers)           |
 | [US-45](#us-45--exchange-rates-on-demand)                    | 📋    | Exchange rates on demand                    | [Transfers](#transfers)           |
@@ -715,7 +715,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-42 — Split a transaction
 
-**Planned 📋** — As the owner, I want to split a transaction into parts with their own categories, so a shopping trip with groceries and household goods is counted right.
+**In progress 🚧** — As the owner, I want to split a transaction into parts with their own categories, so a shopping trip with groceries and household goods is counted right.
 
 **Acceptance criteria:**
 - From a transaction's details, a split adds parts, each with an amount, a category and a note of its own. The last part always holds what is left, so the parts add up to the transaction's amount; parts may have opposite signs (interest in, fees out), and two parts may have the same category.
@@ -723,7 +723,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - The statement's amount is never changed; undoing the split brings back a single category.
 - A split is never made or proposed automatically.
 
-**Notes:** Of KMyMoney's split transactions only 17 split between categories, all before 2019, each part with a note of its own and never with a payee of its own; all the others, and every one since 2019, are securities bought or sold with their load or fee. A part that goes to an own account, such as a fund bought with its load or a transfer with a fee deducted, comes with the transfers (US-44–US-49) and the securities of step 4, not here (owner, 2026-12-20).
+**Notes:** Of KMyMoney's split transactions only 17 split between categories, all before 2019, each part with a note of its own and never with a payee of its own; all the others, and every one since 2019, are securities bought or sold with their load or fee. A part that goes to an own account, such as a fund bought with its load or a transfer with a fee deducted, comes with the transfers (US-44–US-49) and the securities of step 4, not here (owner, 2026-12-20). A split is started from the category picker on a transaction's line, as well as from its details, as a transaction with nothing more to show does not open (US-73); the review list offers no split. An amount typed without a sign goes in the transaction's direction, so a purchase's parts are typed without a minus; one with a sign is taken as signed. Undoing a split gives the whole transaction the first part's category. When reading a statement again corrects a split transaction's amount (US-28), the last part takes up the difference. The conversion from KMyMoney (US-13) does not yet take over the notes of its 17 splits (2026-12-21).
 
 ### US-43 — Create and rename categories
 

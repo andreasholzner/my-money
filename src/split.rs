@@ -1,0 +1,687 @@
+//! Splitting a transaction into parts (US-42), each with a category, an
+//! amount and a note of its own: the last part holds what is left, so the
+//! parts always add up to the statement's amount, which never changes. A
+//! split is the owner's alone: the app never makes or proposes one.
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+
+use my_money_types::{CategorySet, SplitLine, SplitParts, SplitSet};
+
+use crate::language::Language;
+use crate::ledger::{Changing, Ledger};
+
+/// PUT [`my_money_types::SPLIT_ROUTE`]: splits the transaction of the row
+/// `row_id` into `parts`, in place of any category or split it had.
+pub async fn split(
+    State(ledger): State<Ledger>,
+    Path(row_id): Path<i64>,
+    language: Language,
+    Json(parts): Json<SplitParts>,
+) -> Response {
+    match ledger
+        .change(async |ledger| set(ledger, row_id, &parts).await)
+        .await
+    {
+        Ok(Ok(parts)) => match crate::category::names(&ledger, language).await {
+            Ok(names) => Json(SplitSet {
+                parts: parts
+                    .into_iter()
+                    .map(|(category_id, amount, currency, note)| SplitLine {
+                        category_id,
+                        category: names
+                            .get(&category_id)
+                            .map(|(name, _)| name.clone())
+                            .unwrap_or_default(),
+                        amount,
+                        currency,
+                        note,
+                    })
+                    .collect(),
+            })
+            .into_response(),
+            Err(error) => {
+                tracing::error!("Naming the categories failed: {error:#}");
+                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            }
+        },
+        Err(error) => {
+            tracing::error!("Splitting the row {row_id} failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        Ok(Err(not)) => not.into_response(),
+    }
+}
+
+/// Why a transaction was not split, or its split not undone.
+#[derive(Debug, PartialEq)]
+enum NotSplit {
+    NoSuchRow,
+    NoSuchCategory,
+    /// A transfer between the owner's accounts has no category, nor a
+    /// trade of a security.
+    Transfer,
+    /// Fewer than two parts, or a part of nothing.
+    Parts,
+    /// Undoing a split of what is not split.
+    Whole,
+}
+
+impl IntoResponse for NotSplit {
+    fn into_response(self) -> Response {
+        match self {
+            NotSplit::NoSuchRow | NotSplit::NoSuchCategory => StatusCode::NOT_FOUND,
+            NotSplit::Transfer | NotSplit::Parts | NotSplit::Whole => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
+        }
+        .into_response()
+    }
+}
+
+/// A part as stored: its category, amount, currency and note.
+type Part = (i64, i64, String, Option<String>);
+
+/// The transaction of the row `row_id`, if it may be split: its id, the
+/// amount and currency of its one leg.
+async fn splittable(
+    tx: &mut sqlx::SqliteConnection,
+    row_id: i64,
+) -> anyhow::Result<Result<(i64, i64, String), NotSplit>> {
+    let Some((txn_id, amount, currency, legs, trades)) =
+        sqlx::query_as::<_, (i64, i64, String, i64, i64)>(
+            "SELECT leg.txn_id, leg.amount, account.currency, \
+                    (SELECT count(*) FROM leg AS other WHERE other.txn_id = leg.txn_id), \
+                    (SELECT count(*) FROM trade WHERE trade.txn_id = leg.txn_id) \
+             FROM leg JOIN account ON account.id = leg.account_id WHERE leg.id = ?",
+        )
+        .bind(row_id)
+        .fetch_optional(&mut *tx)
+        .await?
+    else {
+        return Ok(Err(NotSplit::NoSuchRow));
+    };
+    if legs > 1 || trades > 0 {
+        return Ok(Err(NotSplit::Transfer));
+    }
+    Ok(Ok((txn_id, amount, currency)))
+}
+
+/// Splits the transaction of the row `row_id` into `parts`, the owner's:
+/// in place of any category or split it had, guessed, taken over from
+/// KMyMoney or set before. The parts as stored.
+async fn set(
+    ledger: &Changing<'_>,
+    row_id: i64,
+    parts: &SplitParts,
+) -> anyhow::Result<Result<Vec<Part>, NotSplit>> {
+    let mut tx = ledger.pool().begin().await?;
+    let (txn_id, amount, currency) = match splittable(&mut tx, row_id).await? {
+        Ok(splittable) => splittable,
+        Err(not) => return Ok(Err(not)),
+    };
+    let Some((last, before)) = parts.parts.split_last() else {
+        return Ok(Err(NotSplit::Parts));
+    };
+    if before.is_empty() {
+        return Ok(Err(NotSplit::Parts));
+    }
+    for part in &parts.parts {
+        let category: Option<i64> = sqlx::query_scalar("SELECT id FROM category WHERE id = ?")
+            .bind(part.category_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if category.is_none() {
+            return Ok(Err(NotSplit::NoSuchCategory));
+        }
+    }
+    let left = before
+        .iter()
+        .try_fold(amount, |left, part| left.checked_sub(part.amount));
+    let Some(left) = left else {
+        return Ok(Err(NotSplit::Parts));
+    };
+    let stored: Vec<Part> = before
+        .iter()
+        .map(|part| (part.category_id, part.amount, &part.note))
+        .chain([(last.category_id, left, &last.note)])
+        .map(|(category, amount, note)| {
+            let note = note
+                .as_deref()
+                .map(str::trim)
+                .filter(|note| !note.is_empty())
+                .map(String::from);
+            (category, amount, currency.clone(), note)
+        })
+        .collect();
+    if stored.iter().any(|(_, amount, _, _)| *amount == 0) {
+        return Ok(Err(NotSplit::Parts));
+    }
+    sqlx::query("DELETE FROM split WHERE txn_id = ?")
+        .bind(txn_id)
+        .execute(&mut *tx)
+        .await?;
+    for (category, amount, currency, note) in &stored {
+        sqlx::query(
+            "INSERT INTO split (txn_id, category_id, amount, currency, origin, note) \
+             VALUES (?, ?, ?, ?, NULL, ?)",
+        )
+        .bind(txn_id)
+        .bind(category)
+        .bind(amount)
+        .bind(currency)
+        .bind(note)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Ok(stored))
+}
+
+/// DELETE [`my_money_types::SPLIT_ROUTE`]: undoes the split of the
+/// transaction of the row `row_id`, its first part's category then the
+/// whole transaction's, the owner's.
+pub async fn undo(
+    State(ledger): State<Ledger>,
+    Path(row_id): Path<i64>,
+    language: Language,
+) -> Response {
+    match ledger
+        .change(async |ledger| undo_split(ledger, row_id).await)
+        .await
+    {
+        Ok(Ok(category_id)) => match crate::category::names(&ledger, language).await {
+            Ok(names) => Json(CategorySet {
+                name: names
+                    .get(&category_id)
+                    .map(|(name, _)| name.clone())
+                    .unwrap_or_default(),
+            })
+            .into_response(),
+            Err(error) => {
+                tracing::error!("Naming the categories failed: {error:#}");
+                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            }
+        },
+        Ok(Err(not)) => not.into_response(),
+        Err(error) => {
+            tracing::error!("Undoing the split of the row {row_id} failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Gives the split transaction of the row `row_id` its first part's
+/// category alone, for the whole amount: that category's id.
+async fn undo_split(ledger: &Changing<'_>, row_id: i64) -> anyhow::Result<Result<i64, NotSplit>> {
+    let mut tx = ledger.pool().begin().await?;
+    let (txn_id, amount, currency) = match splittable(&mut tx, row_id).await? {
+        Ok(splittable) => splittable,
+        Err(not) => return Ok(Err(not)),
+    };
+    let parts: Vec<i64> =
+        sqlx::query_scalar("SELECT category_id FROM split WHERE txn_id = ? ORDER BY id")
+            .bind(txn_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    let [first, _, ..] = parts.as_slice() else {
+        return Ok(Err(NotSplit::Whole));
+    };
+    sqlx::query("DELETE FROM split WHERE txn_id = ?")
+        .bind(txn_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
+         VALUES (?, ?, ?, ?, NULL)",
+    )
+    .bind(txn_id)
+    .bind(first)
+    .bind(amount)
+    .bind(&currency)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Ok(*first))
+}
+
+/// Has the last part of the transaction of the row `row_id`, its one
+/// category's alone if it is not split, hold what is left of its amount:
+/// for when reading a statement again corrects the amount (US-28). A last
+/// part left with nothing is taken away. A transfer, of more than one leg,
+/// is left as it is.
+pub(crate) async fn hold_what_is_left(
+    tx: &mut sqlx::SqliteConnection,
+    row_id: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE split SET amount = amount + \
+           (SELECT leg.amount FROM leg WHERE leg.id = ?1) - \
+           (SELECT sum(other.amount) FROM split AS other WHERE other.txn_id = split.txn_id) \
+         WHERE id = (SELECT max(last.id) FROM split AS last \
+                     WHERE last.txn_id = (SELECT txn_id FROM leg WHERE id = ?1)) \
+           AND (SELECT count(*) FROM leg \
+                WHERE leg.txn_id = (SELECT txn_id FROM leg WHERE id = ?1)) = 1",
+    )
+    .bind(row_id)
+    .execute(&mut *tx)
+    .await?;
+    // A last part left with nothing is gone, the one before it then last.
+    sqlx::query(
+        "DELETE FROM split WHERE amount = 0 \
+           AND txn_id = (SELECT txn_id FROM leg WHERE id = ?1) \
+           AND (SELECT count(*) FROM split AS other WHERE other.txn_id = split.txn_id) > 1",
+    )
+    .bind(row_id)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::inconsistent_digit_grouping)]
+mod tests {
+    use axum::http::StatusCode;
+    use my_money_types::{
+        Categorized, CategorySet, Guess, PartChoice, READ_AGAIN_PATH, REVIEW_PATH, Review,
+        SplitLine, SplitParts, SplitSet, TransactionPage, TransactionRow, split_path,
+        transactions_path,
+    };
+
+    use crate::history::{Category, History, Leg, Split, Transaction};
+    use crate::test_app::{self, App, sample};
+
+    /// The owner's accounts with three categories, and the DNB current
+    /// account's statement of January 2025 imported.
+    async fn app() -> App {
+        app_with(Vec::new()).await
+    }
+
+    /// The same, with `transactions` as history.
+    async fn app_with(transactions: Vec<Transaction>) -> App {
+        let app = test_app::app(&History {
+            transactions,
+            accounts: test_app::accounts(),
+            categories: ["Strom", "Telefon", "Lebensmittel"]
+                .into_iter()
+                .map(|name| Category {
+                    name_de: name.into(),
+                    name_no: format!("{name} (no)"),
+                    parent: None,
+                })
+                .collect(),
+            ..History::default()
+        })
+        .await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+        app
+    }
+
+    /// The row of `amount` on the DNB current account.
+    async fn row(app: &App, amount: i64) -> TransactionRow {
+        let id: i64 = sqlx::query_scalar("SELECT id FROM account WHERE name = 'DNB brukskonto'")
+            .fetch_one(app.ledger.pool())
+            .await
+            .unwrap();
+        let page: TransactionPage = test_app::get_json(app, &transactions_path(id)).await;
+        page.rows
+            .into_iter()
+            .find(|row| row.amount == amount)
+            .expect("a row of the amount")
+    }
+
+    async fn category_id(app: &App, name: &str) -> i64 {
+        sqlx::query_scalar("SELECT id FROM category WHERE name_de = ?")
+            .bind(name)
+            .fetch_one(app.ledger.pool())
+            .await
+            .unwrap()
+    }
+
+    fn part(category_id: i64, amount: i64, note: Option<&str>) -> PartChoice {
+        PartChoice {
+            category_id,
+            amount,
+            note: note.map(Into::into),
+        }
+    }
+
+    /// Splits the row `id` into `parts`: how it was answered, and the parts
+    /// as set if they were.
+    async fn split(app: &App, id: i64, parts: Vec<PartChoice>) -> (StatusCode, Option<SplitSet>) {
+        let response = test_app::request(
+            app,
+            "PUT",
+            &split_path(id),
+            Some(&serde_json::to_value(SplitParts { parts }).unwrap()),
+        )
+        .await;
+        let status = response.status();
+        if status != StatusCode::OK {
+            return (status, None);
+        }
+        (
+            status,
+            Some(serde_json::from_str(&test_app::text(response).await).unwrap()),
+        )
+    }
+
+    /// A part as the account's list shows it, of the category named
+    /// `category`, ids counted from 1 in the order of [`app_with`]'s.
+    fn line(category: &str, amount: i64, note: Option<&str>) -> SplitLine {
+        SplitLine {
+            category_id: match category {
+                "Strom" => 1,
+                "Telefon" => 2,
+                _ => 3,
+            },
+            category: category.into(),
+            amount,
+            currency: "NOK".into(),
+            note: note.map(Into::into),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_split_has_parts_of_their_own_the_last_holding_what_is_left() {
+        let app = app().await;
+        let payment = row(&app, -472_91).await;
+        let (strom, telefon) = (
+            category_id(&app, "Strom").await,
+            category_id(&app, "Telefon").await,
+        );
+
+        // Opposite signs, the same category twice; the last part's amount
+        // is what is left whatever is sent.
+        let (status, set) = split(
+            &app,
+            payment.id,
+            vec![
+                part(strom, -500_00, Some("Strom Dezember")),
+                part(telefon, 20_00, Some("Gutschrift")),
+                part(strom, 0, None),
+            ],
+        )
+        .await;
+
+        let parts = vec![
+            line("Strom", -500_00, Some("Strom Dezember")),
+            line("Telefon", 20_00, Some("Gutschrift")),
+            line("Strom", 7_09, None),
+        ];
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            set,
+            Some(SplitSet {
+                parts: parts.clone()
+            })
+        );
+        let split = row(&app, -472_91).await;
+        assert_eq!(
+            (
+                split.amount,
+                split.category,
+                split.splits,
+                split.category_guess
+            ),
+            (-472_91, Categorized::Split { parts: 3 }, parts, None)
+        );
+    }
+
+    #[tokio::test]
+    async fn no_split_of_a_transfer_of_fewer_than_two_parts_of_a_part_of_nothing_or_of_what_is_not_there()
+     {
+        let app = app().await;
+        let payment = row(&app, -472_91).await;
+        let (strom, telefon) = (
+            category_id(&app, "Strom").await,
+            category_id(&app, "Telefon").await,
+        );
+        let refused = async |id: i64, parts: Vec<PartChoice>| split(&app, id, parts).await.0;
+
+        assert_eq!(
+            refused(payment.id, vec![part(strom, -472_91, None)]).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            refused(payment.id, vec![]).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        // Nothing left for the last part, or a part of nothing before it.
+        assert_eq!(
+            refused(
+                payment.id,
+                vec![part(strom, -472_91, None), part(telefon, 0, None)]
+            )
+            .await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            refused(
+                payment.id,
+                vec![part(strom, 0, None), part(telefon, 0, None)]
+            )
+            .await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            refused(
+                payment.id,
+                vec![part(strom, -1_00, None), part(999_999, 0, None)]
+            )
+            .await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            refused(
+                999_999,
+                vec![part(strom, -1_00, None), part(telefon, 0, None)]
+            )
+            .await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(row(&app, -472_91).await.category, Categorized::None);
+
+        // The money in, made a transfer from cash.
+        sqlx::query(
+            "UPDATE leg SET txn_id = (SELECT txn_id FROM leg WHERE amount = 1150000), \
+                            account_id = (SELECT id FROM account WHERE name = 'Bargeld') \
+             WHERE amount = -47291",
+        )
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+        let transfer = row(&app, 11_500_00).await;
+        assert_eq!(
+            refused(
+                transfer.id,
+                vec![part(strom, -1_00, None), part(telefon, 0, None)]
+            )
+            .await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    /// Undoes the split of the row `id`: how it was answered, and the
+    /// category's name as it is then.
+    async fn undo(app: &App, id: i64) -> (StatusCode, Option<String>) {
+        let response = test_app::request(app, "DELETE", &split_path(id), None).await;
+        let status = response.status();
+        if status != StatusCode::OK {
+            return (status, None);
+        }
+        let set: CategorySet = serde_json::from_str(&test_app::text(response).await).unwrap();
+        (status, Some(set.name))
+    }
+
+    #[tokio::test]
+    async fn undoing_a_split_brings_back_the_first_parts_category_for_the_whole_amount() {
+        let app = app().await;
+        let payment = row(&app, -472_91).await;
+        let (strom, telefon) = (
+            category_id(&app, "Strom").await,
+            category_id(&app, "Telefon").await,
+        );
+        assert_eq!(
+            undo(&app, payment.id).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        split(
+            &app,
+            payment.id,
+            vec![part(telefon, -100_00, Some("Handy")), part(strom, 0, None)],
+        )
+        .await;
+
+        assert_eq!(
+            undo(&app, payment.id).await,
+            (StatusCode::OK, Some("Telefon".into()))
+        );
+
+        let undone = row(&app, -472_91).await;
+        assert_eq!(
+            (undone.category, undone.splits, undone.category_guess),
+            (
+                Categorized::One {
+                    name: "Telefon".into()
+                },
+                vec![line("Telefon", -472_91, None)],
+                None
+            )
+        );
+        assert_eq!(undo(&app, 999_999).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_split_stays_the_owners_where_the_app_would_categorize_it_automatically() {
+        // Ishavskraft's bills, always electricity: the payment of January
+        // is categorized automatically (US-38).
+        let bill = |date: &str| Transaction {
+            date: date.into(),
+            payee: Some("Ishavskraft AS".into()),
+            legs: vec![Leg {
+                account: 0,
+                amount: -400_00,
+                statement_text: None,
+            }],
+            splits: vec![Split {
+                category: 0,
+                amount: -400_00,
+                currency: "NOK".into(),
+            }],
+            trades: Vec::new(),
+        };
+        let app = app_with(vec![bill("2024-10-31"), bill("2024-11-29")]).await;
+        let payment = row(&app, -472_91).await;
+        assert_eq!(payment.category_guess, Some(Guess::Automatic));
+        let (strom, telefon) = (
+            category_id(&app, "Strom").await,
+            category_id(&app, "Telefon").await,
+        );
+
+        split(
+            &app,
+            payment.id,
+            vec![part(strom, -400_00, None), part(telefon, 0, None)],
+        )
+        .await;
+        // Whatever the app derives anew.
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+
+        let split = row(&app, -472_91).await;
+        assert_eq!(
+            (split.category, split.category_guess),
+            (Categorized::Split { parts: 2 }, None)
+        );
+        let review: Review = test_app::get_json(&app, REVIEW_PATH).await;
+        assert!(
+            review
+                .groups
+                .iter()
+                .flat_map(|group| &group.rows)
+                .all(|row| row.id != payment.id)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_split_whose_amount_reading_again_corrects_has_its_last_part_hold_what_is_left_then()
+    {
+        let app = app().await;
+        // As an older importer read January: the card payment of 43,00 as
+        // 4,30.
+        sqlx::query(
+            "UPDATE leg SET amount = -430 WHERE amount = -4300; \
+             UPDATE statement_import SET importer = 'dnb-1'",
+        )
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+        let card = row(&app, -4_30).await;
+        let (strom, telefon) = (
+            category_id(&app, "Strom").await,
+            category_id(&app, "Telefon").await,
+        );
+        split(
+            &app,
+            card.id,
+            vec![
+                part(strom, -1_00, Some("Bus")),
+                part(telefon, 0, Some("Rest")),
+            ],
+        )
+        .await;
+
+        let response = test_app::request(&app, "POST", READ_AGAIN_PATH, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        assert_eq!(
+            row(&app, -43_00).await.splits,
+            [
+                line("Strom", -1_00, Some("Bus")),
+                line("Telefon", -42_00, Some("Rest"))
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_last_part_reading_again_leaves_with_nothing_is_gone() {
+        let app = app().await;
+        // Read as 47,91 more than the statement says.
+        sqlx::query(
+            "UPDATE leg SET amount = -52082 WHERE amount = -47291; \
+             UPDATE statement_import SET importer = 'dnb-1'",
+        )
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+        let payment = row(&app, -520_82).await;
+        let (strom, telefon, lebensmittel) = (
+            category_id(&app, "Strom").await,
+            category_id(&app, "Telefon").await,
+            category_id(&app, "Lebensmittel").await,
+        );
+        split(
+            &app,
+            payment.id,
+            vec![
+                part(strom, -400_00, None),
+                part(telefon, -72_91, None),
+                part(lebensmittel, 0, None),
+            ],
+        )
+        .await;
+        assert_eq!(row(&app, -520_82).await.splits[2].amount, -47_91);
+
+        let response = test_app::request(&app, "POST", READ_AGAIN_PATH, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        assert_eq!(
+            row(&app, -472_91).await.splits,
+            [line("Strom", -400_00, None), line("Telefon", -72_91, None)]
+        );
+    }
+}

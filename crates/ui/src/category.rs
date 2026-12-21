@@ -9,16 +9,21 @@ use my_money_types::CategoryOption;
 use crate::{api, use_language};
 
 /// The picker for the transaction of the row `row_id`, read when it opens.
-/// `done` gives the category's name as set, or `None` if cancelled.
+/// `done` gives the category's id and name as set, or `None` if cancelled.
+/// With `onsplit`, it offers to split the transaction instead (US-42).
 #[component]
-pub fn CategoryPicker(row_id: i64, done: EventHandler<Option<String>>) -> Element {
+pub fn CategoryPicker(
+    row_id: i64,
+    done: EventHandler<Option<(i64, String)>>,
+    onsplit: Option<EventHandler<()>>,
+) -> Element {
     let (_, texts) = use_language();
     let choices = use_resource(move || api::category_choices(row_id));
     let mut search = use_signal(String::new);
     let mut failed = use_signal(|| false);
     let choose = move |category_id: i64| async move {
         match api::choose_category(row_id, category_id).await {
-            Ok(name) => done.call(Some(name)),
+            Ok(name) => done.call(Some((category_id, name))),
             Err(_) => failed.set(true),
         }
     };
@@ -91,6 +96,9 @@ pub fn CategoryPicker(row_id: i64, done: EventHandler<Option<String>>) -> Elemen
                 p { role: "alert", {texts.not_saved} }
             }
             div { class: "buttons",
+                if let Some(onsplit) = onsplit {
+                    button { r#type: "button", class: "split", onclick: move |_| onsplit.call(()), {texts.split} }
+                }
                 button { r#type: "button", onclick: move |_| done.call(None), {texts.cancel} }
             }
         }
