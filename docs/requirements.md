@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-42–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-43–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -82,7 +82,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-39](#us-39--propose-a-category)                          | ✅    | Propose a category                          | [Categorizing](#categorizing)     |
 | [US-40](#us-40--to-review-list)                              | ✅    | To-review list                              | [Categorizing](#categorizing)     |
 | [US-41](#us-41--set-a-category-with-taps)                    | ✅    | Set a category with taps                    | [Categorizing](#categorizing)     |
-| [US-42](#us-42--split-a-transaction)                         | 🚧    | Split a transaction                         | [Categorizing](#categorizing)     |
+| [US-42](#us-42--split-a-transaction)                         | ✅    | Split a transaction                         | [Categorizing](#categorizing)     |
 | [US-43](#us-43--create-and-rename-categories)                | 📋    | Create and rename categories                | [Categorizing](#categorizing)     |
 | [US-44](#us-44--match-transfers-in-one-currency)             | 📋    | Match transfers in one currency             | [Transfers](#transfers)           |
 | [US-45](#us-45--exchange-rates-on-demand)                    | 📋    | Exchange rates on demand                    | [Transfers](#transfers)           |
@@ -715,7 +715,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-42 — Split a transaction
 
-**In progress 🚧** — As the owner, I want to split a transaction into parts with their own categories, so a shopping trip with groceries and household goods is counted right.
+**Done ✅** — As the owner, I want to split a transaction into parts with their own categories, so a shopping trip with groceries and household goods is counted right.
 
 **Acceptance criteria:**
 - From a transaction's details, a split adds parts, each with an amount, a category and a note of its own. The last part always holds what is left, so the parts add up to the transaction's amount; parts may have opposite signs (interest in, fees out), and two parts may have the same category.
