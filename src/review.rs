@@ -503,6 +503,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_intermediary_without_a_named_party_is_always_to_review_without_a_proposal() {
+        // Vipps has always had one category: it teaches nothing (US-36).
+        let app = test_app::app(&History {
+            accounts: test_app::accounts(),
+            categories: categories(),
+            transactions: vec![
+                earlier("2024-10-31", "Vipps", -40_00, &[LEBENSMITTEL]),
+                earlier("2024-11-29", "Vipps", -45_00, &[LEBENSMITTEL]),
+            ],
+            ..History::default()
+        })
+        .await;
+        test_app::upload(
+            &app,
+            &[(
+                "januar.pdf",
+                &test_app::changed("dnb-current", "Vipps:troms Billett", "Vipps              "),
+            )],
+        )
+        .await;
+        let review = review(&app).await;
+
+        let vipps = group(&review, "Vipps").unwrap();
+        assert!(vipps.payee_intermediary);
+        assert_eq!(amounts(vipps), [-43_00]);
+        assert_eq!(vipps.proposals, []);
+        assert_eq!(vipps.rows[0].proposed, None);
+    }
+
+    #[tokio::test]
     async fn a_payee_whose_last_transaction_was_split_says_so() {
         let app = app(vec![
             earlier("2024-11-30", "Jula Tromsø AS", -99_00, &[STROM]),

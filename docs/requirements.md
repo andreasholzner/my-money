@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-36, US-41–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                         | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-41–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -76,7 +76,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-33](#us-33--check-the-first-statement-against-kmymoney)  | ✅    | Check the first statement against KMyMoney  | [Reconciliation](#reconciliation) |
 | [US-34](#us-34--flag-unreconciled-statements)                | ✅    | Flag unreconciled statements                | [Reconciliation](#reconciliation) |
 | [US-35](#us-35--derive-the-payee-from-the-statement-text)    | ✅    | Derive the payee from the statement text    | [Categorizing](#categorizing)     |
-| [US-36](#us-36--look-through-intermediaries)                 | 🚧    | Look through intermediaries                 | [Categorizing](#categorizing)     |
+| [US-36](#us-36--look-through-intermediaries)                 | ✅    | Look through intermediaries                 | [Categorizing](#categorizing)     |
 | [US-37](#us-37--rename-and-merge-payees)                     | ✅    | Rename and merge payees                     | [Categorizing](#categorizing)     |
 | [US-38](#us-38--categorize-unambiguous-payees-automatically) | ✅    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
 | [US-39](#us-39--propose-a-category)                          | ✅    | Propose a category                          | [Categorizing](#categorizing)     |
@@ -648,7 +648,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-36 — Look through intermediaries
 
-**In progress 🚧** — As the owner, I want the party behind Vipps or PayPal as the payee, so such payments can be categorized like any other.
+**Done ✅** — As the owner, I want the party behind Vipps or PayPal as the payee, so such payments can be categorized like any other.
 
 **Acceptance criteria:**
 - Where the statement text names the party behind Vipps or PayPal (DNB's "Vipps:<shop>", PayPal's "Ihr Einkauf bei <shop>"), the payee is derived from that part of the text, as in US-35.
