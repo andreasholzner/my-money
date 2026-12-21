@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-29–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-30–US-49, US-80, US-79 and US-63 (after US-31 and US-32), then US-9 and US-10 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -69,7 +69,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-26](#us-26--import-dkb-statements)                       | ✅    | Import DKB statements                       | [Statements](#statements)         |
 | [US-27](#us-27--import-a-statement-only-once)                | ✅    | Import a statement only once                | [Statements](#statements)         |
 | [US-28](#us-28--re-import-after-an-importer-fix)             | ✅    | Re-import after an importer fix             | [Statements](#statements)         |
-| [US-29](#us-29--check-the-importers-against-kmymoney)        | 🚧    | Check the importers against KMyMoney        | [Statements](#statements)         |
+| [US-29](#us-29--check-the-importers-against-kmymoney)        | ✅    | Check the importers against KMyMoney        | [Statements](#statements)         |
 | [US-30](#us-30--show-missing-statements)                     | 📋    | Show missing statements                     | [Statements](#statements)         |
 | [US-31](#us-31--check-a-statements-completeness)             | 📋    | Check a statement's completeness            | [Reconciliation](#reconciliation) |
 | [US-32](#us-32--check-continuity-between-statements)         | 📋    | Check continuity between statements         | [Reconciliation](#reconciliation) |
@@ -539,7 +539,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-29 — Check the importers against KMyMoney
 
-**In progress 🚧** — As the owner, I want the transactions imported from the January–March 2025 statements compared with KMyMoney, so I can trust the importers before retiring KMyMoney.
+**Done ✅** — As the owner, I want the transactions imported from the January–March 2025 statements compared with KMyMoney, so I can trust the importers before retiring KMyMoney.
 
 **Acceptance criteria:** the owner runs the check and looks through its result; nothing of it is kept in the repo.
 - One command on the notebook reads the KMyMoney file and every DNB, N26 and DKB statement in the owner's folder, of any year, and compares them per account: transactions are paired by booking date and amount. It lists, by account and year, the transactions only on one side and the month ends where the balances differ.
