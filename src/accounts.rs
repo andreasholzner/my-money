@@ -168,6 +168,7 @@ struct Leg {
     txn_id: i64,
     date: String,
     payee: Option<String>,
+    payee_intermediary: bool,
     amount: i64,
     statement_text: Option<String>,
     balance: i64,
@@ -313,7 +314,8 @@ async fn read_page(
     // A few thousand at most: filtered here, where any case of any letter
     // compares as it should.
     let legs: Vec<Leg> = sqlx::query_as(
-        "SELECT leg.id, txn.id AS txn_id, txn.date, payee.name AS payee, leg.amount, \
+        "SELECT leg.id, txn.id AS txn_id, txn.date, payee.name AS payee, \
+                coalesce(payee.intermediary, 0) AS payee_intermediary, leg.amount, \
                 leg.statement_text, leg.date_of_use, leg.value_date, leg.other_party, \
                 leg.kind, leg.bank_category, leg.iban, leg.bic, \
                 leg.reference, leg.original_amount, leg.original_currency, \
@@ -412,6 +414,7 @@ async fn read_page(
                 id: leg.id,
                 date: leg.date.clone(),
                 payee: leg.payee.clone(),
+                payee_intermediary: leg.payee_intermediary,
                 amount: leg.amount,
                 balance: leg.balance,
                 category,

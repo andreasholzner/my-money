@@ -152,6 +152,36 @@ pub fn dismiss_path(kind: TaskKind) -> String {
     DISMISS_ROUTE.replace("{kind}", kind.code())
 }
 
+/// The payees, for choosing one by hand (US-36): a `GET` answers
+/// [`Payees`].
+pub const PAYEES_PATH: &str = "/api/payees";
+
+/// Where the payee of one transaction is set by hand (US-36), by the id of
+/// one of its rows: a `PUT` of a [`PayeeChoice`], answered with the
+/// [`PayeeChoice`] as set, the existing payee's name if it is one; `422` if
+/// the name is empty or the transaction a transfer, `404` if there is no
+/// such row.
+pub const PAYEE_ROUTE: &str = "/api/rows/{row_id}/payee";
+
+/// [`PAYEE_ROUTE`] for one row.
+pub fn payee_path(row_id: i64) -> String {
+    PAYEE_ROUTE.replace("{row_id}", &row_id.to_string())
+}
+
+/// The payees there are, by name, in alphabetical order whatever their
+/// case.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Payees {
+    pub names: Vec<String>,
+}
+
+/// The payee chosen for a transaction: an existing one, whatever the case
+/// it is written in, or else a new one of that name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PayeeChoice {
+    pub name: String,
+}
+
 /// [`TRANSACTIONS_ROUTE`] for one account.
 pub fn transactions_path(account_id: i64) -> String {
     TRANSACTIONS_ROUTE.replace("{account_id}", &account_id.to_string())
@@ -600,6 +630,10 @@ pub struct TransactionRow {
     pub id: i64,
     pub date: String,
     pub payee: Option<String>,
+    /// Whether the payee is an intermediary, Vipps or PayPal, the statement
+    /// text naming no party behind it (US-36).
+    #[serde(default)]
+    pub payee_intermediary: bool,
     /// In the account's currency.
     pub amount: i64,
     /// The account's balance once this transaction is counted.
@@ -1452,6 +1486,7 @@ mod tests {
             id: 1,
             date: "2020-04-30".into(),
             payee: payee.map(Into::into),
+            payee_intermediary: false,
             amount: -100_00,
             balance: 0,
             category: Categorized::None,

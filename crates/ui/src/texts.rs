@@ -44,6 +44,13 @@ pub struct Texts {
     /// The mark of a category taken over from KMyMoney (US-29).
     pub from_kmymoney: &'static str,
     pub statement_text: &'static str,
+    /// A transaction's payee, set by hand in its details (US-36).
+    pub payee: &'static str,
+    pub change_payee: &'static str,
+    /// The mark of a payee that is an intermediary, the statement text
+    /// naming no party behind it (US-36), and what it means.
+    pub intermediary: &'static str,
+    pub intermediary_explained: &'static str,
     pub splits: &'static str,
     pub transfer_with: &'static str,
     pub other_side: &'static str,
@@ -335,6 +342,10 @@ const GERMAN: Texts = Texts {
     parts: "Teile",
     from_kmymoney: "aus KMyMoney",
     statement_text: "Buchungstext",
+    payee: "Empfänger",
+    change_payee: "Empfänger ändern",
+    intermediary: "Vermittler",
+    intermediary_explained: "Der Buchungstext nennt nicht, wer dahinter steht.",
     splits: "Aufteilung",
     transfer_with: "Umbuchung mit",
     other_side: "Gegenseite",
@@ -590,6 +601,10 @@ const NORWEGIAN: Texts = Texts {
     parts: "deler",
     from_kmymoney: "fra KMyMoney",
     statement_text: "Transaksjonstekst",
+    payee: "Mottaker",
+    change_payee: "Endre mottaker",
+    intermediary: "mellomledd",
+    intermediary_explained: "Transaksjonsteksten sier ikke hvem som står bak.",
     splits: "Fordeling",
     transfer_with: "Overføring med",
     other_side: "Motpost",

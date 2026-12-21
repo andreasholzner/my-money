@@ -6,9 +6,17 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use my_money_types::{PayeeChoice, Payees};
 use regex::Regex;
 use sqlx::SqliteConnection;
 
+use crate::ledger::{Changing, Ledger};
 use crate::recognition::Bank;
 
 /// The statement text as printed by `bank`, cleaned of card numbers, dates
@@ -35,6 +43,81 @@ pub fn clean(bank: Bank, statement_text: &str) -> String {
     }
 }
 
+/// A payment service standing between the owner and the party paid (US-36).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intermediary {
+    Vipps,
+    PayPal,
+}
+
+impl Intermediary {
+    /// The intermediary of the payee `name`, whatever its case.
+    pub fn named(name: &str) -> Option<Intermediary> {
+        [Intermediary::Vipps, Intermediary::PayPal]
+            .into_iter()
+            .find(|intermediary| key(intermediary.name()) == key(name))
+    }
+
+    /// Its name as a payee.
+    pub fn name(self) -> &'static str {
+        match self {
+            Intermediary::Vipps => "Vipps",
+            Intermediary::PayPal => "PayPal",
+        }
+    }
+}
+
+/// Who a statement text says was paid, or paid the owner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Party {
+    /// The cleaned text naming the party, looked through an intermediary
+    /// where the text names the party behind it.
+    Named(String),
+    /// An intermediary, the text naming no party behind it.
+    Intermediary(Intermediary),
+}
+
+/// PayPal's party, after "Ihr Einkauf bei", to the end of the text.
+static PAYPAL_PURCHASE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)\bIhr Einkauf bei\s+(.+)$"));
+
+/// The party `statement_text`, as printed by `bank`, names (US-36): its
+/// cleaned text, unless that is Vipps's or PayPal's, which is looked
+/// through to the party behind it where the text names one: DNB's
+/// "Vipps:<shop>" is what the cleaned text keeps; PayPal's "Ihr Einkauf bei
+/// <shop>" is in the reference, which cleaning drops, so it is looked for
+/// in the whole text.
+pub fn party(bank: Bank, statement_text: &str) -> Party {
+    let cleaned = clean(bank, statement_text);
+    let vipps = Intermediary::Vipps.name();
+    let vipps = cleaned
+        .get(..vipps.len())
+        .filter(|start| start.eq_ignore_ascii_case(vipps))
+        .map(|start| &cleaned[start.len()..]);
+    if let Some(rest) = vipps {
+        if let Some(behind) = rest.strip_prefix([':', '*']).map(str::trim) {
+            return match behind {
+                "" => Party::Intermediary(Intermediary::Vipps),
+                behind => Party::Named(behind.to_string()),
+            };
+        }
+        if rest.is_empty() || rest.starts_with(' ') {
+            return Party::Intermediary(Intermediary::Vipps);
+        }
+    }
+    if cleaned.to_lowercase().contains("paypal") {
+        let whole = statement_text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return match PAYPAL_PURCHASE.captures(&whole) {
+            Some(behind) => Party::Named(behind[1].trim().to_string()),
+            None => Party::Intermediary(Intermediary::PayPal),
+        };
+    }
+    Party::Named(cleaned)
+}
+
 /// The key two cleaned texts are the same by: whatever their case and the
 /// spaces between their words.
 pub fn key(cleaned: &str) -> String {
@@ -55,9 +138,11 @@ struct Deriving {
 }
 
 /// Gives every imported transaction whose payee the owner has not set the
-/// payee its statement text leads to, and takes the payees no transaction
-/// has any more out of the ledger. A transaction with legs on two of the
-/// owner's accounts, a transfer, gets none.
+/// payee its statement text leads to, looked through an intermediary where
+/// the text names the party behind it, else the intermediary, marked as one
+/// (US-36), and takes the payees no transaction has any more out of the
+/// ledger. A transaction with legs on two of the owner's accounts, a
+/// transfer, gets none.
 pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     let mut payees: HashMap<String, i64> = HashMap::new();
     for (id, name) in sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM payee ORDER BY id")
@@ -76,8 +161,16 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     .fetch_all(&mut *tx)
     .await?
     {
-        if let Some(bank) = Bank::named(&bank) {
-            taught.insert(key(&clean(bank, &statement_text)), payee);
+        // A text naming no party behind an intermediary teaches nothing:
+        // whom KMyMoney had as its payee is not in the text. Nor does the
+        // intermediary as KMyMoney's payee: the party behind it is.
+        if Intermediary::named(&payee).is_some() {
+            continue;
+        }
+        if let Some(Party::Named(named)) =
+            Bank::named(&bank).map(|bank| party(bank, &statement_text))
+        {
+            taught.insert(key(&named), payee);
         }
     }
     let deriving: Vec<Deriving> = sqlx::query_as(
@@ -94,14 +187,14 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         let Some(bank) = Bank::named(&transaction.bank) else {
             continue;
         };
-        let cleaned = clean(
+        let (name, intermediary) = match party(
             bank,
             transaction.statement_text.as_deref().unwrap_or_default(),
-        );
-        if cleaned.is_empty() {
-            continue;
-        }
-        let name = taught.get(&key(&cleaned)).cloned().unwrap_or(cleaned);
+        ) {
+            Party::Named(named) if named.is_empty() => continue,
+            Party::Named(named) => (taught.get(&key(&named)).cloned().unwrap_or(named), false),
+            Party::Intermediary(intermediary) => (intermediary.name().to_string(), true),
+        };
         let payee = match payees.get(&key(&name)) {
             Some(&id) => id,
             None => {
@@ -114,6 +207,12 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
                 id
             }
         };
+        if intermediary {
+            sqlx::query("UPDATE payee SET intermediary = 1 WHERE id = ?")
+                .bind(payee)
+                .execute(&mut *tx)
+                .await?;
+        }
         if transaction.payee_id != Some(payee) {
             sqlx::query("UPDATE txn SET payee_id = ?, payee_derived = 1 WHERE id = ?")
                 .bind(payee)
@@ -137,6 +236,106 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     .execute(&mut *tx)
     .await?;
     Ok(())
+}
+
+/// The payees, for choosing one by hand (US-36).
+pub async fn list(State(ledger): State<Ledger>) -> Response {
+    match sqlx::query_scalar::<_, String>("SELECT name FROM payee")
+        .fetch_all(ledger.pool())
+        .await
+    {
+        Ok(mut names) => {
+            names.sort_by_key(|name| name.to_lowercase());
+            Json(Payees { names }).into_response()
+        }
+        Err(error) => {
+            tracing::error!("Listing the payees failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Sets the payee of the transaction of the row `row_id` by hand (US-36).
+pub async fn choose(
+    State(ledger): State<Ledger>,
+    Path(row_id): Path<i64>,
+    Json(choice): Json<PayeeChoice>,
+) -> Response {
+    match ledger
+        .change(async |ledger| set(ledger, row_id, &choice.name).await)
+        .await
+    {
+        Ok(Ok(name)) => Json(PayeeChoice { name }).into_response(),
+        Ok(Err(NotSet::NoSuchRow)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(NotSet::NoName | NotSet::Transfer)) => {
+            StatusCode::UNPROCESSABLE_ENTITY.into_response()
+        }
+        Err(error) => {
+            tracing::error!("Setting the payee of the row {row_id} failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Why a payee was not set by hand.
+#[derive(Debug, PartialEq)]
+pub enum NotSet {
+    NoSuchRow,
+    NoName,
+    /// A transfer between the owner's accounts has no payee.
+    Transfer,
+}
+
+/// Gives the transaction of the row `row_id` the payee `name`, trimmed: the
+/// one there is whatever its case, else a new one. An interpretation, the
+/// owner's: derived no more, and teaching nothing for other transactions of
+/// the same text. The payee's name as set.
+pub async fn set(
+    ledger: &Changing<'_>,
+    row_id: i64,
+    name: &str,
+) -> anyhow::Result<Result<String, NotSet>> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut tx = ledger.pool().begin().await?;
+    let Some((txn_id, legs)) = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT txn_id, (SELECT count(*) FROM leg AS other WHERE other.txn_id = leg.txn_id) \
+         FROM leg WHERE id = ?",
+    )
+    .bind(row_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(Err(NotSet::NoSuchRow));
+    };
+    if name.is_empty() {
+        return Ok(Err(NotSet::NoName));
+    }
+    if legs > 1 {
+        return Ok(Err(NotSet::Transfer));
+    }
+    let existing = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM payee ORDER BY id")
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .find(|(_, other)| key(other) == key(&name));
+    let (payee, name) = match existing {
+        Some(existing) => existing,
+        None => {
+            let id = sqlx::query("INSERT INTO payee (name) VALUES (?)")
+                .bind(&name)
+                .execute(&mut *tx)
+                .await?
+                .last_insert_rowid();
+            (id, name)
+        }
+    };
+    sqlx::query("UPDATE txn SET payee_id = ?, payee_derived = 0 WHERE id = ?")
+        .bind(payee)
+        .bind(txn_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Ok(name))
 }
 
 fn pattern(pattern: &str) -> Regex {
@@ -326,6 +525,71 @@ mod tests {
     }
 
     #[test]
+    fn the_party_behind_vipps_or_paypal_is_looked_through_to_where_the_text_names_it() {
+        assert_eq!(
+            party(Bank::Dnb, "Visa\nVipps:troms Billett"),
+            Party::Named("troms Billett".into())
+        );
+        assert_eq!(
+            party(
+                Bank::N26,
+                "PayPal Europe S.a.r.l. et Cie S.C.A\nLastschriften\n\
+                 IBAN: LU00999000123456789X • BIC: PPLXLUL2\n\
+                 1000000000001/PP.1234.PP/. Beispiel Laden, Ihr Einkauf bei\nBeispiel Laden"
+            ),
+            Party::Named("Beispiel Laden".into())
+        );
+        assert_eq!(
+            party(
+                Bank::Dkb,
+                "Basislastschrift\nPayPal Europe S.a.r.l. et Cie S.C.A\n\
+                 1040000000002 PP.5678.PP . Ihr Einkauf bei Beispiel Shop"
+            ),
+            Party::Named("Beispiel Shop".into())
+        );
+        // A person paid through Vipps is named on a line of its own.
+        assert_eq!(
+            party(Bank::Dnb, "Overføring\nOla Hansen\nTpp: Vipps Mobilepay AS"),
+            Party::Named("Ola Hansen".into())
+        );
+        // Any other payee is the cleaned text.
+        assert_eq!(
+            party(Bank::Dnb, "Visa\nBackstube Storgata Tromso"),
+            Party::Named("Backstube Storgata Tromso".into())
+        );
+    }
+
+    #[test]
+    fn vipps_or_paypal_naming_no_party_is_the_intermediary() {
+        assert_eq!(
+            party(Bank::Dnb, "Visa\nVipps"),
+            Party::Intermediary(Intermediary::Vipps)
+        );
+        assert_eq!(
+            party(Bank::Dnb, "Overføring\nVipps Mobilepay AS"),
+            Party::Intermediary(Intermediary::Vipps)
+        );
+        assert_eq!(
+            party(Bank::Dnb, "Vipps:"),
+            Party::Intermediary(Intermediary::Vipps)
+        );
+        assert_eq!(
+            party(
+                Bank::N26,
+                "PayPal Europe S.a.r.l. et Cie S.C.A\nLastschriften\n\
+                 IBAN: LU00999000123456789X • BIC: PPLXLUL2\n1000000000003/PP.1234.PP/. Abbuchung"
+            ),
+            Party::Intermediary(Intermediary::PayPal)
+        );
+        assert_eq!(
+            party(Bank::Dkb, "Basislastschrift\nPAYPAL EUROPE"),
+            Party::Intermediary(Intermediary::PayPal)
+        );
+        assert_eq!(Intermediary::Vipps.name(), "Vipps");
+        assert_eq!(Intermediary::PayPal.name(), "PayPal");
+    }
+
+    #[test]
     fn texts_alike_but_for_case_and_spaces_have_one_key() {
         assert_eq!(key("REMA 1000  Tromso"), key("Rema 1000 TROMSO"));
         assert_ne!(key("Rema 1000"), key("Rema 1000 Tromso"));
@@ -337,7 +601,10 @@ mod tests {
 #[cfg(test)]
 #[allow(clippy::inconsistent_digit_grouping)]
 mod in_the_app {
-    use my_money_types::{TransactionPage, TransactionRow, transactions_path};
+    use my_money_types::{
+        PAYEES_PATH, PayeeChoice, Payees, TransactionPage, TransactionRow, payee_path,
+        transactions_path,
+    };
 
     use axum::body::Body;
     use axum::http::{Request, StatusCode, header};
@@ -518,6 +785,213 @@ mod in_the_app {
 
         assert_eq!(payee(&app, "DNB brukskonto", 11_500_00).await, None);
         assert_eq!(payee(&app, "DNB Sparekonto", -120_000_00).await, None);
+    }
+
+    #[tokio::test]
+    async fn the_party_behind_vipps_or_paypal_is_the_payee() {
+        let app = app().await;
+
+        test_app::upload(
+            &app,
+            &[
+                ("januar.pdf", &sample("dnb-current")),
+                ("n26.pdf", &sample("n26")),
+            ],
+        )
+        .await;
+
+        let vipps = row(&app, "DNB brukskonto", -43_00).await;
+        assert_eq!(vipps.payee.as_deref(), Some("troms Billett"));
+        assert!(!vipps.payee_intermediary);
+        assert_eq!(
+            payee(&app, "N26 Konto", -34_90).await.as_deref(),
+            Some("Beispiel Laden")
+        );
+    }
+
+    #[tokio::test]
+    async fn vipps_naming_no_party_is_the_payee_marked_as_an_intermediary_whatever_kmymoney_had() {
+        let app = app().await;
+        // KMyMoney had a shop for such a payment: the text does not say so.
+        send_pairs(
+            &app,
+            vec![pair("2024-12-01", -50_00, "Visa\nVipps", "Troms Billett")],
+        )
+        .await;
+
+        test_app::upload(
+            &app,
+            &[(
+                "januar.pdf",
+                &test_app::changed("dnb-current", "Vipps:troms Billett", "Vipps              "),
+            )],
+        )
+        .await;
+
+        let vipps = row(&app, "DNB brukskonto", -43_00).await;
+        assert_eq!(vipps.payee.as_deref(), Some("Vipps"));
+        assert!(vipps.payee_intermediary);
+        // No other payee is one.
+        assert!(
+            rows(&app, "DNB brukskonto")
+                .await
+                .iter()
+                .filter(|row| row.amount != -43_00)
+                .all(|row| !row.payee_intermediary)
+        );
+    }
+
+    /// The row of `amount` on the account `name`.
+    async fn row(app: &App, name: &str, amount: i64) -> TransactionRow {
+        rows(app, name)
+            .await
+            .into_iter()
+            .find(|row| row.amount == amount)
+            .expect("a row of the amount")
+    }
+
+    /// Sets the payee of the row `id` to `name` by hand: how it was
+    /// answered, and the payee's name as set if it was.
+    async fn set_payee(app: &App, id: i64, name: &str) -> (StatusCode, Option<String>) {
+        let response = test_app::request(
+            app,
+            "PUT",
+            &payee_path(id),
+            Some(&serde_json::to_value(PayeeChoice { name: name.into() }).unwrap()),
+        )
+        .await;
+        let status = response.status();
+        if status != StatusCode::OK {
+            return (status, None);
+        }
+        let chosen: PayeeChoice = serde_json::from_str(&test_app::text(response).await).unwrap();
+        (status, Some(chosen.name))
+    }
+
+    #[tokio::test]
+    async fn a_transactions_payee_set_by_hand_to_an_existing_one_stays_and_teaches_nothing() {
+        let app = app().await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+        let payees: Payees = test_app::get_json(&app, PAYEES_PATH).await;
+        assert!(payees.names.iter().any(|name| name == "Ishavskraft AS"));
+        assert!(payees.names.is_sorted_by_key(|name| name.to_lowercase()));
+
+        let payment = row(&app, "DNB brukskonto", -898_00).await;
+        assert_eq!(
+            set_payee(&app, payment.id, "ishavskraft as").await,
+            (StatusCode::OK, Some("Ishavskraft AS".into()))
+        );
+
+        // The payee there, whatever the case it was chosen in.
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -898_00).await.as_deref(),
+            Some("Ishavskraft AS")
+        );
+        // The refund, of the same text, keeps the payee the text leads to,
+        // also once derived anew.
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        assert_eq!(
+            payee(&app, "DNB brukskonto", 898_00).await.as_deref(),
+            Some("Telenor Norge AS")
+        );
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -898_00).await.as_deref(),
+            Some("Ishavskraft AS")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_intermediarys_transaction_gets_a_new_payee_set_by_hand() {
+        let app = app().await;
+        test_app::upload(
+            &app,
+            &[(
+                "januar.pdf",
+                &test_app::changed("dnb-current", "Vipps:troms Billett", "Vipps              "),
+            )],
+        )
+        .await;
+        let vipps = row(&app, "DNB brukskonto", -43_00).await;
+
+        assert_eq!(
+            set_payee(&app, vipps.id, "  Troms  fylkestrafikk ").await,
+            (StatusCode::OK, Some("Troms fylkestrafikk".into()))
+        );
+
+        let vipps = row(&app, "DNB brukskonto", -43_00).await;
+        assert_eq!(vipps.payee.as_deref(), Some("Troms fylkestrafikk"));
+        assert!(!vipps.payee_intermediary);
+        let payees: Payees = test_app::get_json(&app, PAYEES_PATH).await;
+        assert!(
+            payees
+                .names
+                .iter()
+                .any(|name| name == "Troms fylkestrafikk")
+        );
+        // Vipps is the payee of no transaction any more.
+        assert!(!payees.names.iter().any(|name| name == "Vipps"));
+    }
+
+    #[tokio::test]
+    async fn no_payee_is_set_without_a_name_on_a_transfer_or_on_no_transaction() {
+        let app = app().await;
+        test_app::upload(
+            &app,
+            &[
+                ("januar.pdf", &sample("dnb-current")),
+                ("sparekonto.pdf", &sample("dnb-sparekonto")),
+            ],
+        )
+        .await;
+        let payment = row(&app, "DNB brukskonto", -898_00).await;
+        assert_eq!(
+            set_payee(&app, payment.id, "  ").await,
+            (StatusCode::UNPROCESSABLE_ENTITY, None)
+        );
+        assert_eq!(
+            set_payee(&app, 999_999, "Telenor").await,
+            (StatusCode::NOT_FOUND, None)
+        );
+
+        sqlx::query(
+            "UPDATE leg SET txn_id = (SELECT txn_id FROM leg WHERE amount = 1150000) \
+             WHERE amount = -12000000",
+        )
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+        let transfer = row(&app, "DNB brukskonto", 11_500_00).await;
+        assert_eq!(
+            set_payee(&app, transfer.id, "Kari").await,
+            (StatusCode::UNPROCESSABLE_ENTITY, None)
+        );
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -898_00).await.as_deref(),
+            Some("Telenor Norge AS")
+        );
+    }
+
+    #[tokio::test]
+    async fn kmymoneys_intermediary_as_payee_of_a_text_naming_the_party_teaches_nothing() {
+        let app = app().await;
+        // KMyMoney had the intermediary for a payment the text names the
+        // shop of.
+        send_pairs(
+            &app,
+            vec![pair(
+                "2024-12-01",
+                -50_00,
+                "Visa\nVipps:troms Billett",
+                "Vipps",
+            )],
+        )
+        .await;
+
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+
+        let vipps = row(&app, "DNB brukskonto", -43_00).await;
+        assert_eq!(vipps.payee.as_deref(), Some("troms Billett"));
+        assert!(!vipps.payee_intermediary);
     }
 
     #[tokio::test]

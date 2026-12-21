@@ -16,7 +16,8 @@ export default defineConfig({
   // all of them, making and numbering accounts; and the "dismissing" (the
   // things to do, the API key). The archive (US-20) is looked at once the
   // filing is done; the refiling (US-22) changes it; the flagging (US-34)
-  // uploads a statement failing its checks, and runs last.
+  // uploads a statement failing its checks; the payees (US-36) change one,
+  // and run last.
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",
@@ -29,7 +30,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: /phone|upload|to-file|dismissing|archive|refile|flagging/,
+      testIgnore: /phone|upload|to-file|dismissing|archive|refile|flagging|payee/,
     },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /phone/ },
     {
@@ -67,6 +68,12 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /flagging/,
       dependencies: ["refiling"],
+    },
+    {
+      name: "payees",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /payee/,
+      dependencies: ["flagging"],
     },
   ],
 });

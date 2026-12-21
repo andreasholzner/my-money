@@ -87,6 +87,8 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             post(conversion::replace).layer(DefaultBodyLimit::max(conversion::BODY_LIMIT)),
         )
         .route(kmymoney_pairs::PATH, post(kmymoney_pairs::take))
+        .route(my_money_types::PAYEES_PATH, get(crate::payee::list))
+        .route(my_money_types::PAYEE_ROUTE, put(crate::payee::choose))
         .with_state(ledger.clone())
         // Made with the router, so a dismissed line is held for as long as
         // this run of the server.

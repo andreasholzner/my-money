@@ -207,6 +207,13 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     open: open() == Some(row.id),
                     chosen: at == Some(row.id),
                     ontoggle: move |id: i64| open.set(if open() == Some(id) { None } else { Some(id) }),
+                    // Set by hand (US-36): this row alone changes.
+                    onpayee: move |(id, payee): (i64, String)| {
+                        if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
+                            row.payee = Some(payee);
+                            row.payee_intermediary = false;
+                        }
+                    },
                     row,
                 }
             }
@@ -310,6 +317,8 @@ fn Row(
     open: bool,
     chosen: bool,
     ontoggle: EventHandler<i64>,
+    /// The row's payee set by hand, with the row's id.
+    onpayee: EventHandler<(i64, String)>,
 ) -> Element {
     let (language, texts) = use_language();
     let line = use_line();
@@ -352,6 +361,10 @@ fn Row(
                         (None, Line::Narrow) => one_line(row.statement_text.as_deref()),
                         (None, Line::Wide) => String::new(),
                     }
+                    // Who is behind it the text does not say (US-36).
+                    if row.payee_intermediary {
+                        span { class: "intermediary", title: texts.intermediary_explained, " · {texts.intermediary}" }
+                    }
                 }
                 if line == Line::Wide {
                     span { class: "text", {one_line(row.statement_text_of_its_own())} }
@@ -365,7 +378,7 @@ fn Row(
                 }
             }
             if open {
-                Details { row: row.clone(), currency, line, language }
+                Details { row: row.clone(), currency, line, language, onpayee }
             }
         }
     }
@@ -471,9 +484,17 @@ fn decimal(number: &str, language: Language) -> String {
 }
 
 #[component]
-fn Details(row: TransactionRow, currency: String, line: Line, language: Language) -> Element {
+fn Details(
+    row: TransactionRow,
+    currency: String,
+    line: Line,
+    language: Language,
+    onpayee: EventHandler<(i64, String)>,
+) -> Element {
     let texts = crate::texts::texts(language);
     let details = row.details(&currency, line);
+    let mut choosing = use_signal(|| false);
+    let id = row.id;
     rsx! {
         dl { class: "details",
             if details.possibly_changing {
@@ -510,6 +531,78 @@ fn Details(row: TransactionRow, currency: String, line: Line, language: Language
                     dt { {label} }
                     dd { {value} }
                 }
+            }
+            // A transfer has none (US-35).
+            if row.transfer.is_none() {
+                dt { {texts.payee} }
+                dd { class: "payee-choice",
+                    if choosing() {
+                        PayeeForm {
+                            row_id: id,
+                            payee: row.payee.clone().unwrap_or_default(),
+                            done: move |chosen: Option<String>| {
+                                choosing.set(false);
+                                if let Some(payee) = chosen {
+                                    onpayee.call((id, payee));
+                                }
+                            },
+                        }
+                    } else {
+                        if let Some(payee) = &row.payee {
+                            span { {payee.clone()} }
+                            " "
+                        }
+                        button { r#type: "button", onclick: move |_| choosing.set(true), {texts.change_payee} }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Setting the payee of the transaction of the row `row_id` by hand
+/// (US-36): one of the payees there are, offered as it is typed, or a new
+/// one. `done` gives the payee's name as set, if it was.
+#[component]
+fn PayeeForm(row_id: i64, payee: String, done: EventHandler<Option<String>>) -> Element {
+    let (_, texts) = use_language();
+    let mut name = use_signal(|| payee);
+    let mut failed = use_signal(|| false);
+    let payees = use_resource(api::payees);
+    let list = format!("payees-{row_id}");
+    let submit = move |event: FormEvent| async move {
+        event.prevent_default();
+        match api::choose_payee(row_id, &name()).await {
+            Ok(chosen) => done.call(Some(chosen)),
+            Err(_) => failed.set(true),
+        }
+    };
+    rsx! {
+        form { class: "filing payee-form", onsubmit: submit,
+            label {
+                {texts.payee}
+                input {
+                    aria_label: texts.payee,
+                    r#type: "text",
+                    list: "{list}",
+                    required: true,
+                    value: "{name}",
+                    oninput: move |event| name.set(event.value()),
+                }
+            }
+            datalist { id: "{list}",
+                if let Some(Ok(payees)) = &*payees.read() {
+                    for payee in payees.names.iter() {
+                        option { value: "{payee}" }
+                    }
+                }
+            }
+            if failed() {
+                p { role: "alert", {texts.not_saved} }
+            }
+            div { class: "buttons",
+                button { r#type: "submit", {texts.save} }
+                button { r#type: "button", onclick: move |_| done.call(None), {texts.cancel} }
             }
         }
     }

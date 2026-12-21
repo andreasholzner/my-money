@@ -6,11 +6,11 @@ use gloo_net::http::Request;
 use my_money_types::{
     ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, Check, DEVICE_PATH, Device,
     FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements, MISSING_PATH, MissingStatements,
-    NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview, READ_AGAIN_PATH,
-    ReadAgain, SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind,
-    ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
-    UPLOAD_FIELD, Upload, Version, accepted_path, account_number_path, dismiss_path, document_path,
-    filing_path, transactions_path,
+    NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview, PAYEES_PATH,
+    PayeeChoice, Payees, READ_AGAIN_PATH, ReadAgain, SETTINGS_PATH, STATEMENTS_PATH, Settings,
+    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
+    TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version, accepted_path,
+    account_number_path, dismiss_path, document_path, filing_path, payee_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -90,6 +90,27 @@ pub async fn transactions(
     } else {
         get(&format!("{path}?{query}")).await
     }
+}
+
+/// The payees there are, to choose one by hand (US-36).
+pub async fn payees() -> Result<Payees, Failed> {
+    get(PAYEES_PATH).await
+}
+
+/// Sets the payee of the transaction of the row `row_id` to `name` (US-36):
+/// the payee's name as set, an existing one's as the ledger has it.
+pub async fn choose_payee(row_id: i64, name: &str) -> Result<String, Failed> {
+    let response = Request::put(&payee_path(row_id))
+        .json(&PayeeChoice {
+            name: name.to_string(),
+        })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)?;
+    let chosen: PayeeChoice = response.json().await.map_err(|_| Failed)?;
+    Ok(chosen.name)
 }
 
 /// The statement archive (US-20).

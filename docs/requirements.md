@@ -76,7 +76,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-33](#us-33--check-the-first-statement-against-kmymoney)  | ✅    | Check the first statement against KMyMoney  | [Reconciliation](#reconciliation) |
 | [US-34](#us-34--flag-unreconciled-statements)                | ✅    | Flag unreconciled statements                | [Reconciliation](#reconciliation) |
 | [US-35](#us-35--derive-the-payee-from-the-statement-text)    | ✅    | Derive the payee from the statement text    | [Categorizing](#categorizing)     |
-| [US-36](#us-36--look-through-intermediaries)                 | 📋    | Look through intermediaries                 | [Categorizing](#categorizing)     |
+| [US-36](#us-36--look-through-intermediaries)                 | 🚧    | Look through intermediaries                 | [Categorizing](#categorizing)     |
 | [US-37](#us-37--rename-and-merge-payees)                     | 📋    | Rename and merge payees                     | [Categorizing](#categorizing)     |
 | [US-38](#us-38--categorize-unambiguous-payees-automatically) | 📋    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
 | [US-39](#us-39--propose-a-category)                          | 📋    | Propose a category                          | [Categorizing](#categorizing)     |
@@ -647,7 +647,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-36 — Look through intermediaries
 
-**Planned 📋** — As the owner, I want the party behind Vipps or PayPal as the payee, so such payments can be categorized like any other.
+**In progress 🚧** — As the owner, I want the party behind Vipps or PayPal as the payee, so such payments can be categorized like any other.
 
 **Acceptance criteria:**
 - Where the statement text names the party behind Vipps or PayPal (DNB's "Vipps:<shop>", PayPal's "Ihr Einkauf bei <shop>"), the payee is derived from that part of the text, as in US-35.

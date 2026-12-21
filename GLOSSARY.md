@@ -96,6 +96,12 @@ _German_: Empfänger
 _Norwegian_: mottaker
 _Avoid_: Merchant, counterparty, recipient
 
+**Intermediary**:
+A payment service between the user and the party paid, Vipps or PayPal. Where the statement text names the party behind it, that party is the payee; where it does not, the intermediary is, marked as one, and its transactions are never categorized from its history.
+_German_: Vermittler
+_Norwegian_: mellomledd
+_Avoid_: Payment provider, middleman
+
 **Statement text**:
 The description of a transaction exactly as printed on the statement, kept unchanged next to the payee derived from it.
 _German_: Buchungstext
