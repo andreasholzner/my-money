@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-43–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-44–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -83,7 +83,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-40](#us-40--to-review-list)                              | ✅    | To-review list                              | [Categorizing](#categorizing)     |
 | [US-41](#us-41--set-a-category-with-taps)                    | ✅    | Set a category with taps                    | [Categorizing](#categorizing)     |
 | [US-42](#us-42--split-a-transaction)                         | ✅    | Split a transaction                         | [Categorizing](#categorizing)     |
-| [US-43](#us-43--create-and-rename-categories)                | 🚧    | Create and rename categories                | [Categorizing](#categorizing)     |
+| [US-43](#us-43--create-and-rename-categories)                | ✅    | Create and rename categories                | [Categorizing](#categorizing)     |
 | [US-44](#us-44--match-transfers-in-one-currency)             | 📋    | Match transfers in one currency             | [Transfers](#transfers)           |
 | [US-45](#us-45--exchange-rates-on-demand)                    | 📋    | Exchange rates on demand                    | [Transfers](#transfers)           |
 | [US-46](#us-46--match-transfers-between-currencies)          | 📋    | Match transfers between currencies          | [Transfers](#transfers)           |
@@ -727,7 +727,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-43 — Create and rename categories
 
-**In progress 🚧** — As the owner, I want to create, rename and move categories, always with a German and a Norwegian name, so the category set can grow.
+**Done ✅** — As the owner, I want to create, rename and move categories, always with a German and a Norwegian name, so the category set can grow.
 
 **Acceptance criteria:**
 - A screen from the menu shows the category tree; it works on the phone too.
@@ -737,7 +737,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - A category can be deleted; while transactions use it, a warning names how many will be left without a category, and they then go to the review list (US-40).
 - Until the app is used for real, the mapping file (US-15) can keep KMyMoney's deeper levels.
 
-**Notes:** The one-level limit of US-14 is lifted: it had no reason recorded, and KMyMoney nests deeper, as in Wohnen › Nebenkosten › Strom (owner, 2026-12-20). Renaming and moving are one form: both names and where the category is. Two categories beside each other never share a name in either language, whatever its case; elsewhere in the tree they may. A category with subcategories is neither merged nor deleted: its subcategories are moved, merged or deleted first. Deleting leaves a split with a part in the category without a category whole, its other parts gone too; KMyMoney's pairs (US-29) in it then teach no category. The warning's number counts every transaction with a part in it, a category the app guessed included; the app may guess an imported one's category anew from the payee's other transactions. Only those from 2025 on go to the review list, as it holds no others (US-40). The criterion that reports count a category's transactions together with those of its subcategories moved to US-50, as there are no reports yet. The draft of the mapping file keeps every level KMyMoney has below its top group; a parent deeper down is named by its German names from the top, as in `Wohnen:Nebenkosten`. Open: KMyMoney's pairs name their categories as the mapping file does, so sending them again (US-29) after a category was renamed, moved, merged or deleted is refused, or, if one of that name was created again, teaches it again; until the app is used for real, the owner can convert again first (2026-12-21).
+**Notes:** The one-level limit of US-14 is lifted: it had no reason recorded, and KMyMoney nests deeper, as in Wohnen › Nebenkosten › Strom (owner, 2026-12-20). Renaming and moving are one form: both names and where the category is. Two categories beside each other never share a name in either language, whatever its case; elsewhere in the tree they may. A category with subcategories is neither merged nor deleted: its subcategories are moved, merged or deleted first. Deleting leaves a split with a part in the category without a category whole, its other parts gone too; KMyMoney's pairs (US-29) in it then teach no category. The warning's number counts every transaction with a part in it, a category the app guessed included; the app may guess an imported one's category anew from the payee's other transactions. Only those from 2025 on go to the review list, as it holds no others (US-40). The criterion that reports count a category's transactions together with those of its subcategories moved to US-50, as there are no reports yet. The draft of the mapping file keeps every level KMyMoney has below its top group; a parent deeper down is named by its German names from the top, as in `Wohnen:Nebenkosten` (2026-12-21). KMyMoney's pairs name their categories as the mapping file does, so sending them again (US-29) after a category was renamed, moved, merged or deleted is refused, or, if one of that name was created again, teaches it again; that is fine, as until the app is used for real the owner can convert again first (owner, 2026-12-21).
 
 ### US-83 — Generic payees
 
