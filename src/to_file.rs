@@ -99,7 +99,7 @@ pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
             return anyhow::Ok(StatusCode::NOT_FOUND);
         };
         let accounts = crate::account_number::accounts(ledger).await?;
-        let Some((was, _)) = document.filed_under(&accounts) else {
+        let Some((was, account)) = document.filed_under(&accounts) else {
             return Ok(StatusCode::CONFLICT);
         };
         if document.is_read_statement() {
@@ -113,11 +113,12 @@ pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
         .await?;
         archive::move_file(ledger, &document.path, &path, || async {
             sqlx::query(
-                "UPDATE document SET filing = NULL, bank = ?, account = ?, number = NULL, \
-                                     iban = NULL, path = ? \
+                "UPDATE document SET filing = NULL, bank = ?, account_id = ?, account_name = ?, \
+                                     number = NULL, iban = NULL, path = ? \
                  WHERE id = ?",
             )
             .bind(&was.bank)
+            .bind(account.map(|account| account.id))
             .bind(&was.account)
             .bind(&path)
             .bind(id)
@@ -378,13 +379,15 @@ async fn by_hand(
     // What the app read of it is no longer what it is filed by.
     archive::move_file(ledger, &document.path, &path, || async {
         sqlx::query(
-            "UPDATE document SET filing = 'by_hand', kind = ?, bank = ?, account = ?, \
+            "UPDATE document SET filing = 'by_hand', kind = ?, bank = ?, account_id = ?, \
+                                 account_name = ?, \
                                  period_start = ?, period_end = ?, date = ?, document_type = ?, \
                                  number = NULL, iban = NULL, path = ? \
              WHERE id = ?",
         )
         .bind(kind_name)
         .bind(bank)
+        .bind(account.map(|a| a.id))
         .bind(account.map(|a| a.name.as_str()))
         .bind(start)
         .bind(end)
@@ -410,6 +413,7 @@ fn is_date(text: &str) -> bool {
 /// ledger's accounts and documents, those sent back to the list too (US-22), and every account but the
 /// depots, by name.
 async fn read_list(ledger: &Ledger) -> anyhow::Result<ToFile> {
+    let all = crate::account_number::accounts(ledger).await?;
     let documents = archive::to_file(ledger)
         .await?
         .into_iter()
@@ -418,7 +422,7 @@ async fn read_list(ledger: &Ledger) -> anyhow::Result<ToFile> {
             file: document.uploaded_name.clone(),
             uploaded_at: document.uploaded_at.clone(),
             read: document.read(),
-            was: document.was(),
+            was: document.was(&all),
         })
         .collect();
     let mut banks: Vec<String> = sqlx::query_scalar(
@@ -429,8 +433,7 @@ async fn read_list(ledger: &Ledger) -> anyhow::Result<ToFile> {
     .await?;
     banks.sort_by_key(|bank| bank.to_lowercase());
     banks.dedup();
-    let mut accounts: Vec<AccountChoice> = crate::account_number::accounts(ledger)
-        .await?
+    let mut accounts: Vec<AccountChoice> = all
         .into_iter()
         .filter(|account| !account.depot)
         .map(|account| AccountChoice {
@@ -868,7 +871,8 @@ mod tests {
             "kind": {"bank_document": {"date": "2025-02-20"}},
         });
         assert_eq!(file(&app, letter, by_hand).await.0, StatusCode::NO_CONTENT);
-        assert_eq!(archive(&app).await, vec!["DKB/DKB-Cash/2025-02-20.pdf"]);
+        // An account without a number has no folder: it lies in its bank's.
+        assert_eq!(archive(&app).await, vec!["DKB/2025-02-20.pdf"]);
         upload(&app, &[("dkb.pdf", &sample("dkb-new"))]).await;
         let statement = id_of(&app, &sample("dkb-new")).await;
 
@@ -886,6 +890,34 @@ mod tests {
         let before = archive(&app).await;
         app.ledger.change(async |_| Ok(())).await.unwrap();
         assert_eq!(archive(&app).await, before);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_renamed_account_keeps_what_was_filed_by_hand_under_it_where_it_is() {
+        let app = app(&history(accounts())).await;
+        upload(&app, &[("brev.pdf", &bank_document())]).await;
+        let letter = id_of(&app, &bank_document()).await;
+        let by_hand = serde_json::json!({
+            "how": "by_hand",
+            "bank": "DNB",
+            "account": "DNB brukskonto",
+            "kind": {"bank_document": {"date": "2025-02-20"}},
+        });
+        assert_eq!(file(&app, letter, by_hand).await.0, StatusCode::NO_CONTENT);
+
+        // Accounts are renamed by no screen yet.
+        sqlx::query("UPDATE account SET name = 'Brukskonto' WHERE name = 'DNB brukskonto'")
+            .execute(app.ledger.pool())
+            .await
+            .unwrap();
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+
+        assert_eq!(archive(&app).await, vec!["DNB/12345678903/2025-02-20.pdf"]);
+        let filed: my_money_types::Archive = get_json(&app, my_money_types::ARCHIVE_PATH).await;
+        let json = serde_json::to_string(&filed).unwrap();
+        assert!(json.contains("\"Brukskonto\""), "{json}");
+        assert!(!json.contains("DNB brukskonto"), "{json}");
         app.ledger.close().await.unwrap();
     }
 

@@ -57,8 +57,8 @@ async fn replace_checked(
     ledger
         .change(async |ledger| {
             let mut tx = ledger.pool().begin().await?;
-            clear(&mut tx).await?;
-            write(&mut tx, &upload.history).await?;
+            let next_account = clear(&mut tx).await?;
+            write(&mut tx, &upload.history, next_account).await?;
             let stored = figures(&mut tx).await?;
             let differences = differences(&upload.figures, &stored);
             if differences.is_empty() {
@@ -184,8 +184,14 @@ fn is_a_history_date(date: &str) -> Result<(), String> {
 
 /// Removes the ledger's whole content, the imported transactions too,
 /// what was read of their statements and the pairs of the check against
-/// KMyMoney (US-29), which name its accounts and categories.
-async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<()> {
+/// KMyMoney (US-29), which name its accounts and categories. Gives the id
+/// the first account written next is to have: an account's id is never
+/// given again, so a document filed by hand under an account gone is not
+/// filed under another that took its id (ADR-0009).
+async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<i64> {
+    let next_account: i64 = sqlx::query_scalar("SELECT ifnull(max(id), 0) + 1 FROM account")
+        .fetch_one(&mut *tx)
+        .await?;
     for table in [
         "kmymoney_pair",
         "statement_import",
@@ -203,17 +209,24 @@ async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<()> {
             .execute(&mut *tx)
             .await?;
     }
-    Ok(())
+    Ok(next_account)
 }
 
-async fn write(tx: &mut SqliteConnection, history: &History) -> sqlx::Result<()> {
+/// Writes `history` into the cleared ledger, its accounts with ids from
+/// `next_account` on.
+async fn write(
+    tx: &mut SqliteConnection,
+    history: &History,
+    next_account: i64,
+) -> sqlx::Result<()> {
     let mut accounts = Vec::with_capacity(history.accounts.len());
-    for account in &history.accounts {
+    for (account, id) in history.accounts.iter().zip(next_account..) {
         let id = insert(
             sqlx::query(
-                "INSERT INTO account (name, currency, bank, closed, depot, loan, number, iban) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO account (id, name, currency, bank, closed, depot, loan, number, iban) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
+            .bind(id)
             .bind(&account.name)
             .bind(&account.currency)
             .bind(&account.bank)
@@ -334,8 +347,8 @@ async fn write(tx: &mut SqliteConnection, history: &History) -> sqlx::Result<()>
 /// notebook, which file the real statements into a ledger of their own.
 pub async fn put(ledger: &Ledger, history: &History) -> anyhow::Result<()> {
     let mut tx = ledger.pool().begin().await?;
-    clear(&mut tx).await?;
-    write(&mut tx, history).await?;
+    let next_account = clear(&mut tx).await?;
+    write(&mut tx, history, next_account).await?;
     tx.commit().await?;
     Ok(())
 }

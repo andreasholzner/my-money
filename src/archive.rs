@@ -3,8 +3,9 @@
 //! is filed under the account whose number its own matches, found anew each
 //! time: converting again replaces the accounts but not the archive; so is a
 //! recognized bank document, or under its bank if it names no account. A
-//! document the owner filed by hand is under the account of its name, or
-//! none. A document with no account to be under waits in the list to file.
+//! document the owner filed by hand is under the account of its id, or
+//! none (ADR-0009). A document with no account to be under waits in the
+//! list to file.
 
 use std::io::Write;
 
@@ -32,7 +33,11 @@ pub struct Document {
     pub bank: Option<String>,
     pub number: Option<String>,
     pub iban: Option<String>,
-    pub account: Option<String>,
+    /// Filed by hand under an account, or sent back from one: its id.
+    pub account_id: Option<i64>,
+    /// The name the account had then, to say how the document was filed
+    /// once the account is gone; never what it is filed by (ADR-0009).
+    pub account_name: Option<String>,
     pub period_start: Option<String>,
     pub period_end: Option<String>,
     pub date: Option<String>,
@@ -79,15 +84,9 @@ impl Document {
                     None => Place::ToFile(self.read()),
                 }
             }
-            Some(_) => match self.filed_by_hand() {
-                Some(filing)
-                    if filing
-                        .account
-                        .as_ref()
-                        .is_none_or(|name| accounts.iter().any(|a| &a.name == name)) =>
-                {
-                    Place::Filed(filing)
-                }
+            Some(_) => match (self.filed_by_hand(accounts), self.account_of(accounts)) {
+                // Under its account, or under no account if it was filed so.
+                (Some(filing), Ok(_)) => Place::Filed(filing),
                 _ => Place::ToFile(None),
             },
             None => Place::ToFile(None),
@@ -110,10 +109,13 @@ impl Document {
         let Place::Filed(mut filing) = self.place(accounts) else {
             return None;
         };
-        let account = filing
-            .account
-            .as_ref()
-            .and_then(|name| accounts.iter().find(|account| &account.name == name));
+        let account = match self.filing.as_deref() {
+            Some("read") => filing
+                .account
+                .as_ref()
+                .and_then(|name| accounts.iter().find(|account| &account.name == name)),
+            _ => self.account_of(accounts).ok().flatten(),
+        };
         if let Some(bank) = account.and_then(|account| account.bank.clone()) {
             filing.bank = bank;
         }
@@ -123,12 +125,12 @@ impl Document {
     /// How it was filed before it came into the list to file: by hand under
     /// an account the ledger has no more, or as it was filed until it was
     /// sent back (US-22).
-    pub fn was(&self) -> Option<Filing> {
+    pub fn was(&self, accounts: &[Account]) -> Option<Filing> {
         match self.filing.as_deref() {
-            Some("by_hand") => self.filed_by_hand(),
+            Some("by_hand") => self.filed_by_hand(accounts),
             None => self.bank.as_ref().map(|bank| Filing {
                 bank: bank.clone(),
-                account: self.account.clone(),
+                account: self.account_name_in(accounts),
                 kind: self.kind(),
             }),
             _ => None,
@@ -136,12 +138,35 @@ impl Document {
     }
 
     /// How the owner filed it by hand, if they did.
-    pub fn filed_by_hand(&self) -> Option<Filing> {
+    fn filed_by_hand(&self, accounts: &[Account]) -> Option<Filing> {
         (self.filing.as_deref() == Some("by_hand")).then(|| Filing {
             bank: self.bank.clone().unwrap_or_default(),
-            account: self.account.clone(),
+            account: self.account_name_in(accounts),
             kind: self.kind(),
         })
+    }
+
+    /// The account it was filed under by hand or sent back from: `Ok(None)`
+    /// if none, `Err(())` if the ledger has it no more.
+    fn account_of<'a>(&self, accounts: &'a [Account]) -> Result<Option<&'a Account>, ()> {
+        match (self.account_id, &self.account_name) {
+            (None, None) => Ok(None),
+            (Some(id), _) => accounts
+                .iter()
+                .find(|account| account.id == id)
+                .map(Some)
+                .ok_or(()),
+            (None, Some(_)) => Err(()),
+        }
+    }
+
+    /// The name of the account it was filed under by hand or sent back from:
+    /// as the account has it now, or as it had it, once it is gone.
+    fn account_name_in(&self, accounts: &[Account]) -> Option<String> {
+        match self.account_of(accounts) {
+            Ok(account) => account.map(|account| account.name.clone()),
+            Err(()) => self.account_name.clone(),
+        }
     }
 
     /// What the app read of it, if it recognized it.
@@ -283,9 +308,10 @@ fn period_name(period: &Period) -> String {
     }
 }
 
-/// Where a document filed by hand goes: by bank, then by account (its IBAN,
-/// else its number, else its name) if it has one, named for its period or
-/// date. A name a folder cannot have is made into one it can.
+/// Where a document filed by hand goes: by bank, then by account if it has
+/// one, in the folder of its IBAN, else its number; an account with neither
+/// has no folder, and its documents lie in its bank's (ADR-0009). Named for
+/// its period or date. A name a folder cannot have is made into one it can.
 pub fn by_hand_path(bank: &str, account: Option<&Account>, kind: &Kind) -> String {
     let name = match kind {
         Kind::Statement(period) => period_name(period),
@@ -294,13 +320,12 @@ pub fn by_hand_path(bank: &str, account: Option<&Account>, kind: &Kind) -> Strin
             document_type,
         } => bank_document_name(date, *document_type),
     };
-    let folder = account.map(|account| {
+    let folder = account.and_then(|account| {
         [&account.iban, &account.number]
             .into_iter()
             .flatten()
             .map(|number| plain(number))
             .find(|number| !number.is_empty())
-            .unwrap_or_else(|| account.name.clone())
     });
     match folder {
         Some(folder) => format!("{}/{}/{name}", folder_name(bank), folder_name(&folder)),
@@ -336,10 +361,11 @@ fn folder_name(name: &str) -> String {
 /// number. Doing it again changes nothing.
 pub async fn put_in_place(ledger: &Changing<'_>) -> anyhow::Result<()> {
     let accounts = accounts(ledger).await?;
-    let by_hand: Vec<Document> =
-        sqlx::query_as("SELECT * FROM document WHERE filing = 'by_hand' AND account IS NOT NULL")
-            .fetch_all(ledger.pool())
-            .await?;
+    let by_hand: Vec<Document> = sqlx::query_as(
+        "SELECT * FROM document WHERE filing = 'by_hand' AND account_id IS NOT NULL",
+    )
+    .fetch_all(ledger.pool())
+    .await?;
     for document in by_hand {
         let Some((filing, Some(account))) = document.filed_under(&accounts) else {
             continue;
