@@ -59,6 +59,7 @@ impl Reminders {
             missing_line(crate::missing::count(&self.ledger, now.date()).await?),
             flagged_line(crate::import::flagged(&self.ledger).await?.statements.len()),
             to_review_line(crate::review::count(&self.ledger).await?),
+            no_exchange_rate_line(crate::transfer::rates_missing(&self.ledger).await?),
             backup_line(backup::last_confirmed(&self.ledger).await?, now),
             self.versions.deploy_line().await,
         ];
@@ -107,6 +108,12 @@ fn flagged_line(statements: usize) -> Option<ThingToDo> {
 /// The line of the transactions to review (US-40): due while any is.
 fn to_review_line(transactions: u64) -> Option<ThingToDo> {
     (transactions > 0).then_some(ThingToDo::ToReview { transactions })
+}
+
+/// The line of the exchange rates matching transfers could not fetch
+/// (US-46): due while any is missing.
+fn no_exchange_rate_line(missing: bool) -> Option<ThingToDo> {
+    missing.then_some(ThingToDo::NoExchangeRate)
 }
 
 /// The backup's line (US-12): due when the last confirmed backup is more than

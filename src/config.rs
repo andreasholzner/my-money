@@ -35,6 +35,14 @@ pub fn github_api() -> String {
     std::env::var(GITHUB_API_ENV_VAR).unwrap_or_else(|_| DEFAULT_GITHUB_API.to_string())
 }
 
+pub const NORGES_BANK_API_ENV_VAR: &str = "MY_MONEY_NORGES_BANK_API";
+
+/// `MY_MONEY_NORGES_BANK_API`, or Norges Bank's own (US-45).
+pub fn norges_bank_api() -> String {
+    std::env::var(NORGES_BANK_API_ENV_VAR)
+        .unwrap_or_else(|_| crate::exchange_rate::NORGES_BANK_API.to_string())
+}
+
 /// `MY_MONEY_SPA_DIR`, or where `dx build --release` puts the bundle.
 pub fn spa_dir() -> PathBuf {
     std::env::var(SPA_DIR_ENV_VAR)

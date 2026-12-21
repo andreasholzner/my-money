@@ -85,8 +85,24 @@ pub struct App {
 
 /// The app over a ledger holding `history`, and a session that opens it.
 pub async fn app(history: &History) -> App {
+    app_with_rates(
+        history,
+        crate::exchange_rate::ExchangeRates::without_source(),
+    )
+    .await
+}
+
+/// [`app`], fetching the exchange rates it does not keep through
+/// `exchange_rates`.
+pub async fn app_with_rates(
+    history: &History,
+    exchange_rates: crate::exchange_rate::ExchangeRates,
+) -> App {
     let data = tempfile::tempdir().unwrap();
-    let ledger = Ledger::open(data.path()).await.unwrap();
+    let ledger = Ledger::open(data.path())
+        .await
+        .unwrap()
+        .with_exchange_rates(exchange_rates);
     crate::conversion::put(&ledger, history).await.unwrap();
     let auth = crate::auth::Auth::new(ledger.clone(), Password::new(PASSWORD.into()).unwrap())
         .with_failure_delay(std::time::Duration::ZERO);

@@ -10,6 +10,8 @@ use sqlx::{
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use crate::exchange_rate::ExchangeRates;
+
 /// The ledger's file in the data directory.
 pub const DB_FILENAME: &str = "ledger.db";
 /// The statement archive's folder in the data directory: statements and bank
@@ -28,6 +30,8 @@ pub struct Ledger {
     /// at once cannot both file the same statement (US-17), and no change
     /// comes between one and bringing the archive and the import in step.
     changing: std::sync::Arc<tokio::sync::Mutex<()>>,
+    /// Where the exchange rates come from when one is not kept (US-45).
+    exchange_rates: ExchangeRates,
 }
 
 impl Ledger {
@@ -59,7 +63,22 @@ impl Ledger {
             archive_dir,
             created_at,
             changing: Default::default(),
+            exchange_rates: ExchangeRates::without_source(),
         })
+    }
+
+    /// The ledger, fetching the exchange rates it does not keep through
+    /// `exchange_rates`; without, it has only those it keeps. Set before
+    /// the ledger is cloned.
+    pub fn with_exchange_rates(self, exchange_rates: ExchangeRates) -> Ledger {
+        Ledger {
+            exchange_rates,
+            ..self
+        }
+    }
+
+    pub fn exchange_rates(&self) -> &ExchangeRates {
+        &self.exchange_rates
     }
 
     pub fn created_at(&self) -> OffsetDateTime {

@@ -1,6 +1,8 @@
 use my_money::{
     auth::Auth,
-    config, http,
+    config,
+    exchange_rate::{ExchangeRates, NorgesBank},
+    http,
     ledger::Ledger,
     versions::{GitHub, Versions},
 };
@@ -18,7 +20,11 @@ async fn main() -> anyhow::Result<()> {
 
     let addr = config::bind_addr()?;
     let password = config::password()?;
-    let ledger = Ledger::open(&config::data_dir()).await?;
+    let ledger = Ledger::open(&config::data_dir())
+        .await?
+        .with_exchange_rates(ExchangeRates::new(NorgesBank::new(
+            &config::norges_bank_api(),
+        )));
     // Statements filed before their importer came, or since the last
     // conversion, are read from the archive now (US-23), and every document
     // is put where it belongs: a change with nothing in it.

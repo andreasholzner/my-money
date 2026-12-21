@@ -244,7 +244,7 @@ fn Frame() -> Element {
                                             Some(route) => rsx! { Link { to: route, {texts.thing_to_do(line)} } },
                                             // A new version: the app is fetched from the server
                                             // anew, nothing caches it (US-77).
-                                            None => rsx! {
+                                            None if line.kind() == TaskKind::Reload => rsx! {
                                                 a {
                                                     href: "{here}",
                                                     onclick: |event: MouseEvent| {
@@ -256,6 +256,9 @@ fn Frame() -> Element {
                                                     {texts.thing_to_do(line)}
                                                 }
                                             },
+                                            // Missing exchange rates: they come with the
+                                            // next change, nothing to go to (US-46).
+                                            None => rsx! { span { {texts.thing_to_do(line)} } },
                                         }
                                         // Not a reload: every old app needs that line (US-77).
                                         if line.kind().dismissable() {
@@ -296,10 +299,11 @@ fn Frame() -> Element {
 }
 
 /// The screen where a kind of task gets done; none for a reload, which is
-/// done where the line is.
+/// done where the line is, nor for missing exchange rates, which come by
+/// themselves.
 fn where_done(kind: TaskKind) -> Option<Route> {
     match kind {
-        TaskKind::Reload => None,
+        TaskKind::Reload | TaskKind::NoExchangeRate => None,
         TaskKind::ToFile => Some(Route::ToFileScreen {}),
         TaskKind::NotImported => Some(Route::NotImportedScreen {}),
         TaskKind::ReadAgain => Some(Route::ReadAgainScreen {}),

@@ -370,6 +370,9 @@ pub struct Texts {
     pub review_explained: &'static str,
     pub nothing_to_review: &'static str,
     pub confirm: fn(&str, usize) -> String,
+    /// The line when exchange rates could not be fetched, so transfers
+    /// between currencies wait (US-46).
+    pub no_exchange_rate: &'static str,
     pub no_payee: &'static str,
     pub split_last_time: &'static str,
     pub only_automatic: &'static str,
@@ -697,6 +700,7 @@ const GERMAN: Texts = Texts {
     review_explained: "Buchungen ab 2025 ohne Kategorie oder mit einer vorgeschlagenen, nach Empfänger, der mit den meisten zuerst. Ein Vorschlag lässt sich für alle Buchungen des Empfängers auf einmal bestätigen; eine Buchung öffnet sich in ihrem Konto. Automatische Kategorien sind nicht dabei; das Konto zeigt sie mit dem Filter „Nur automatische Kategorien“.",
     nothing_to_review: "Nichts zu prüfen.",
     confirm: |category, transactions| format!("{category} bestätigen ({transactions})"),
+    no_exchange_rate: "Wechselkurse nicht abrufbar: Umbuchungen zwischen Währungen warten",
     no_payee: "Ohne Empfänger",
     split_last_time: "letztes Mal aufgeteilt",
     only_automatic: "Nur automatische Kategorien",
@@ -1024,6 +1028,7 @@ const NORWEGIAN: Texts = Texts {
     review_explained: "Transaksjoner fra 2025 uten kategori eller med en foreslått, etter mottaker, den med flest først. Et forslag kan bekreftes for alle mottakerens transaksjoner på én gang; en transaksjon åpnes på kontoen sin. Automatiske kategorier er ikke med; kontoen viser dem med filteret «Bare automatiske kategorier».",
     nothing_to_review: "Ingenting å gå gjennom.",
     confirm: |category, transactions| format!("Bekreft {category} ({transactions})"),
+    no_exchange_rate: "Valutakurser kunne ikke hentes: overføringer mellom valutaer venter",
     no_payee: "Uten mottaker",
     split_last_time: "delt opp sist",
     only_automatic: "Bare automatiske kategorier",
@@ -1067,6 +1072,7 @@ impl Texts {
             ThingToDo::Missing { statements } => (self.statements_missing)(*statements),
             ThingToDo::Flagged { statements } => (self.statements_flagged)(*statements),
             ThingToDo::ToReview { transactions } => (self.to_review)(*transactions),
+            ThingToDo::NoExchangeRate => self.no_exchange_rate.to_string(),
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
         }
     }
@@ -1782,6 +1788,14 @@ mod tests {
         assert_eq!(
             norwegian.thing_to_do(&ThingToDo::ToReview { transactions: 3 }),
             "3 transaksjoner å gå gjennom"
+        );
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::NoExchangeRate),
+            "Wechselkurse nicht abrufbar: Umbuchungen zwischen Währungen warten"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::NoExchangeRate),
+            "Valutakurser kunne ikke hentes: overføringer mellom valutaer venter"
         );
         assert_eq!((german.confirm)("Strom", 3), "Strom bestätigen (3)");
         assert_eq!((norwegian.confirm)("Strøm", 1), "Bekreft Strøm (1)");

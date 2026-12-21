@@ -65,6 +65,18 @@ impl Rate {
         }
         Ok(rate)
     }
+
+    /// `amount` of the currency in NOK, times 10^`scale` beyond the
+    /// amount's own minor units, so two can be compared exactly: `scale`
+    /// is at least [`Rate::scale`] of each.
+    pub fn nok_of(self, amount: i64, scale: u32) -> i128 {
+        i128::from(amount) * i128::from(self.digits) * 10i128.pow(scale.saturating_sub(self.scale))
+    }
+
+    /// How many digits of the rate follow the decimal point.
+    pub fn scale(self) -> u32 {
+        self.scale
+    }
 }
 
 impl std::fmt::Display for Rate {
@@ -102,6 +114,24 @@ impl ExchangeRates {
         ExchangeRates {
             source: Arc::new(source),
         }
+    }
+
+    /// Rates without a source to fetch them from: as if Norges Bank could
+    /// never be reached. Only those kept already are had.
+    pub fn without_source() -> ExchangeRates {
+        ExchangeRates::new(NoSource)
+    }
+
+    /// NOK for one unit of `currency` on `day` as kept in the ledger, without
+    /// asking Norges Bank.
+    pub async fn kept_nok_per(&self, ledger: &Ledger, currency: &str, day: Date) -> Option<Rate> {
+        if currency == "NOK" {
+            return Some(Rate::ONE);
+        }
+        kept(ledger, currency, day).await.unwrap_or_else(|error| {
+            tracing::error!("Reading the rate of {currency} failed: {error:#}");
+            None
+        })
     }
 
     /// NOK for one unit of `currency` on `day`: Norges Bank's rate of that
@@ -155,6 +185,15 @@ impl ExchangeRates {
                 currency: currency.to_string(),
                 day,
             })
+    }
+}
+
+/// No source of rates: what [`ExchangeRates::without_source`] asks.
+struct NoSource;
+
+impl Source for NoSource {
+    fn fetch(&self, currency: &str, _: Date, _: Date) -> anyhow::Result<Vec<(Date, Rate)>> {
+        anyhow::bail!("no source of exchange rates to fetch {currency} from")
     }
 }
 
@@ -302,7 +341,7 @@ async fn keep(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ledger::Ledger;
     use std::sync::Mutex;
@@ -311,23 +350,28 @@ mod tests {
     /// Norges Bank as the tests need it: the rates it publishes, each request
     /// it is asked, and whether it can be reached.
     #[derive(Default)]
-    struct Bank {
+    pub(crate) struct Bank {
         published: Mutex<Vec<(&'static str, Date, &'static str)>>,
         asked: Mutex<Vec<(String, Date, Date)>>,
         offline: Mutex<bool>,
     }
 
     impl Bank {
-        fn publish(&self, currency: &'static str, day: Date, nok_per_unit: &'static str) {
+        pub(crate) fn publish(
+            &self,
+            currency: &'static str,
+            day: Date,
+            nok_per_unit: &'static str,
+        ) {
             self.published
                 .lock()
                 .unwrap()
                 .push((currency, day, nok_per_unit));
         }
-        fn requests(&self) -> usize {
+        pub(crate) fn requests(&self) -> usize {
             self.asked.lock().unwrap().len()
         }
-        fn reachable(&self, reachable: bool) {
+        pub(crate) fn reachable(&self, reachable: bool) {
             *self.offline.lock().unwrap() = !reachable;
         }
     }

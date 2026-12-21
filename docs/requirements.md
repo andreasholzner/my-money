@@ -86,7 +86,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-43](#us-43--create-and-rename-categories)                | ✅    | Create and rename categories                | [Categorizing](#categorizing)     |
 | [US-44](#us-44--match-transfers-in-one-currency)             | ✅    | Match transfers in one currency             | [Transfers](#transfers)           |
 | [US-45](#us-45--exchange-rates-on-demand)                    | ✅    | Exchange rates on demand                    | [Transfers](#transfers)           |
-| [US-46](#us-46--match-transfers-between-currencies)          | 📋    | Match transfers between currencies          | [Transfers](#transfers)           |
+| [US-46](#us-46--match-transfers-between-currencies)          | 🚧    | Match transfers between currencies          | [Transfers](#transfers)           |
 | [US-47](#us-47--review-proposed-transfers)                   | 📋    | Review proposed transfers                   | [Transfers](#transfers)           |
 | [US-48](#us-48--open-transfers)                              | 📋    | Open transfers                              | [Transfers](#transfers)           |
 | [US-49](#us-49--record-the-exchange-cost)                    | 📋    | Record the exchange cost                    | [Transfers](#transfers)           |
@@ -782,13 +782,17 @@ Decisions taken while building it, for the owner to confirm (2026-12-21): nothin
 
 ### US-46 — Match transfers between currencies
 
-**Planned 📋** — As the owner, I want the two legs of a NOK↔EUR transfer matched automatically when their amounts fit the day's exchange rate and there is only one candidate, so cross-currency transfers need no work.
+**In progress 🚧** — As the owner, I want the two legs of a NOK↔EUR transfer matched automatically when their amounts fit the day's exchange rate and there is only one candidate, so cross-currency transfers need no work.
 
 **Acceptance criteria:**
 - Money going out of one of the owner's accounts in one currency and coming into another in a different one, with booking dates at most 5 days apart, is matched as one transfer when the two amounts are within 3% of each other at the reference rate of the day the money left (US-45), and exactly one candidate fits on each side.
 - Otherwise, with more candidates or a larger difference, the legs are proposed as a transfer (US-47).
 
 **Notes:** Rare: seven in all of KMyMoney, recently DKB to DNB in 2022 and twice in 2025 (owner, 2026-12-20).
+
+A larger difference is proposed only up to 10%; two legs further apart are no transfer, or every payment in euros would be proposed against the salary (owner, 2026-12-21).
+
+Decisions taken while building it, for the owner to confirm (2026-12-21): the difference is measured against the outgoing leg, both legs valued in NOK at the rates of the day the money left. A leg is matched automatically only when its one candidate is within 3% and nothing else is within 10%, nor fits in its own currency; otherwise all its candidates are proposed. When Norges Bank cannot be reached, the legs that need a rate it could not fetch are not matched, not even in their own currency, while those whose rates are kept are matched as usual; and the things to do have a line saying the exchange rates could not be fetched and transfers between currencies wait; Norges Bank is asked again with the next change to the ledger, at the latest when the app next starts, which matches them and takes the line away. A currency Norges Bank has no rate for is never matched to another and gets no line.
 
 ### US-47 — Review proposed transfers
 

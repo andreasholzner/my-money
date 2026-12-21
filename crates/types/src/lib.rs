@@ -741,6 +741,10 @@ pub enum TaskKind {
     /// Transactions are to review (US-40).
     #[serde(rename = "to-review")]
     ToReview,
+    /// Transfers between currencies wait for exchange rates Norges Bank
+    /// could not be asked for (US-46).
+    #[serde(rename = "no-exchange-rate")]
+    NoExchangeRate,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
@@ -760,6 +764,7 @@ impl TaskKind {
             TaskKind::Missing => "missing",
             TaskKind::Flagged => "flagged",
             TaskKind::ToReview => "to-review",
+            TaskKind::NoExchangeRate => "no-exchange-rate",
             TaskKind::Backup => "backup",
             TaskKind::Deploy => "deploy",
         }
@@ -782,6 +787,7 @@ impl TaskKind {
             "missing" => Some(TaskKind::Missing),
             "flagged" => Some(TaskKind::Flagged),
             "to-review" => Some(TaskKind::ToReview),
+            "no-exchange-rate" => Some(TaskKind::NoExchangeRate),
             "backup" => Some(TaskKind::Backup),
             "deploy" => Some(TaskKind::Deploy),
             _ => None,
@@ -810,6 +816,9 @@ pub enum ThingToDo {
     Flagged { statements: u64 },
     /// This many transactions are to review (US-40).
     ToReview { transactions: u64 },
+    /// Exchange rates could not be fetched, so transfers between currencies
+    /// are not matched until they can be (US-46).
+    NoExchangeRate,
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
@@ -829,6 +838,7 @@ impl ThingToDo {
             ThingToDo::Missing { .. } => TaskKind::Missing,
             ThingToDo::Flagged { .. } => TaskKind::Flagged,
             ThingToDo::ToReview { .. } => TaskKind::ToReview,
+            ThingToDo::NoExchangeRate => TaskKind::NoExchangeRate,
             ThingToDo::Backup { .. } => TaskKind::Backup,
             ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
