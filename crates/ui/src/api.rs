@@ -5,11 +5,11 @@
 use gloo_net::http::Request;
 use my_money_types::{
     ARCHIVE_PATH, AccountNumber, Archive, ArchivedDocument, DEVICE_PATH, Device, FileAs,
-    FilingProblem, NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview,
-    READ_AGAIN_PATH, ReadAgain, SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH,
-    TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage,
-    TransactionQuery, UPLOAD_FIELD, Upload, Version, account_number_path, dismiss_path,
-    document_path, filing_path, transactions_path,
+    FilingProblem, MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem,
+    OVERVIEW_PATH, Overview, READ_AGAIN_PATH, ReadAgain, SETTINGS_PATH, STATEMENTS_PATH, Settings,
+    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
+    TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version, account_number_path,
+    dismiss_path, document_path, filing_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -109,6 +109,11 @@ pub async fn to_file() -> Result<ToFile, Failed> {
 /// The statements filed but not imported (US-23).
 pub async fn not_imported() -> Result<NotImported, Failed> {
     get(NOT_IMPORTED_PATH).await
+}
+
+/// The statements most likely missing (US-30).
+pub async fn missing() -> Result<MissingStatements, Failed> {
+    get(MISSING_PATH).await
 }
 
 /// The statements to read again (US-28).

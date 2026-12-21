@@ -10,6 +10,7 @@ use wasm_bindgen::{JsCast, closure::Closure};
 mod account;
 mod api;
 mod archive;
+mod missing;
 mod not_imported;
 mod overview;
 mod read_again;
@@ -20,6 +21,7 @@ mod upload;
 
 use account::AccountScreen;
 use archive::{ArchiveScreen, DocumentScreen};
+use missing::MissingScreen;
 use not_imported::NotImportedScreen;
 use overview::OverviewScreen;
 use read_again::ReadAgainScreen;
@@ -60,6 +62,9 @@ enum Route {
         /// The statements to read again (US-28).
         #[route("/read-again")]
         ReadAgainScreen {},
+        /// The statements most likely missing (US-30).
+        #[route("/missing")]
+        MissingScreen {},
         /// The statement archive (US-20); at an account's documents, if
         /// given, where its page leads.
         #[route("/archive?:account")]
@@ -273,6 +278,7 @@ fn where_done(kind: TaskKind) -> Option<Route> {
         TaskKind::ToFile => Some(Route::ToFileScreen {}),
         TaskKind::NotImported => Some(Route::NotImportedScreen {}),
         TaskKind::ReadAgain => Some(Route::ReadAgainScreen {}),
+        TaskKind::Missing => Some(Route::MissingScreen {}),
         TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }
 }

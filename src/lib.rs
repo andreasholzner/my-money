@@ -21,6 +21,7 @@ pub mod language;
 pub mod ledger;
 pub mod local_check;
 pub mod mapping;
+pub mod missing;
 pub mod notebook;
 pub mod recognition;
 pub mod recovery;

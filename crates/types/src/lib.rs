@@ -56,6 +56,9 @@ pub const NOT_IMPORTED_PATH: &str = "/api/statements/not-imported";
 /// (US-28): a `GET` answers with a [`ToReadAgain`]; a `POST` reads them all
 /// again from the archive and answers with what changed, a [`ReadAgain`].
 pub const READ_AGAIN_PATH: &str = "/api/statements/read-again";
+/// The statements most likely not uploaded yet (US-30), as a
+/// [`MissingStatements`].
+pub const MISSING_PATH: &str = "/api/statements/missing";
 
 /// [`DOCUMENT_ROUTE`] for one document.
 pub fn document_path(id: i64) -> String {
@@ -258,9 +261,8 @@ pub struct ThingsToDoQuery {
 }
 
 /// A kind of task among the things to do (US-11), in the order the panel
-/// lists them. More come with the stories that bring them: missing
-/// statements, unreconciled statements, transactions to review, open
-/// transfers.
+/// lists them. More come with the stories that bring them: unreconciled
+/// statements, transactions to review, open transfers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum TaskKind {
     /// The server runs a newer version than the app in the browser (US-77).
@@ -277,6 +279,9 @@ pub enum TaskKind {
     /// again (US-28).
     #[serde(rename = "read-again")]
     ReadAgain,
+    /// Statements most likely not uploaded yet (US-30).
+    #[serde(rename = "missing")]
+    Missing,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
@@ -293,6 +298,7 @@ impl TaskKind {
             TaskKind::ToFile => "to-file",
             TaskKind::NotImported => "not-imported",
             TaskKind::ReadAgain => "read-again",
+            TaskKind::Missing => "missing",
             TaskKind::Backup => "backup",
             TaskKind::Deploy => "deploy",
         }
@@ -312,6 +318,7 @@ impl TaskKind {
             "to-file" => Some(TaskKind::ToFile),
             "not-imported" => Some(TaskKind::NotImported),
             "read-again" => Some(TaskKind::ReadAgain),
+            "missing" => Some(TaskKind::Missing),
             "backup" => Some(TaskKind::Backup),
             "deploy" => Some(TaskKind::Deploy),
             _ => None,
@@ -334,6 +341,8 @@ pub enum ThingToDo {
     /// This many statements were read by an older recognizer or importer of
     /// these banks, and are to be read again (US-28).
     ReadAgain(ToReadAgain),
+    /// This many statements are most likely not uploaded yet (US-30).
+    Missing { statements: u64 },
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
@@ -350,6 +359,7 @@ impl ThingToDo {
             ThingToDo::ToFile { .. } => TaskKind::ToFile,
             ThingToDo::NotImported { .. } => TaskKind::NotImported,
             ThingToDo::ReadAgain(_) => TaskKind::ReadAgain,
+            ThingToDo::Missing { .. } => TaskKind::Missing,
             ThingToDo::Backup { .. } => TaskKind::Backup,
             ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
@@ -759,6 +769,49 @@ pub struct OtherStatement {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NotImported {
     pub statements: Vec<StatementNotImported>,
+}
+
+/// The statements most likely not uploaded yet (US-30), by bank and
+/// account, then by when they are missing.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MissingStatements {
+    /// Gaps and overdue statements alike.
+    pub missing: Vec<MissingStatement>,
+}
+
+/// Where an account's statements most likely miss some.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MissingStatement {
+    /// The account's id, to lead to its documents in the archive.
+    pub account_id: i64,
+    pub bank: String,
+    pub account: String,
+    /// How many statements are probably missing here: at least one.
+    pub statements: u64,
+    pub missing: Missing,
+}
+
+/// What of an account's statements is missing (US-30), from 1.1.2025 on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "missing", rename_all = "snake_case")]
+pub enum Missing {
+    /// Between two statements: the days that no statement covers, if any,
+    /// and the statement numbers skipped, if any; at least one of them.
+    Gap {
+        days: Option<Period>,
+        numbers: Option<Numbers>,
+    },
+    /// The last statement ended longer ago than the account's usual
+    /// interval between statements, plus two weeks: none covers the days
+    /// from `since` on (`YYYY-MM-DD`).
+    Overdue { since: String },
+}
+
+/// Statement numbers from `first` to `last`, both included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Numbers {
+    pub first: i64,
+    pub last: i64,
 }
 
 /// The statements to read again (US-28): read by an older version of the

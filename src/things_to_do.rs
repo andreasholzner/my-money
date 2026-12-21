@@ -56,6 +56,7 @@ impl Reminders {
             to_file_line(archive::to_file(&self.ledger).await?.len()),
             not_imported_line(crate::import::not_imported_count(&self.ledger).await?),
             read_again_line(crate::import::to_read_again(&self.ledger).await?),
+            missing_line(crate::missing::count(&self.ledger, now.date()).await?),
             backup_line(backup::last_confirmed(&self.ledger).await?, now),
             self.versions.deploy_line().await,
         ];
@@ -86,6 +87,12 @@ fn not_imported_line(statements: u64) -> Option<ThingToDo> {
 /// The line of the statements to read again (US-28): due while any is.
 fn read_again_line(pending: ToReadAgain) -> Option<ThingToDo> {
     (pending.statements > 0).then_some(ThingToDo::ReadAgain(pending))
+}
+
+/// The line of the statements most likely missing (US-30): due while any
+/// is.
+fn missing_line(statements: u64) -> Option<ThingToDo> {
+    (statements > 0).then_some(ThingToDo::Missing { statements })
 }
 
 /// The backup's line (US-12): due when the last confirmed backup is more than

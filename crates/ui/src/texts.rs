@@ -2,9 +2,9 @@
 //! payees and account names are shown as they are, never translated.
 
 use my_money_types::{
-    DocumentType, Filing, GroupKind, ImportProblem, Kind, Language, OtherStatement, Outcome,
-    Period, Place, ReadDocument, ReadTransaction, Refusal, StatementChange, ThingToDo, Upstream,
-    Version,
+    DocumentType, Filing, GroupKind, ImportProblem, Kind, Language, Missing, Numbers,
+    OtherStatement, Outcome, Period, Place, ReadDocument, ReadTransaction, Refusal,
+    StatementChange, ThingToDo, Upstream, Version,
 };
 
 pub struct Texts {
@@ -196,6 +196,17 @@ pub struct Texts {
     pub not_imported_explained: &'static str,
     pub nothing_not_imported: &'static str,
     pub go_to_not_imported: &'static str,
+    /// Statements most likely missing (US-30): the line of the things to
+    /// do, by how many; the screen; each gap's numbers skipped, after
+    /// "Nr."; an overdue statement, before the first day none covers; how
+    /// many statements a gap is.
+    pub statements_missing: fn(u64) -> String,
+    pub missing_title: &'static str,
+    pub missing_explained: &'static str,
+    pub nothing_missing: &'static str,
+    pub number_short: &'static str,
+    pub none_since: &'static str,
+    pub statements: fn(u64) -> String,
     /// Reading statements again (US-28): the line of the things to do, by
     /// the banks whose recognizer or importer changed and how many
     /// statements; the screen; what changed of each statement.
@@ -414,6 +425,19 @@ const GERMAN: Texts = Texts {
     not_imported_explained: "Diese Kontoauszüge sind im Archiv abgelegt, aber ihre Buchungen konnte die App nicht vollständig lesen, oder ihr Zeitraum überschneidet sich teilweise mit dem eines importierten Kontoauszugs; deshalb ist keine davon importiert. Sie werden wieder gelesen, sobald die App sie lesen kann.",
     nothing_not_imported: "Alle Kontoauszüge sind importiert.",
     go_to_not_imported: "Zu den nicht importierten Kontoauszügen",
+    statements_missing: |statements| match statements {
+        1 => "1 Kontoauszug fehlt wahrscheinlich".to_string(),
+        n => format!("{n} Kontoauszüge fehlen wahrscheinlich"),
+    },
+    missing_title: "Fehlende Kontoauszüge",
+    missing_explained: "Diese Kontoauszüge sind wahrscheinlich noch nicht hochgeladen: Zwischen zwei Kontoauszügen eines Kontos fehlen Tage oder Nummern, oder der letzte endete länger zurück, als es bei dem Konto üblich ist, und zwei Wochen. Es zählt die Zeit ab dem 1.1.2025.",
+    nothing_missing: "Es fehlt kein Kontoauszug.",
+    number_short: "Nr.",
+    none_since: "keiner seit",
+    statements: |statements| match statements {
+        1 => "1 Kontoauszug".to_string(),
+        n => format!("{n} Kontoauszüge"),
+    },
     statements_to_read_again: |banks, statements| match statements {
         1 => format!("{banks} besser gelesen: 1 Kontoauszug neu zu lesen"),
         n => format!("{banks} besser gelesen: {n} Kontoauszüge neu zu lesen"),
@@ -630,6 +654,19 @@ const NORWEGIAN: Texts = Texts {
     not_imported_explained: "Disse kontoutskriftene er arkivert, men appen kunne ikke lese alle transaksjonene deres, eller perioden deres overlapper delvis med perioden til en importert kontoutskrift; derfor er ingen av dem importert. De leses igjen så snart appen kan lese dem.",
     nothing_not_imported: "Alle kontoutskrifter er importert.",
     go_to_not_imported: "Til kontoutskriftene som ikke er importert",
+    statements_missing: |statements| match statements {
+        1 => "1 kontoutskrift mangler trolig".to_string(),
+        n => format!("{n} kontoutskrifter mangler trolig"),
+    },
+    missing_title: "Manglende kontoutskrifter",
+    missing_explained: "Disse kontoutskriftene er trolig ikke lastet opp ennå: mellom to kontoutskrifter for en konto mangler dager eller numre, eller den siste sluttet lenger siden enn det som er vanlig for kontoen, pluss to uker. Tiden fra 1.1.2025 teller.",
+    nothing_missing: "Ingen kontoutskrift mangler.",
+    number_short: "nr.",
+    none_since: "ingen siden",
+    statements: |statements| match statements {
+        1 => "1 kontoutskrift".to_string(),
+        n => format!("{n} kontoutskrifter"),
+    },
     statements_to_read_again: |banks, statements| match statements {
         1 => format!("{banks} leses bedre: 1 kontoutskrift å lese på nytt"),
         n => format!("{banks} leses bedre: {n} kontoutskrifter å lese på nytt"),
@@ -707,8 +744,36 @@ impl Texts {
             ThingToDo::ReadAgain(pending) => {
                 (self.statements_to_read_again)(&pending.banks.join(", "), pending.statements)
             }
+            ThingToDo::Missing { statements } => (self.statements_missing)(*statements),
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
         }
+    }
+
+    /// What of an account's statements is missing, and how many statements
+    /// it most likely is (US-30): "01.02.2025–31.03.2025 · Nr. 2–3 · 2
+    /// Kontoauszüge", or "keiner seit 01.11.2025 · 1 Kontoauszug".
+    pub fn missing(&self, language: Language, missing: &Missing, statements: u64) -> String {
+        let mut parts = Vec::new();
+        match missing {
+            Missing::Gap { days, numbers } => {
+                if let Some(days) = days {
+                    parts.push(self.period(language, days));
+                }
+                if let Some(Numbers { first, last }) = numbers {
+                    parts.push(match first == last {
+                        true => format!("{} {first}", self.number_short),
+                        false => format!("{} {first}–{last}", self.number_short),
+                    });
+                }
+            }
+            Missing::Overdue { since } => parts.push(format!(
+                "{} {}",
+                self.none_since,
+                language.format_date(since)
+            )),
+        }
+        parts.push((self.statements)(statements));
+        parts.join(" · ")
     }
 
     /// A version as the settings show it, in `language`: "0123abc vom
@@ -1307,6 +1372,50 @@ mod tests {
         assert_eq!(
             norwegian.thing_to_do(&ThingToDo::NotImported { statements: 1 }),
             "1 kontoutskrift ikke importert"
+        );
+    }
+
+    #[test]
+    fn statements_missing_say_where_and_how_many() {
+        let german = texts(Language::German);
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::Missing { statements: 3 }),
+            "3 Kontoauszüge fehlen wahrscheinlich"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::Missing { statements: 1 }),
+            "1 kontoutskrift mangler trolig"
+        );
+        let gap = Missing::Gap {
+            days: Some(Period {
+                start: Some("2025-02-01".into()),
+                end: "2025-03-31".into(),
+            }),
+            numbers: Some(Numbers { first: 2, last: 3 }),
+        };
+        assert_eq!(
+            german.missing(Language::German, &gap, 2),
+            "01.02.2025–31.03.2025 · Nr. 2–3 · 2 Kontoauszüge"
+        );
+        let skipped = Missing::Gap {
+            days: None,
+            numbers: Some(Numbers { first: 7, last: 7 }),
+        };
+        assert_eq!(
+            norwegian.missing(Language::Norwegian, &skipped, 1),
+            "nr. 7 · 1 kontoutskrift"
+        );
+        let overdue = Missing::Overdue {
+            since: "2025-11-01".into(),
+        };
+        assert_eq!(
+            german.missing(Language::German, &overdue, 1),
+            "keiner seit 01.11.2025 · 1 Kontoauszug"
+        );
+        assert_eq!(
+            norwegian.missing(Language::Norwegian, &overdue, 2),
+            "ingen siden 01.11.2025 · 2 kontoutskrifter"
         );
     }
 

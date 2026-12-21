@@ -3,8 +3,9 @@
 // savings account's statement (an account without a number in the ledger),
 // DKB's two statements and DNB's first statement of a fixed-term account (no
 // account has their numbers). Run after the uploads, these tests file or
-// delete all of them, in order, so the things to do are back to the backup's
-// line for dismissing.spec.ts.
+// delete all of them, in order. The statements filed leave some missing
+// (US-30), whose line the last test dismisses, so the things to do are back
+// to the backup's line for dismissing.spec.ts.
 import { expect, type Page, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
 
@@ -17,7 +18,7 @@ const card = (page: Page, file: string) =>
 test("the things to do have a line with the number of documents to file, leading to the list", async ({ page }) => {
   await page.goto("/");
   const notifications = page.getByRole("button", { name: "Zu erledigen" });
-  await expect(notifications.locator(".count")).toHaveText("2");
+  await expect(notifications.locator(".count")).toHaveText("3");
   await notifications.click();
 
   await page.locator("#things-to-do").getByRole("link", { name: "5 Dokumente abzulegen" }).click();
@@ -96,5 +97,31 @@ test("a document uploaded by mistake is deleted, and nothing is left to file", a
 
   await expect(page.getByText("Nichts abzulegen.")).toBeVisible();
   await page.reload();
-  await expect(page.locator("header .notifications .count")).toHaveText("1");
+  await expect(page.locator("header .notifications .count")).toHaveText("2");
+});
+
+test("the things to do have a line with the statements missing, leading to their list", async ({ page }) => {
+  await page.goto("/");
+  const notifications = page.getByRole("button", { name: "Zu erledigen" });
+  await notifications.click();
+
+  await page
+    .locator("#things-to-do")
+    .getByRole("link", { name: /^\d+ Kontoauszüge fehlen wahrscheinlich$/ })
+    .click();
+
+  await expect(page).toHaveURL(/\/missing$/);
+  await expect(page.locator("h1")).toHaveText("Fehlende Kontoauszüge");
+  // January's statement is the current account's only one: monthly, so
+  // overdue from February on.
+  const current = page.locator(".missing li", { hasText: "DNB · DNB brukskonto" });
+  await expect(current.locator("p")).toHaveText(/^keiner seit 01\.02\.2025 · \d+ Kontoauszüge$/);
+
+  await current.getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`/archive\\?account=${ACCOUNTS.dnbCurrent}$`));
+
+  await notifications.click();
+  const line = page.locator("#things-to-do li", { hasText: "fehlen wahrscheinlich" });
+  await line.getByRole("button", { name: "Ausblenden" }).click();
+  await expect(notifications.locator(".count")).toHaveText("1");
 });
