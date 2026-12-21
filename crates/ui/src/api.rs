@@ -7,11 +7,12 @@ use my_money_types::{
     ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, Check, DEVICE_PATH, Device,
     FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements, MISSING_PATH, MissingStatements,
     NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH, Overview, PAYEE_LIST_PATH,
-    PAYEES_PATH, PayeeChoice, PayeeList, PayeeMerge, PayeeName, Payees, READ_AGAIN_PATH, ReadAgain,
-    SETTINGS_PATH, STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind,
-    ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
-    UPLOAD_FIELD, Upload, Version, accepted_path, account_number_path, dismiss_path, document_path,
-    filing_path, payee_merge_path, payee_name_path, payee_path, transactions_path,
+    PAYEES_PATH, PayeeChoice, PayeeList, PayeeMerge, PayeeName, Payees, READ_AGAIN_PATH,
+    REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH,
+    STATEMENTS_PATH, Settings, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo,
+    ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload,
+    Version, accepted_path, account_number_path, dismiss_path, document_path, filing_path,
+    payee_merge_path, payee_name_path, payee_path, transactions_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -149,6 +150,23 @@ pub async fn rename_payee(id: i64, name: &str) -> Result<String, NotRenamed> {
 pub async fn merge_payee(id: i64, into: i64) -> Result<(), Failed> {
     let response = Request::post(&payee_merge_path(id))
         .json(&PayeeMerge { into })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// The transactions to review (US-40).
+pub async fn review() -> Result<Review, Failed> {
+    get(REVIEW_PATH).await
+}
+
+/// Confirms the category `category_id` proposed for the rows `rows`
+/// (US-40).
+pub async fn confirm_proposal(category_id: i64, rows: Vec<i64>) -> Result<(), Failed> {
+    let response = Request::post(REVIEW_CONFIRMED_PATH)
+        .json(&ReviewConfirmation { category_id, rows })
         .map_err(|_| Failed)?
         .send()
         .await

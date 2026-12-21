@@ -187,6 +187,8 @@ struct Leg {
     archive_reference: Option<String>,
     /// Its statement does not add up (US-34).
     possibly_changing: bool,
+    /// Its category was set automatically (US-38).
+    automatic: bool,
 }
 
 impl Leg {
@@ -323,11 +325,14 @@ async fn read_page(
                 EXISTS (SELECT 1 FROM statement_import \
                         WHERE statement_import.document_id = leg.document_id \
                           AND statement_import.difference <> 0) AS possibly_changing, \
+                EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
+                          AND split.origin = ?) AS automatic, \
                 sum(leg.amount) OVER (ORDER BY txn.date, txn.id, leg.id) AS balance \
          FROM leg JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.account_id = ? \
          ORDER BY txn.date DESC, txn.id DESC, leg.id DESC",
     )
+    .bind(crate::categorize::AUTOMATIC_ORIGIN)
     .bind(account_id)
     .fetch_all(ledger.pool())
     .await?;
@@ -341,6 +346,7 @@ async fn read_page(
         .skip_while(|leg| query.at.is_some_and(|at| leg.id != at))
         .skip_while(|leg| query.until.as_ref().is_some_and(|until| leg.date > *until))
         .filter(|leg| search.as_ref().is_none_or(|search| leg.matches(search)))
+        .filter(|leg| !query.automatic || leg.automatic)
         .take(PAGE_SIZE + 1)
         .collect();
     let more = page.len() > PAGE_SIZE;

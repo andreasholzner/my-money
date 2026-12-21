@@ -4,8 +4,9 @@
 // DKB's two statements and DNB's first statement of a fixed-term account (no
 // account has their numbers). Run after the uploads, these tests file or
 // delete all of them, in order. The statements filed leave some missing
-// (US-30), whose line the last test dismisses, so the things to do are back
-// to the backup's line for dismissing.spec.ts.
+// (US-30) and transactions to review (US-40), whose lines the last tests
+// dismiss, so the things to do are back to the backup's line for
+// dismissing.spec.ts.
 import { expect, type Page, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
 
@@ -18,7 +19,7 @@ const card = (page: Page, file: string) =>
 test("the things to do have a line with the number of documents to file, leading to the list", async ({ page }) => {
   await page.goto("/");
   const notifications = page.getByRole("button", { name: "Zu erledigen" });
-  await expect(notifications.locator(".count")).toHaveText("3");
+  await expect(notifications.locator(".count")).toHaveText("4");
   await notifications.click();
 
   await page.locator("#things-to-do").getByRole("link", { name: "5 Dokumente abzulegen" }).click();
@@ -97,7 +98,7 @@ test("a document uploaded by mistake is deleted, and nothing is left to file", a
 
   await expect(page.getByText("Nichts abzulegen.")).toBeVisible();
   await page.reload();
-  await expect(page.locator("header .notifications .count")).toHaveText("2");
+  await expect(page.locator("header .notifications .count")).toHaveText("3");
 });
 
 test("the things to do have a line with the statements missing, leading to their list", async ({ page }) => {
@@ -122,6 +123,31 @@ test("the things to do have a line with the statements missing, leading to their
 
   await notifications.click();
   const line = page.locator("#things-to-do li", { hasText: "fehlen wahrscheinlich" });
+  await line.getByRole("button", { name: "Ausblenden" }).click();
+  await expect(notifications.locator(".count")).toHaveText("2");
+});
+
+test("the things to do have a line with the transactions to review, leading to their list", async ({ page }) => {
+  await page.goto("/");
+  const notifications = page.getByRole("button", { name: "Zu erledigen" });
+  await notifications.click();
+  const review = await (await page.request.get("/api/review")).json();
+  const transactions = review.groups.reduce(
+    (sum: number, group: { rows: unknown[] }) => sum + group.rows.length,
+    0,
+  );
+  expect(transactions).toBeGreaterThan(1);
+
+  await page
+    .locator("#things-to-do")
+    .getByRole("link", { name: `${transactions} Buchungen zu prüfen` })
+    .click();
+
+  await expect(page).toHaveURL(/\/review$/);
+  await expect(page.locator("h1")).toHaveText("Zu prüfen");
+
+  await notifications.click();
+  const line = page.locator("#things-to-do li", { hasText: "zu prüfen" });
   await line.getByRole("button", { name: "Ausblenden" }).click();
   await expect(notifications.locator(".count")).toHaveText("1");
 });

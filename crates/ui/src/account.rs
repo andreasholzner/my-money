@@ -41,6 +41,8 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     let (language, texts) = use_language();
     let mut start = use_signal(|| at.map_or(Start::Newest, Start::At));
     let mut search = use_signal(String::new);
+    // Only the automatic categories (US-40).
+    let mut automatic = use_signal(|| false);
     let mut year = use_signal(|| None::<i32>);
     let mut month = use_signal(|| None::<u32>);
 
@@ -72,6 +74,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                 _ => None,
             },
             search: Some(search.peek().trim().to_string()).filter(|s| !s.is_empty()),
+            automatic: *automatic.peek(),
         };
         let this = *generation.peek() + 1;
         generation.set(this);
@@ -101,6 +104,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     use_effect(move || {
         start.read();
         search.read();
+        automatic.read();
         load(true);
     });
 
@@ -167,6 +171,14 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     oninput: move |event| search.set(event.value()),
                 }
             }
+            label { class: "only-automatic",
+                input {
+                    r#type: "checkbox",
+                    checked: automatic(),
+                    onchange: move |event| automatic.set(event.checked()),
+                }
+                span { {texts.only_automatic} }
+            }
             label { class: "jump",
                 span { {texts.jump_to} }
                 select {
@@ -221,7 +233,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
         if loading() {
             p { class: "loading", {texts.loading} }
         } else if rows.read().is_empty() && !failed() {
-            p { if search.read().trim().is_empty() { {texts.no_transactions} } else { {texts.nothing_found} } }
+            p { if search.read().trim().is_empty() && !automatic() { {texts.no_transactions} } else { {texts.nothing_found} } }
         }
         if more() && !loading() {
             // Loads the next page as soon as the list's end comes into view;

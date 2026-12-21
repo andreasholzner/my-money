@@ -183,6 +183,22 @@ body:has(.transactions) { max-width: 80rem; }
 /* A category set automatically (US-38) or proposed (US-39): why it was. */
 .details .guessed-category .explained { color: #666; font-size: 0.9em; }
 .more { padding: 1rem 0; text-align: center; }
+.tools .only-automatic input { min-width: 0; padding: 0; }
+/* The transactions to review (US-40): a group per payee, its proposals as
+   buttons, each transaction one line leading to its account. */
+.review { list-style: none; padding: 0; }
+.review > li { padding: 0.5rem 0; border-bottom: 1px solid #eee; }
+.review .summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.review .name { font-weight: bold; overflow-wrap: anywhere; }
+.review .count, .review .intermediary, .review .split-last-time { color: #666; font-size: 0.9em; }
+.review .proposals { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0; }
+.review .proposals button { padding: 0.25rem 0.75rem; min-height: 2.25rem; }
+.review .proposals [role="alert"] { color: #b3261e; }
+.review .rows { list-style: none; padding: 0 0 0 1rem; margin: 0; }
+.review .rows a { display: flex; flex-wrap: wrap; gap: 0 0.75rem; padding: 0.25rem 0; color: inherit; text-decoration: none; }
+.review .rows .amount { margin-left: auto; font-variant-numeric: tabular-nums; }
+.review .rows .text, .review .rows .account { color: #666; font-size: 0.9em; overflow-wrap: anywhere; }
+.review .rows .proposed { color: #666; font-size: 0.85em; font-style: italic; }
 
 /* The phone: each transaction in two lines, date, payee and amount first,
    category and balance below. */

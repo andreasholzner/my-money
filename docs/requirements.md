@@ -80,7 +80,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-37](#us-37--rename-and-merge-payees)                     | ✅    | Rename and merge payees                     | [Categorizing](#categorizing)     |
 | [US-38](#us-38--categorize-unambiguous-payees-automatically) | ✅    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
 | [US-39](#us-39--propose-a-category)                          | ✅    | Propose a category                          | [Categorizing](#categorizing)     |
-| [US-40](#us-40--to-review-list)                              | 📋    | To-review list                              | [Categorizing](#categorizing)     |
+| [US-40](#us-40--to-review-list)                              | 🚧    | To-review list                              | [Categorizing](#categorizing)     |
 | [US-41](#us-41--set-a-category-with-taps)                    | 📋    | Set a category with taps                    | [Categorizing](#categorizing)     |
 | [US-42](#us-42--split-a-transaction)                         | 📋    | Split a transaction                         | [Categorizing](#categorizing)     |
 | [US-43](#us-43--create-and-rename-categories)                | 📋    | Create and rename categories                | [Categorizing](#categorizing)     |
@@ -690,7 +690,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-40 — To-review list
 
-**Planned 📋** — As the owner, I want a list of transactions with a proposed or missing category, so I can work through them, also on the phone.
+**In progress 🚧** — As the owner, I want a list of transactions with a proposed or missing category, so I can work through them, also on the phone.
 
 **Acceptance criteria:**
 - The review list holds every transaction from 2025 on without a category or with a proposed one. Automatic categories are not on it; the transaction list can be filtered to show them.
@@ -698,6 +698,8 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - A transaction leaves the list once confirmed or set. The things to do have a line with the number of transactions to review, leading to the list.
 - A transaction proposed as a leg of a transfer is reviewed with the transfers (US-47), not here.
 - A payee whose last transaction was split shows "split last time" (US-42).
+
+**Notes:** A group shows each category proposed for its transactions once, with how many it is for, as money out and money in may have different proposals (US-39); a tap confirms it for those it is proposed for. A confirmed proposal is the owner's category: it counts at once for the payee's other transactions, as one set by hand does, and may make them automatic. A transaction opens at its row on its account; setting its category there comes with US-41. "Split last time" means the payee's last transaction categorized by the owner or by KMyMoney has more than one part. The list is also in the menu, and its line of the things to do can be dismissed as the others can (2026-12-21).
 
 ### US-41 — Set a category with taps
 

@@ -16,6 +16,7 @@ mod not_imported;
 mod overview;
 mod payees;
 mod read_again;
+mod review;
 mod settings;
 mod texts;
 mod to_file;
@@ -29,6 +30,7 @@ use not_imported::NotImportedScreen;
 use overview::OverviewScreen;
 use payees::PayeesScreen;
 use read_again::ReadAgainScreen;
+use review::ReviewScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
 use to_file::ToFileScreen;
@@ -72,6 +74,9 @@ enum Route {
         /// The statements flagged (US-34).
         #[route("/flagged")]
         FlaggedScreen {},
+        /// The transactions to review (US-40).
+        #[route("/review")]
+        ReviewScreen {},
         /// The payees, to rename and merge (US-37).
         #[route("/payees")]
         PayeesScreen {},
@@ -208,6 +213,7 @@ fn Frame() -> Element {
                 nav { id: "menu",
                     Link { to: Route::UploadScreen {}, onclick: move |_| menu_open.set(false), {texts.upload} }
                     Link { to: Route::ArchiveScreen { account: String::new() }, onclick: move |_| menu_open.set(false), {texts.archive} }
+                    Link { to: Route::ReviewScreen {}, onclick: move |_| menu_open.set(false), {texts.review_title} }
                     Link { to: Route::PayeesScreen {}, onclick: move |_| menu_open.set(false), {texts.payees} }
                     Link { to: Route::SettingsScreen {}, onclick: move |_| menu_open.set(false), {texts.settings} }
                     form { method: "post", action: "/language", class: "language",
@@ -291,6 +297,7 @@ fn where_done(kind: TaskKind) -> Option<Route> {
         TaskKind::ReadAgain => Some(Route::ReadAgainScreen {}),
         TaskKind::Missing => Some(Route::MissingScreen {}),
         TaskKind::Flagged => Some(Route::FlaggedScreen {}),
+        TaskKind::ToReview => Some(Route::ReviewScreen {}),
         TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }
 }

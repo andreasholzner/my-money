@@ -244,6 +244,82 @@ pub struct PayeeMerge {
     pub into: i64,
 }
 
+/// The transactions to review (US-40): a `GET` answers [`Review`].
+pub const REVIEW_PATH: &str = "/api/review";
+
+/// Where proposals are confirmed (US-40): a `POST` of a
+/// [`ReviewConfirmation`], answered `204`. A row whose category is no
+/// longer proposed as the confirmation names it is left as it is.
+pub const REVIEW_CONFIRMED_PATH: &str = "/api/review/confirmed";
+
+/// Every transaction from 2025 on without a category or with a proposed
+/// one (US-40), by payee: the payee with the most transactions to review
+/// first, by name among equals.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Review {
+    pub groups: Vec<ReviewGroup>,
+}
+
+impl Review {
+    /// How many transactions are to review.
+    pub fn transactions(&self) -> usize {
+        self.groups.iter().map(|group| group.rows.len()).sum()
+    }
+}
+
+/// One payee's transactions to review.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReviewGroup {
+    /// `None` for the transactions without a payee.
+    pub payee: Option<String>,
+    /// Vipps or PayPal, the statement text naming no party behind it
+    /// (US-36): each transaction is another party's.
+    pub payee_intermediary: bool,
+    /// The payee's last transaction the owner or KMyMoney categorized was
+    /// split (US-42).
+    pub split_last_time: bool,
+    /// The categories proposed for the group's transactions, each once,
+    /// the one proposed for most of them first: money out and money in
+    /// may have different ones (US-39).
+    pub proposals: Vec<Proposal>,
+    /// Newest first.
+    pub rows: Vec<ReviewRow>,
+}
+
+/// A category proposed for some of a group's transactions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Proposal {
+    pub category_id: i64,
+    /// Named `Parent › Name` in the device's language.
+    pub category: String,
+    /// The rows it is proposed for.
+    pub rows: Vec<i64>,
+}
+
+/// A transaction to review, by its row on its account.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReviewRow {
+    /// The row's id, as its account's list has it.
+    pub id: i64,
+    pub account_id: i64,
+    pub account_name: String,
+    pub date: String,
+    /// In the account's currency.
+    pub amount: i64,
+    pub currency: String,
+    pub statement_text: Option<String>,
+    /// The id of the category proposed, if one is.
+    pub proposed: Option<i64>,
+}
+
+/// Confirms the category proposed for these rows, if it is still
+/// `category_id`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReviewConfirmation {
+    pub category_id: i64,
+    pub rows: Vec<i64>,
+}
+
 /// [`TRANSACTIONS_ROUTE`] for one account.
 pub fn transactions_path(account_id: i64) -> String {
     TRANSACTIONS_ROUTE.replace("{account_id}", &account_id.to_string())
@@ -444,6 +520,9 @@ pub enum TaskKind {
     /// Statements are flagged (US-34).
     #[serde(rename = "flagged")]
     Flagged,
+    /// Transactions are to review (US-40).
+    #[serde(rename = "to-review")]
+    ToReview,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
@@ -462,6 +541,7 @@ impl TaskKind {
             TaskKind::ReadAgain => "read-again",
             TaskKind::Missing => "missing",
             TaskKind::Flagged => "flagged",
+            TaskKind::ToReview => "to-review",
             TaskKind::Backup => "backup",
             TaskKind::Deploy => "deploy",
         }
@@ -483,6 +563,7 @@ impl TaskKind {
             "read-again" => Some(TaskKind::ReadAgain),
             "missing" => Some(TaskKind::Missing),
             "flagged" => Some(TaskKind::Flagged),
+            "to-review" => Some(TaskKind::ToReview),
             "backup" => Some(TaskKind::Backup),
             "deploy" => Some(TaskKind::Deploy),
             _ => None,
@@ -509,6 +590,8 @@ pub enum ThingToDo {
     Missing { statements: u64 },
     /// This many statements fail a check and are flagged (US-34).
     Flagged { statements: u64 },
+    /// This many transactions are to review (US-40).
+    ToReview { transactions: u64 },
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
@@ -527,6 +610,7 @@ impl ThingToDo {
             ThingToDo::ReadAgain(_) => TaskKind::ReadAgain,
             ThingToDo::Missing { .. } => TaskKind::Missing,
             ThingToDo::Flagged { .. } => TaskKind::Flagged,
+            ThingToDo::ToReview { .. } => TaskKind::ToReview,
             ThingToDo::Backup { .. } => TaskKind::Backup,
             ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
@@ -671,6 +755,10 @@ pub struct TransactionQuery {
     /// amount it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<String>,
+    /// Only the rows whose category was set automatically (US-38), which
+    /// the review list leaves out (US-40).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
 }
 
 /// One page of an account's transactions (US-16).

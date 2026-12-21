@@ -321,6 +321,19 @@ pub struct Texts {
     pub possibly_changing: &'static str,
     pub possibly_changing_explained: &'static str,
     pub flagged_on_account: &'static str,
+    /// The transactions to review (US-40): the line of the things to do,
+    /// by how many; the screen, also in the menu; a group's proposal
+    /// confirmed, by its category and for how many; a group of no payee;
+    /// a payee whose last transaction was split; the account page's
+    /// filter for the automatic categories.
+    pub to_review: fn(u64) -> String,
+    pub review_title: &'static str,
+    pub review_explained: &'static str,
+    pub nothing_to_review: &'static str,
+    pub confirm: fn(&str, usize) -> String,
+    pub no_payee: &'static str,
+    pub split_last_time: &'static str,
+    pub only_automatic: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -598,6 +611,17 @@ const GERMAN: Texts = Texts {
     possibly_changing: "kann sich ändern",
     possibly_changing_explained: "Die Buchungen ihres Kontoauszugs ergeben nicht seinen Endsaldo; sie kann sich ändern, wenn er erneut gelesen wird.",
     flagged_on_account: "Markierte Kontoauszüge",
+    to_review: |transactions| match transactions {
+        1 => "1 Buchung zu prüfen".to_string(),
+        n => format!("{n} Buchungen zu prüfen"),
+    },
+    review_title: "Zu prüfen",
+    review_explained: "Buchungen ab 2025 ohne Kategorie oder mit einer vorgeschlagenen, nach Empfänger, der mit den meisten zuerst. Ein Vorschlag lässt sich für alle Buchungen des Empfängers auf einmal bestätigen; eine Buchung öffnet sich in ihrem Konto. Automatische Kategorien sind nicht dabei; das Konto zeigt sie mit dem Filter „Nur automatische Kategorien“.",
+    nothing_to_review: "Nichts zu prüfen.",
+    confirm: |category, transactions| format!("{category} bestätigen ({transactions})"),
+    no_payee: "Ohne Empfänger",
+    split_last_time: "letztes Mal aufgeteilt",
+    only_automatic: "Nur automatische Kategorien",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -875,6 +899,17 @@ const NORWEGIAN: Texts = Texts {
     possibly_changing: "kan endres",
     possibly_changing_explained: "Transaksjonene i kontoutskriften gir ikke utgående saldo; den kan endres når kontoutskriften leses på nytt.",
     flagged_on_account: "Flaggede kontoutskrifter",
+    to_review: |transactions| match transactions {
+        1 => "1 transaksjon å gå gjennom".to_string(),
+        n => format!("{n} transaksjoner å gå gjennom"),
+    },
+    review_title: "Til gjennomgang",
+    review_explained: "Transaksjoner fra 2025 uten kategori eller med en foreslått, etter mottaker, den med flest først. Et forslag kan bekreftes for alle mottakerens transaksjoner på én gang; en transaksjon åpnes på kontoen sin. Automatiske kategorier er ikke med; kontoen viser dem med filteret «Bare automatiske kategorier».",
+    nothing_to_review: "Ingenting å gå gjennom.",
+    confirm: |category, transactions| format!("Bekreft {category} ({transactions})"),
+    no_payee: "Uten mottaker",
+    split_last_time: "delt opp sist",
+    only_automatic: "Bare automatiske kategorier",
 };
 
 fn files_de(files: u32) -> String {
@@ -914,6 +949,7 @@ impl Texts {
             }
             ThingToDo::Missing { statements } => (self.statements_missing)(*statements),
             ThingToDo::Flagged { statements } => (self.statements_flagged)(*statements),
+            ThingToDo::ToReview { transactions } => (self.to_review)(*transactions),
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
         }
     }
@@ -1608,6 +1644,30 @@ mod tests {
             norwegian.thing_to_do(&ThingToDo::NotImported { statements: 1 }),
             "1 kontoutskrift ikke importert"
         );
+    }
+
+    #[test]
+    fn the_transactions_to_review_say_how_many() {
+        let german = texts(Language::German);
+        let norwegian = texts(Language::Norwegian);
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::ToReview { transactions: 1 }),
+            "1 Buchung zu prüfen"
+        );
+        assert_eq!(
+            german.thing_to_do(&ThingToDo::ToReview { transactions: 12 }),
+            "12 Buchungen zu prüfen"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::ToReview { transactions: 1 }),
+            "1 transaksjon å gå gjennom"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&ThingToDo::ToReview { transactions: 3 }),
+            "3 transaksjoner å gå gjennom"
+        );
+        assert_eq!((german.confirm)("Strom", 3), "Strom bestätigen (3)");
+        assert_eq!((norwegian.confirm)("Strøm", 1), "Bekreft Strøm (1)");
     }
 
     #[test]
