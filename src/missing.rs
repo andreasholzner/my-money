@@ -44,7 +44,7 @@ pub async fn list(State(ledger): State<Ledger>) -> Response {
 /// The statements most likely missing on `today`, of every account, by bank
 /// and account name.
 pub async fn missing_statements(ledger: &Ledger, today: Date) -> anyhow::Result<MissingStatements> {
-    let accounts = archive::accounts(ledger).await?;
+    let accounts = crate::account_number::accounts(ledger).await?;
     let replaced: BTreeSet<i64> = sqlx::query_scalar(
         "SELECT document_id FROM statement_set_aside WHERE replaced_by IS NOT NULL",
     )

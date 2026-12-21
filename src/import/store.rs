@@ -31,7 +31,8 @@ use my_money_types::{
 
 use super::standing::{Candidate, SetAside, set_aside};
 use super::{IMPORTERS, PrintedTransaction, Reading, StatementRead};
-use crate::archive::{self, Account, Document};
+use crate::account_number::Account;
+use crate::archive::{self, Document};
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
 use crate::recognition::recognize_statement;
@@ -125,7 +126,7 @@ async fn sync(
     again: &HashSet<i64>,
 ) -> anyhow::Result<Option<Import>> {
     read_issue_dates(ledger).await?;
-    let accounts = archive::accounts(ledger).await?;
+    let accounts = crate::account_number::accounts(ledger).await?;
     let documents = archive::filed(ledger).await?;
     let mut due: HashMap<i64, (&Document, i64)> = documents
         .iter()
@@ -776,7 +777,7 @@ async fn read_not_imported(ledger: &Ledger) -> anyhow::Result<NotImported> {
             why.push((set_aside.document_id, ImportProblem::Overlaps(other)));
         }
     }
-    let accounts = archive::accounts(ledger).await?;
+    let accounts = crate::account_number::accounts(ledger).await?;
     let mut statements = Vec::new();
     for (id, problem) in why {
         let Some(document) = archive::document(ledger, id).await? else {

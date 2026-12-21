@@ -46,7 +46,7 @@ async fn read_document(ledger: &Ledger, id: i64) -> anyhow::Result<Option<Archiv
     let Some(document) = archive::document(ledger, id).await? else {
         return Ok(None);
     };
-    let accounts = archive::accounts(ledger).await?;
+    let accounts = crate::account_number::accounts(ledger).await?;
     let import = crate::import::import_of(ledger, id).await?;
     Ok(document
         .filed_under(&accounts)
@@ -75,7 +75,7 @@ fn newest_first_key(entry: &ArchiveEntry) -> Reverse<(String, String, i64)> {
 
 /// Every filed document, by bank, then by account.
 async fn read_archive(ledger: &Ledger) -> anyhow::Result<Archive> {
-    let accounts = archive::accounts(ledger).await?;
+    let accounts = crate::account_number::accounts(ledger).await?;
     let documents = archive::filed(ledger).await?;
     // By bank's name as written, then by account's id (none for the
     // bank's own documents).

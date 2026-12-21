@@ -284,7 +284,7 @@ impl LegRow {
 
 impl Snapshot {
     async fn take(ledger: &Ledger, language: Language) -> anyhow::Result<Snapshot> {
-        let accounts = archive::accounts(ledger).await?;
+        let accounts = crate::account_number::accounts(ledger).await?;
         let documents: Vec<Document> =
             sqlx::query_as("SELECT * FROM document WHERE kind = 'statement'")
                 .fetch_all(ledger.pool())

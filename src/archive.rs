@@ -11,6 +11,7 @@ use std::io::Write;
 use my_money_types::{DocumentType, Filing, Kind, OtherStatement, Period, Place, ReadDocument};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use crate::account_number::{Account, account_of, accounts, plain};
 use crate::ledger::Ledger;
 
 /// The archive's folder for documents not filed yet.
@@ -213,95 +214,6 @@ pub async fn to_file(ledger: &Ledger) -> sqlx::Result<Vec<Document>> {
         .into_iter()
         .filter(|document| document.is_to_file(&accounts))
         .collect())
-}
-
-/// An account of the ledger, as filing sees it.
-#[derive(Debug, sqlx::FromRow)]
-pub struct Account {
-    pub id: i64,
-    pub name: String,
-    pub bank: Option<String>,
-    pub number: Option<String>,
-    pub iban: Option<String>,
-    pub depot: bool,
-    pub closed: bool,
-}
-
-impl Account {
-    /// Whether it has a number or an IBAN to match a statement's.
-    pub fn numbered(&self) -> bool {
-        [&self.number, &self.iban]
-            .into_iter()
-            .flatten()
-            .any(|number| !number.trim().is_empty())
-    }
-}
-
-/// The ledger's accounts, in the order they were made.
-pub async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
-    sqlx::query_as("SELECT id, name, bank, number, iban, depot, closed FROM account ORDER BY id")
-        .fetch_all(ledger.pool())
-        .await
-}
-
-/// The account a statement printing `number` and `iban` belongs to.
-pub fn account_of<'a>(accounts: &'a [Account], number: &str, iban: &str) -> Option<&'a Account> {
-    accounts.iter().find(|account| {
-        [&account.number, &account.iban]
-            .into_iter()
-            .flatten()
-            .any(|own| has_number(own, number, iban))
-    })
-}
-
-/// `text` without spaces and dots, in capitals: a number as it is compared.
-fn plain(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_whitespace() && *c != '.')
-        .collect::<String>()
-        .to_uppercase()
-}
-
-/// Whether an account's number, as KMyMoney has it, is that of a document
-/// printing `number` and `iban`: spaces and dots don't count, and an account
-/// number matches the IBAN it is contained in (US-18), as a number printed
-/// without its IBAN matches the account's IBAN it is contained in (US-21).
-pub fn has_number(account: &str, number: &str, iban: &str) -> bool {
-    let account = plain(account);
-    if account.is_empty() {
-        return false;
-    }
-    if account == plain(number) || account == plain(iban) {
-        return true;
-    }
-    if iban.trim().is_empty() {
-        let number = plain(number);
-        return number.bytes().all(|b| b.is_ascii_digit())
-            && account.len() >= 5
-            && account[..2].bytes().all(|b| b.is_ascii_uppercase())
-            && contained_in(&number, &account);
-    }
-    let iban = plain(iban);
-    if !account.bytes().all(|b| b.is_ascii_digit()) || iban.len() < 5 {
-        return false;
-    }
-    contained_in(&account, &iban)
-}
-
-/// Whether the account number `digits` is the one within `iban`.
-fn contained_in(digits: &str, iban: &str) -> bool {
-    if digits.is_empty() || iban.len() < 5 {
-        return false;
-    }
-    // The account number within the IBAN: a German one is the last ten
-    // digits, after the bank's code; elsewhere, as in Norway, all after the
-    // check digits.
-    let contained = match &iban[..2] {
-        "DE" if iban.len() == 22 => &iban[12..],
-        _ => &iban[4..],
-    };
-    let significant = |digits: &str| digits.trim_start_matches('0').to_string();
-    !significant(digits).is_empty() && significant(digits) == significant(contained)
 }
 
 /// A document about to be recorded: what is known of it.
@@ -578,42 +490,6 @@ fn data_dir(ledger: &Ledger) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_account_number_matches_the_iban_it_is_contained_in_and_no_other() {
-        let statement = ("1003088091", "DE81120300001003088091");
-        assert!(has_number("1003088091", statement.0, statement.1));
-        assert!(has_number(
-            "DE81 1203 0000 1003 0880 91",
-            statement.0,
-            statement.1
-        ));
-        assert!(has_number(
-            "1226.56.04461",
-            "NO9112265604461",
-            "NO9112265604461"
-        ));
-        assert!(!has_number("1003088092", statement.0, statement.1));
-        assert!(!has_number(
-            "3088091",
-            "DE81120300001003088091",
-            "DE81120300001003088091"
-        ));
-        assert!(!has_number(
-            "DE81120300001003088092",
-            statement.0,
-            statement.1
-        ));
-        assert!(!has_number("", statement.0, statement.1));
-    }
-
-    #[test]
-    fn a_number_printed_without_its_iban_matches_the_accounts_iban() {
-        assert!(has_number("NO91 1226 5604 461", "1226.56.04461", ""));
-        assert!(has_number("1226.56.04461", "12265604461", ""));
-        assert!(!has_number("NO91 1226 5604 462", "1226.56.04461", ""));
-        assert!(!has_number("DE81120300001003088091", "", ""));
-    }
 
     #[test]
     fn a_name_that_cannot_be_a_folder_is_made_into_one() {

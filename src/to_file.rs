@@ -8,7 +8,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{
-    AccountChoice, DocumentToFile, DocumentType, FileAs, FilingProblem, Kind, Period, ToFile,
+    AccountChoice, AccountNumber, DocumentToFile, DocumentType, FileAs, FilingProblem, Kind,
+    Period, ToFile,
 };
 
 use crate::archive;
@@ -67,7 +68,7 @@ pub async fn delete(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
         let Some(document) = archive::document(&ledger, id).await? else {
             return anyhow::Ok(StatusCode::NOT_FOUND);
         };
-        if !document.is_to_file(&archive::accounts(&ledger).await?) {
+        if !document.is_to_file(&crate::account_number::accounts(&ledger).await?) {
             return Ok(StatusCode::CONFLICT);
         }
         archive::remove_file(&ledger, &document.path, || async {
@@ -99,7 +100,7 @@ pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
         let Some(document) = archive::document(&ledger, id).await? else {
             return anyhow::Ok(StatusCode::NOT_FOUND);
         };
-        let accounts = archive::accounts(&ledger).await?;
+        let accounts = crate::account_number::accounts(&ledger).await?;
         let Some((was, _)) = document.filed_under(&accounts) else {
             return Ok(StatusCode::CONFLICT);
         };
@@ -178,7 +179,7 @@ async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result
     let Some(document) = archive::document(ledger, id).await? else {
         return Ok(Err(NotFiled::NoSuchDocument));
     };
-    let accounts = archive::accounts(ledger).await?;
+    let accounts = crate::account_number::accounts(ledger).await?;
     // A filed document is refiled by hand (US-22), but never a statement
     // the app recognized: its filing is read from it.
     let filed = !document.is_to_file(&accounts);
@@ -225,7 +226,7 @@ async fn file_as(ledger: &Ledger, id: i64, how: FileAs) -> anyhow::Result<Result
 async fn new_account(
     ledger: &Ledger,
     document: &archive::Document,
-    accounts: &[archive::Account],
+    accounts: &[crate::account_number::Account],
     name: &str,
 ) -> anyhow::Result<Result<(), NotFiled>> {
     if name.is_empty() {
@@ -291,22 +292,24 @@ async fn new_account(
 async fn under_account(
     ledger: &Ledger,
     document: &archive::Document,
-    accounts: &[archive::Account],
+    accounts: &[crate::account_number::Account],
     name: &str,
 ) -> anyhow::Result<Result<(), NotFiled>> {
-    let fits = accounts
+    let Some(account) = accounts
         .iter()
-        .any(|account| account.name == name && !account.depot && !account.numbered());
-    if !fits {
+        .find(|account| account.name == name && !account.depot && !account.numbered())
+    else {
         return Ok(Err(FilingProblem::Invalid.into()));
-    }
-    sqlx::query("UPDATE account SET number = ?, iban = ? WHERE name = ?")
-        .bind(&document.number)
-        .bind(&document.iban)
-        .bind(name)
-        .execute(ledger.pool())
-        .await?;
-    Ok(Ok(()))
+    };
+    // Given as the account page gives it: a number another account has is
+    // refused there as here.
+    let number = AccountNumber {
+        number: document.number.clone(),
+        iban: document.iban.clone(),
+    };
+    Ok(crate::account_number::give(ledger, account.id, number)
+        .await?
+        .map_err(|_| FilingProblem::Invalid.into()))
 }
 
 /// Files a document the app did not recognize, or a bank document it did
@@ -318,7 +321,7 @@ async fn under_account(
 async fn by_hand(
     ledger: &Ledger,
     document: &archive::Document,
-    accounts: &[archive::Account],
+    accounts: &[crate::account_number::Account],
     bank: &str,
     account: Option<&str>,
     kind: Kind,
@@ -422,7 +425,7 @@ async fn read_list(ledger: &Ledger) -> anyhow::Result<ToFile> {
     .await?;
     banks.sort_by_key(|bank| bank.to_lowercase());
     banks.dedup();
-    let mut accounts: Vec<AccountChoice> = archive::accounts(ledger)
+    let mut accounts: Vec<AccountChoice> = crate::account_number::accounts(ledger)
         .await?
         .into_iter()
         .filter(|account| !account.depot)

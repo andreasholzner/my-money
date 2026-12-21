@@ -15,7 +15,7 @@ use anyhow::{Context, bail};
 
 use my_money_types::ImportProblem;
 
-use crate::archive::has_number;
+use crate::account_number::belongs;
 use crate::convert::{money, money_text};
 use crate::import::{Candidate, PrintedTransaction, Reading, StatementRead, set_aside};
 use crate::kmymoney::{self, AccountKind};
@@ -109,10 +109,12 @@ pub fn check(
     for read in statements {
         let printed = &read.statement;
         let Some(account) = accounts.iter().find(|account| {
-            [&account.number, &account.iban]
-                .into_iter()
-                .flatten()
-                .any(|own| has_number(own, &printed.number, &printed.iban))
+            belongs(
+                &account.number,
+                &account.iban,
+                &printed.number,
+                &printed.iban,
+            )
         }) else {
             check.of_no_account.push(format!(
                 "{}: {} {}",

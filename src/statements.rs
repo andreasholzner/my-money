@@ -135,19 +135,21 @@ pub async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Resu
         .bind(&sha256)
         .fetch_one(ledger.pool())
         .await?;
-    Ok(match stored.place(&archive::accounts(ledger).await?) {
-        // A statement is imported as soon as it is filed (US-23).
-        Place::Filed(filing) => match import::import_filed(ledger, &stored).await? {
-            Some(Import::Imported(transactions)) => Outcome::Imported {
-                filing,
-                transactions,
+    Ok(
+        match stored.place(&crate::account_number::accounts(ledger).await?) {
+            // A statement is imported as soon as it is filed (US-23).
+            Place::Filed(filing) => match import::import_filed(ledger, &stored).await? {
+                Some(Import::Imported(transactions)) => Outcome::Imported {
+                    filing,
+                    transactions,
+                },
+                Some(Import::NotImported(problem)) => Outcome::NotImported { filing, problem },
+                Some(Import::Replaced(by)) => Outcome::Replaced { filing, by },
+                Some(Import::NoImporter) | None => Outcome::Filed(filing),
             },
-            Some(Import::NotImported(problem)) => Outcome::NotImported { filing, problem },
-            Some(Import::Replaced(by)) => Outcome::Replaced { filing, by },
-            Some(Import::NoImporter) | None => Outcome::Filed(filing),
+            Place::ToFile(read) => Outcome::ToFile(read),
         },
-        Place::ToFile(read) => Outcome::ToFile(read),
-    })
+    )
 }
 
 /// Whether `bytes` are a PDF: its header within the first 1024 bytes, as
@@ -192,7 +194,7 @@ async fn already_there(
     Ok(match already {
         Some(document) => Some(Outcome::AlreadyThere {
             file: document.uploaded_name.clone(),
-            place: document.place(&archive::accounts(ledger).await?),
+            place: document.place(&crate::account_number::accounts(ledger).await?),
         }),
         None => None,
     })

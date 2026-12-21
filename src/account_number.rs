@@ -1,10 +1,13 @@
-//! An account's number and IBAN, corrected on its page (US-22). A statement
-//! the app recognized is filed under the account whose number it prints,
-//! found anew each time: corrected, the account's statements follow their
-//! numbers, and one whose number belongs to no account any more waits in
-//! the list to file. Their files stay where they are, filed by the numbers
-//! they print; a document filed by hand under the account moves to the
-//! folder of its new number.
+//! Accounts' numbers and IBANs (ADR-0009): which account a number printed on
+//! a document belongs to, and giving an account a number, on its page
+//! (US-22) or by filing a statement under it (US-19). Both follow one rule,
+//! so a number is never accepted that would file a statement under two
+//! accounts. A statement the app recognized is filed under the account
+//! whose number it prints, found anew each time: corrected, the account's
+//! statements follow their numbers, and one whose number belongs to no
+//! account any more waits in the list to file. Their files stay where they
+//! are, filed by the numbers they print; a document filed by hand under the
+//! account moves to the folder of its new number.
 
 use axum::{
     Json,
@@ -14,8 +17,110 @@ use axum::{
 };
 use my_money_types::{AccountNumber, NumberProblem};
 
-use crate::archive::{self, has_number};
+use crate::archive;
 use crate::ledger::Ledger;
+
+/// An account of the ledger, with what its numbers need.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Account {
+    pub id: i64,
+    pub name: String,
+    pub bank: Option<String>,
+    pub number: Option<String>,
+    pub iban: Option<String>,
+    pub depot: bool,
+    pub closed: bool,
+}
+
+impl Account {
+    /// Whether it has a number or an IBAN to match a statement's.
+    pub fn numbered(&self) -> bool {
+        [&self.number, &self.iban]
+            .into_iter()
+            .flatten()
+            .any(|number| !number.trim().is_empty())
+    }
+}
+
+/// The ledger's accounts, in the order they were made.
+pub async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
+    sqlx::query_as("SELECT id, name, bank, number, iban, depot, closed FROM account ORDER BY id")
+        .fetch_all(ledger.pool())
+        .await
+}
+
+/// The account a statement printing `number` and `iban` belongs to.
+pub fn account_of<'a>(accounts: &'a [Account], number: &str, iban: &str) -> Option<&'a Account> {
+    accounts
+        .iter()
+        .find(|account| belongs(&account.number, &account.iban, number, iban))
+}
+
+/// Whether an account with `own_number` and `own_iban` is the one a document
+/// printing `number` and `iban` belongs to; also for accounts not in the
+/// ledger, such as KMyMoney's (US-29).
+pub fn belongs(
+    own_number: &Option<String>,
+    own_iban: &Option<String>,
+    number: &str,
+    iban: &str,
+) -> bool {
+    [own_number, own_iban]
+        .into_iter()
+        .flatten()
+        .any(|own| has_number(own, number, iban))
+}
+
+/// `text` without spaces and dots, in capitals: a number as it is compared,
+/// and as it names an account's folder in the archive.
+pub(crate) fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && *c != '.')
+        .collect::<String>()
+        .to_uppercase()
+}
+
+/// Whether an account's number, as KMyMoney has it, is that of a document
+/// printing `number` and `iban`: spaces and dots don't count, and an account
+/// number matches the IBAN it is contained in (US-18), as a number printed
+/// without its IBAN matches the account's IBAN it is contained in (US-21).
+fn has_number(account: &str, number: &str, iban: &str) -> bool {
+    let account = plain(account);
+    if account.is_empty() {
+        return false;
+    }
+    if account == plain(number) || account == plain(iban) {
+        return true;
+    }
+    if iban.trim().is_empty() {
+        let number = plain(number);
+        return number.bytes().all(|b| b.is_ascii_digit())
+            && account.len() >= 5
+            && account[..2].bytes().all(|b| b.is_ascii_uppercase())
+            && contained_in(&number, &account);
+    }
+    let iban = plain(iban);
+    if !account.bytes().all(|b| b.is_ascii_digit()) || iban.len() < 5 {
+        return false;
+    }
+    contained_in(&account, &iban)
+}
+
+/// Whether the account number `digits` is the one within `iban`.
+fn contained_in(digits: &str, iban: &str) -> bool {
+    if digits.is_empty() || iban.len() < 5 {
+        return false;
+    }
+    // The account number within the IBAN: a German one is the last ten
+    // digits, after the bank's code; elsewhere, as in Norway, all after the
+    // check digits.
+    let contained = match &iban[..2] {
+        "DE" if iban.len() == 22 => &iban[12..],
+        _ => &iban[4..],
+    };
+    let significant = |digits: &str| digits.trim_start_matches('0').to_string();
+    !significant(digits).is_empty() && significant(digits) == significant(contained)
+}
 
 /// PUT [`my_money_types::ACCOUNT_NUMBER_ROUTE`]: sets the account's number
 /// and IBAN, as the owner corrected them; `404` for a depot or no account.
@@ -38,10 +143,59 @@ pub async fn correct(
 }
 
 /// Why an account's number was not set.
-enum NotSet {
-    /// No account of that id, or a depot, which has no page.
+#[derive(Debug, PartialEq)]
+pub enum NotSet {
+    /// No account of that id, or a depot, which has no number here.
     NoSuchAccount,
     Problem(NumberProblem),
+}
+
+/// Gives the account `account_id` the number and IBAN `corrected`, trimmed,
+/// an empty one as none; refused if another account has either. The caller
+/// holds the filing lock: filing goes by the numbers.
+pub async fn give(
+    ledger: &Ledger,
+    account_id: i64,
+    corrected: AccountNumber,
+) -> anyhow::Result<Result<(), NotSet>> {
+    let accounts = accounts(ledger).await?;
+    if !accounts.iter().any(|a| a.id == account_id && !a.depot) {
+        return Ok(Err(NotSet::NoSuchAccount));
+    }
+    let given = |text: Option<String>| {
+        text.map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty())
+    };
+    let (number, iban) = (given(corrected.number), given(corrected.iban));
+    if let Some(other) = taken(&accounts, account_id, number.as_deref(), iban.as_deref()) {
+        return Ok(Err(NotSet::Problem(NumberProblem::Taken {
+            account: other.name.clone(),
+        })));
+    }
+    sqlx::query("UPDATE account SET number = ?, iban = ? WHERE id = ?")
+        .bind(number)
+        .bind(iban)
+        .bind(account_id)
+        .execute(ledger.pool())
+        .await?;
+    Ok(Ok(()))
+}
+
+/// The account other than `account_id` that has `number` or `iban`: given to
+/// `account_id` too, it would file a statement under either.
+fn taken<'a>(
+    accounts: &'a [Account],
+    account_id: i64,
+    number: Option<&str>,
+    iban: Option<&str>,
+) -> Option<&'a Account> {
+    accounts
+        .iter()
+        .filter(|a| a.id != account_id)
+        .find(|other| {
+            number.is_some_and(|n| belongs(&other.number, &other.iban, n, ""))
+                || iban.is_some_and(|i| belongs(&other.number, &other.iban, i, i))
+        })
 }
 
 /// Sets the account's number and IBAN; the documents filed by hand under it
@@ -53,41 +207,10 @@ async fn set(
 ) -> anyhow::Result<Result<(), NotSet>> {
     // Not while a document is filed: it goes by the numbers.
     let _filing = ledger.filing().lock().await;
-    let accounts = archive::accounts(ledger).await?;
-    if !accounts.iter().any(|a| a.id == account_id && !a.depot) {
-        return Ok(Err(NotSet::NoSuchAccount));
+    if let Err(not_set) = give(ledger, account_id, corrected).await? {
+        return Ok(Err(not_set));
     }
-    let given = |text: Option<String>| {
-        text.map(|text| text.trim().to_string())
-            .filter(|text| !text.is_empty())
-    };
-    let (number, iban) = (given(corrected.number), given(corrected.iban));
-    // A number another account has would file a statement under either.
-    let taken = accounts
-        .iter()
-        .filter(|a| a.id != account_id)
-        .find(|other| {
-            [&other.number, &other.iban]
-                .into_iter()
-                .flatten()
-                .any(|own| {
-                    number.as_ref().is_some_and(|n| has_number(own, n, ""))
-                        || iban.as_ref().is_some_and(|i| has_number(own, i, i))
-                })
-        });
-    if let Some(other) = taken {
-        return Ok(Err(NotSet::Problem(NumberProblem::Taken {
-            account: other.name.clone(),
-        })));
-    }
-    sqlx::query("UPDATE account SET number = ?, iban = ? WHERE id = ?")
-        .bind(number)
-        .bind(iban)
-        .bind(account_id)
-        .execute(ledger.pool())
-        .await?;
-
-    let accounts = archive::accounts(ledger).await?;
+    let accounts = accounts(ledger).await?;
     let account = accounts
         .iter()
         .find(|a| a.id == account_id)
@@ -131,6 +254,76 @@ mod tests {
         Filing, Kind, NumberProblem, Overview, Period, Place, ReadDocument, TO_FILE_PATH, ToFile,
         TransactionPage, account_number_path, transactions_path,
     };
+
+    use super::{Account, account_of, has_number, taken};
+
+    fn numbered(id: i64, number: Option<&str>, iban: Option<&str>) -> Account {
+        Account {
+            id,
+            name: format!("account {id}"),
+            bank: None,
+            number: number.map(Into::into),
+            iban: iban.map(Into::into),
+            depot: false,
+            closed: false,
+        }
+    }
+
+    #[test]
+    fn an_account_number_matches_the_iban_it_is_contained_in_and_no_other() {
+        let statement = ("1003088091", "DE81120300001003088091");
+        assert!(has_number("1003088091", statement.0, statement.1));
+        assert!(has_number(
+            "DE81 1203 0000 1003 0880 91",
+            statement.0,
+            statement.1
+        ));
+        assert!(has_number(
+            "1226.56.04461",
+            "NO9112265604461",
+            "NO9112265604461"
+        ));
+        assert!(!has_number("1003088092", statement.0, statement.1));
+        assert!(!has_number(
+            "3088091",
+            "DE81120300001003088091",
+            "DE81120300001003088091"
+        ));
+        assert!(!has_number(
+            "DE81120300001003088092",
+            statement.0,
+            statement.1
+        ));
+        assert!(!has_number("", statement.0, statement.1));
+    }
+
+    #[test]
+    fn a_number_printed_without_its_iban_matches_the_accounts_iban() {
+        assert!(has_number("NO91 1226 5604 461", "1226.56.04461", ""));
+        assert!(has_number("1226.56.04461", "12265604461", ""));
+        assert!(!has_number("NO91 1226 5604 462", "1226.56.04461", ""));
+        assert!(!has_number("DE81120300001003088091", "", ""));
+    }
+
+    #[test]
+    fn a_statement_belongs_to_the_account_with_its_number_or_iban_and_a_number_of_one_is_taken() {
+        let accounts = [
+            numbered(1, Some("1003088091"), None),
+            numbered(2, None, Some("NO91 1226 5604 461")),
+            numbered(3, None, None),
+        ];
+        let of = |number, iban| account_of(&accounts, number, iban).map(|a| a.id);
+        assert_eq!(of("1003088091", "DE81120300001003088091"), Some(1));
+        assert_eq!(of("1226.56.04461", ""), Some(2));
+        assert_eq!(of("1226.56.04462", ""), None);
+
+        // What would file a statement under another account is taken.
+        let taken_by = |id, number, iban| taken(&accounts, id, number, iban).map(|a| a.id);
+        assert_eq!(taken_by(3, None, Some("DE81120300001003088091")), Some(1));
+        assert_eq!(taken_by(3, Some("1226.56.04461"), None), Some(2));
+        assert_eq!(taken_by(1, Some("1003088091"), None), None);
+        assert_eq!(taken_by(3, Some("4711"), Some("NO1212345678903")), None);
+    }
 
     async fn id_of_account(app: &App, name: &str) -> i64 {
         let overview: Overview = get_json(app, my_money_types::OVERVIEW_PATH).await;
