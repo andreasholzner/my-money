@@ -20,9 +20,9 @@ use my_money_types::{
 
 use super::IMPORTERS;
 use super::store::read_statements_again;
-use crate::archive::{self, Document};
+use crate::archive::{self, Document, Recorded, Source};
 use crate::language::Language;
-use crate::ledger::Ledger;
+use crate::ledger::{Changing, Ledger};
 use crate::recognition::{self, Bank, Recognized};
 
 /// Whether `importer`, as recorded with a statement, is the version the
@@ -137,7 +137,7 @@ async fn read_all_again(ledger: &Ledger, language: Language) -> anyhow::Result<R
 /// otherwise moves to its new place in the archive, or into the list to
 /// file if it is not recognized as a statement any more. Gives those that
 /// moved.
-async fn recognize_again(ledger: &Ledger) -> anyhow::Result<HashSet<i64>> {
+async fn recognize_again(ledger: &Changing<'_>) -> anyhow::Result<HashSet<i64>> {
     let stale: HashSet<i64> = versions(ledger)
         .await?
         .into_iter()
@@ -160,63 +160,20 @@ async fn recognize_again(ledger: &Ledger) -> anyhow::Result<HashSet<i64>> {
     Ok(moved)
 }
 
-/// Recognizes the statement `document` again; whether it moved.
-async fn recognize_one_again(ledger: &Ledger, document: &Document) -> anyhow::Result<bool> {
+/// Recognizes the statement `document` again; whether it moved. Only as a
+/// statement: one recognized as anything else now goes into the list to
+/// file (US-28).
+async fn recognize_one_again(ledger: &Changing<'_>, document: &Document) -> anyhow::Result<bool> {
     let path = ledger.archive_dir().join(&document.path);
     let recognized = tokio::task::spawn_blocking(move || -> std::io::Result<_> {
         Ok(recognition::recognize(&std::fs::read(path)?))
     })
-    .await??;
-    let Some(Recognized::Statement(statement)) = recognized else {
-        // Not a statement the app recognizes any more.
-        let to = archive::free_path(ledger, &archive::to_file_path(&document.sha256), None).await?;
-        archive::move_file(ledger, &document.path, &to, || async {
-            sqlx::query(
-                "UPDATE document SET filing = NULL, recognizer = NULL, path = ? WHERE id = ?",
-            )
-            .bind(&to)
-            .bind(document.id)
-            .execute(ledger.pool())
-            .await?;
-            Ok(())
-        })
-        .await?;
-        return Ok(true);
-    };
-    let same = document.bank.as_deref() == Some(statement.bank.name())
-        && document.number.as_deref() == Some(statement.number.as_str())
-        && document.iban.as_deref() == Some(statement.iban.as_str())
-        && document.period_start == statement.period.start
-        && document.period_end.as_deref() == Some(statement.period.end.as_str())
-        && document.issued.as_deref() == Some(statement.issued.as_str());
-    let to = if same {
-        document.path.clone()
-    } else {
-        let path =
-            archive::statement_path(statement.bank.name(), &statement.iban, &statement.period);
-        archive::free_path(ledger, &path, Some(&document.path)).await?
-    };
-    archive::move_file(ledger, &document.path, &to, || async {
-        sqlx::query(
-            "UPDATE document SET bank = ?, number = ?, iban = ?, period_start = ?, \
-                    period_end = ?, issued = ?, recognizer = ?, path = ? \
-             WHERE id = ?",
-        )
-        .bind(statement.bank.name())
-        .bind(&statement.number)
-        .bind(&statement.iban)
-        .bind(&statement.period.start)
-        .bind(&statement.period.end)
-        .bind(&statement.issued)
-        .bind(statement.bank.recognizer())
-        .bind(&to)
-        .bind(document.id)
-        .execute(ledger.pool())
-        .await?;
-        Ok(())
-    })
-    .await?;
-    Ok(!same)
+    .await??
+    .filter(|recognized| matches!(recognized, Recognized::Statement(_)));
+    match archive::record(ledger, Source::Archived(document), recognized.as_ref()).await? {
+        Recorded::Recorded { changed, .. } => Ok(changed),
+        Recorded::AlreadyThere(_) => Ok(false),
+    }
 }
 
 /// A statement as the owner sees it: how it is filed, and whether it is

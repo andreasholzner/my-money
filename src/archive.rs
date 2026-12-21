@@ -15,6 +15,15 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use crate::account_number::{Account, account_of, accounts, plain};
 use crate::ledger::{Changing, Ledger};
 
+mod write;
+
+#[cfg(test)]
+mod interface_tests;
+
+pub use write::{
+    NotDone, Recorded, Source, delete, file_by_hand, record, record_issued, send_back,
+};
+
 /// The archive's folder for documents not filed yet.
 const TO_FILE_FOLDER: &str = "to-file";
 
@@ -28,21 +37,21 @@ pub struct Document {
     pub uploaded_name: String,
     pub uploaded_at: String,
     /// `read`, `by_hand`, or `None` if not filed.
-    pub filing: Option<String>,
-    pub kind: Option<String>,
+    filing: Option<String>,
+    kind: Option<String>,
     pub bank: Option<String>,
     pub number: Option<String>,
     pub iban: Option<String>,
     /// Filed by hand under an account, or sent back from one: its id.
-    pub account_id: Option<i64>,
+    account_id: Option<i64>,
     /// The name the account had then, to say how the document was filed
     /// once the account is gone; never what it is filed by (ADR-0009).
-    pub account_name: Option<String>,
+    account_name: Option<String>,
     pub period_start: Option<String>,
     pub period_end: Option<String>,
-    pub date: Option<String>,
+    date: Option<String>,
     /// A bank document's type, as [`DocumentType::code`] names it.
-    pub document_type: Option<String>,
+    document_type: Option<String>,
     /// A recognized statement's issue date (US-27); `None` until it is read
     /// for one filed before it was kept.
     pub issued: Option<String>,
@@ -313,6 +322,14 @@ pub async fn to_file(ledger: &Ledger) -> sqlx::Result<Vec<Placed>> {
     Ok(documents)
 }
 
+/// The banks the documents are of, as read from them or as the owner
+/// filed them by hand, sent back ones too.
+pub async fn banks(ledger: &Ledger) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT DISTINCT bank FROM document WHERE bank IS NOT NULL")
+        .fetch_all(ledger.pool())
+        .await
+}
+
 /// The document with `id`, placed, if there is one.
 pub async fn placed(ledger: &Ledger, id: i64) -> sqlx::Result<Option<Placed>> {
     let document: Option<Document> = sqlx::query_as("SELECT * FROM document WHERE id = ?")
@@ -338,41 +355,15 @@ pub async fn with_hash(ledger: &Ledger, sha256: &[u8]) -> sqlx::Result<Option<Pl
     Ok(Some(Placed::of(document, &accounts(ledger).await?)))
 }
 
-/// A document about to be recorded: what is known of it.
-#[derive(Default)]
-pub struct NewDocument<'a> {
-    /// The file's name on the device it was uploaded from.
-    pub uploaded_name: &'a str,
-    /// The hash of its bytes: the same bytes are the same document.
-    pub sha256: &'a [u8],
-    /// `read` for a recognized document, else `None`: to file.
-    pub filing: Option<&'a str>,
-    /// What the app read of a recognized document: `statement` or
-    /// `bank_document`, its bank, the number it prints as printed, the IBAN,
-    /// and a statement's period or a bank document's date and type. `None`
-    /// for anything else.
-    pub kind: Option<&'a str>,
-    pub bank: Option<&'a str>,
-    pub number: Option<&'a str>,
-    pub iban: Option<&'a str>,
-    pub period: Option<&'a Period>,
-    pub date: Option<&'a str>,
-    pub document_type: Option<DocumentType>,
-    /// A recognized statement's issue date (US-27).
-    pub issued: Option<&'a str>,
-    /// The recognizer that read a recognized document (US-28).
-    pub recognizer: Option<&'a str>,
-}
-
 /// Where a recognized statement goes in the archive: by bank and IBAN,
 /// named for its period, or for its last day if it is the account's first.
-pub fn statement_path(bank: &str, iban: &str, period: &Period) -> String {
+fn statement_path(bank: &str, iban: &str, period: &Period) -> String {
     format!("{bank}/{iban}/{}", period_name(period))
 }
 
 /// Where a recognized bank document goes in the archive: by bank and, if it
 /// names one, by the account's number, named for its date and type.
-pub fn bank_document_path(
+fn bank_document_path(
     bank: &str,
     number: Option<&str>,
     date: &str,
@@ -394,7 +385,7 @@ fn bank_document_name(date: &str, document_type: Option<DocumentType>) -> String
 }
 
 /// Where a document not filed yet goes: by its content, which is unique.
-pub fn to_file_path(sha256: &[u8]) -> String {
+fn to_file_path(sha256: &[u8]) -> String {
     format!("{TO_FILE_FOLDER}/{}.pdf", hex::encode(&sha256[..8]))
 }
 
@@ -409,7 +400,7 @@ fn period_name(period: &Period) -> String {
 /// one, in the folder of its IBAN, else its number; an account with neither
 /// has no folder, and its documents lie in its bank's (ADR-0009). Named for
 /// its period or date. A name a folder cannot have is made into one it can.
-pub fn by_hand_path(bank: &str, account: Option<&Account>, kind: &Kind) -> String {
+fn by_hand_path(bank: &str, account: Option<&Account>, kind: &Kind) -> String {
     let name = match kind {
         Kind::Statement(period) => period_name(period),
         Kind::BankDocument {
@@ -499,7 +490,7 @@ fn is_at(path: &str, place: &str) -> bool {
 
 /// `path`, or if a document is there already, the first of `name-2.pdf`,
 /// `name-3.pdf`, … that is free; a document's `own` path is free for it.
-pub async fn free_path(ledger: &Ledger, path: &str, own: Option<&str>) -> sqlx::Result<String> {
+async fn free_path(ledger: &Ledger, path: &str, own: Option<&str>) -> sqlx::Result<String> {
     let stem = path.strip_suffix(".pdf").unwrap_or(path);
     let mut candidate = path.to_string();
     for n in 2.. {
@@ -522,11 +513,13 @@ pub async fn free_path(ledger: &Ledger, path: &str, own: Option<&str>) -> sqlx::
 /// Puts the document's `bytes` into the archive at `path` and records it
 /// there, both or neither. The file is written whole beside the archive and
 /// only then moved in, so it is never seen there cut short (US-8).
-pub async fn store(
+async fn store(
     ledger: &Ledger,
     path: &str,
     bytes: &[u8],
-    new: &NewDocument<'_>,
+    uploaded_name: &str,
+    sha256: &[u8],
+    read: Option<&write::Read<'_>>,
 ) -> anyhow::Result<()> {
     let target = ledger.archive_dir().join(path);
     let folder = target
@@ -552,24 +545,24 @@ pub async fn store(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(path)
-    .bind(new.sha256)
-    .bind(new.uploaded_name)
+    .bind(sha256)
+    .bind(uploaded_name)
     .bind(
         OffsetDateTime::now_utc()
             .replace_nanosecond(0)?
             .format(&Rfc3339)?,
     )
-    .bind(new.filing)
-    .bind(new.kind)
-    .bind(new.bank)
-    .bind(new.number)
-    .bind(new.iban)
-    .bind(new.period.and_then(|p| p.start.as_deref()))
-    .bind(new.period.map(|p| p.end.as_str()))
-    .bind(new.date)
-    .bind(new.document_type.map(DocumentType::code))
-    .bind(new.issued)
-    .bind(new.recognizer)
+    .bind(read.map(|_| "read"))
+    .bind(read.map(|read| read.kind))
+    .bind(read.map(|read| read.bank))
+    .bind(read.and_then(|read| read.number))
+    .bind(read.and_then(|read| read.iban))
+    .bind(read.and_then(|read| read.period?.start.as_deref()))
+    .bind(read.and_then(|read| read.period).map(|p| p.end.as_str()))
+    .bind(read.and_then(|read| read.date))
+    .bind(read.and_then(|read| read.document_type).map(DocumentType::code))
+    .bind(read.and_then(|read| read.issued))
+    .bind(read.map(|read| read.recognizer))
     .execute(&mut *tx)
     .await?;
     let moved = target.clone();
@@ -588,12 +581,7 @@ pub async fn store(
 /// `from` is `to`, only `record` runs.
 /// A move within the archive's file system is whole: the backup sees the
 /// file at one place or the other, never cut short.
-pub async fn move_file<F, Fut>(
-    ledger: &Ledger,
-    from: &str,
-    to: &str,
-    record: F,
-) -> anyhow::Result<()>
+async fn move_file<F, Fut>(ledger: &Ledger, from: &str, to: &str, record: F) -> anyhow::Result<()>
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<()>>,
@@ -627,7 +615,7 @@ where
 /// Takes a document out of the archive for good: its file goes first beside
 /// the archive, then `forget` removes its row; if that fails, the file goes
 /// back, and otherwise it is deleted.
-pub async fn remove_file<F, Fut>(ledger: &Ledger, path: &str, forget: F) -> anyhow::Result<()>
+async fn remove_file<F, Fut>(ledger: &Ledger, path: &str, forget: F) -> anyhow::Result<()>
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<()>>,

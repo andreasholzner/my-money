@@ -7,10 +7,7 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use my_money_types::{
-    AccountChoice, AccountNumber, DocumentToFile, DocumentType, FileAs, FilingProblem, Kind,
-    Period, ToFile,
-};
+use my_money_types::{AccountChoice, AccountNumber, DocumentToFile, FileAs, FilingProblem, ToFile};
 
 use crate::archive;
 use crate::ledger::{Changing, Ledger};
@@ -63,26 +60,9 @@ pub async fn pdf(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response 
 /// list to file, one uploaded by mistake, file and all; `409` for one that
 /// is filed.
 pub async fn delete(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response {
-    let deleted = ledger.change(async |ledger| {
-        let Some(placed) = archive::placed(ledger, id).await? else {
-            return anyhow::Ok(StatusCode::NOT_FOUND);
-        };
-        if !placed.is_to_file() {
-            return Ok(StatusCode::CONFLICT);
-        }
-        let document = placed.document;
-        archive::remove_file(ledger, &document.path, || async {
-            sqlx::query("DELETE FROM document WHERE id = ?")
-                .bind(id)
-                .execute(ledger.pool())
-                .await?;
-            Ok(())
-        })
-        .await?;
-        Ok(StatusCode::NO_CONTENT)
-    });
+    let deleted = ledger.change(async |ledger| archive::delete(ledger, id).await);
     match deleted.await {
-        Ok(status) => status.into_response(),
+        Ok(done) => status_of(done).into_response(),
         Err(error) => {
             tracing::error!("Deleting the document {id} failed: {error:#}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -95,51 +75,22 @@ pub async fn delete(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Respon
 /// `409` for a statement the app recognized, whose filing is read from it,
 /// and for one in the list already.
 pub async fn unfile(State(ledger): State<Ledger>, Path(id): Path<i64>) -> Response {
-    let sent_back = ledger.change(async |ledger| {
-        let Some(placed) = archive::placed(ledger, id).await? else {
-            return anyhow::Ok(StatusCode::NOT_FOUND);
-        };
-        let archive::Where::Filed {
-            filing: was,
-            account,
-        } = placed.place
-        else {
-            return Ok(StatusCode::CONFLICT);
-        };
-        let document = placed.document;
-        if document.is_read_statement() {
-            return Ok(StatusCode::CONFLICT);
-        }
-        let path = archive::free_path(
-            ledger,
-            &archive::to_file_path(&document.sha256),
-            Some(&document.path),
-        )
-        .await?;
-        archive::move_file(ledger, &document.path, &path, || async {
-            sqlx::query(
-                "UPDATE document SET filing = NULL, bank = ?, account_id = ?, account_name = ?, \
-                                     number = NULL, iban = NULL, path = ? \
-                 WHERE id = ?",
-            )
-            .bind(&was.bank)
-            .bind(account)
-            .bind(&was.account)
-            .bind(&path)
-            .bind(id)
-            .execute(ledger.pool())
-            .await?;
-            Ok(())
-        })
-        .await?;
-        Ok(StatusCode::NO_CONTENT)
-    });
+    let sent_back = ledger.change(async |ledger| archive::send_back(ledger, id).await);
     match sent_back.await {
-        Ok(status) => status.into_response(),
+        Ok(done) => status_of(done).into_response(),
         Err(error) => {
             tracing::error!("Sending the document {id} back to the list failed: {error:#}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
+    }
+}
+
+/// The status of a document deleted or sent back, or why not.
+fn status_of(done: Result<(), archive::NotDone>) -> StatusCode {
+    match done {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(archive::NotDone::NoSuchDocument) => StatusCode::NOT_FOUND,
+        Err(archive::NotDone::NotThere | archive::NotDone::Problem(_)) => StatusCode::CONFLICT,
     }
 }
 
@@ -208,17 +159,15 @@ async fn file_as_in(
             bank,
             account,
             kind,
-        } if !document.is_read_statement() => {
-            by_hand(
-                ledger,
-                &document,
-                &accounts,
-                &bank,
-                account.as_deref(),
-                kind,
-            )
-            .await
-        }
+        } => Ok(
+            archive::file_by_hand(ledger, id, &bank, account.as_deref(), kind)
+                .await?
+                .map_err(|not_done| match not_done {
+                    archive::NotDone::NoSuchDocument => NotFiled::NoSuchDocument,
+                    archive::NotDone::NotThere => NotFiled::Filed,
+                    archive::NotDone::Problem(problem) => NotFiled::Problem(problem),
+                }),
+        ),
         FileAs::UnderAccount { account } if !filed && document.is_read_statement() => {
             under_account(ledger, &document, &accounts, &account).await
         }
@@ -323,98 +272,6 @@ async fn under_account(
         .map_err(|_| FilingProblem::Invalid.into()))
 }
 
-/// Files a document the app did not recognize, or a bank document it did
-/// whose number no account has (US-21), as the owner says: under `bank`, the
-/// account named `account` or none, as `kind`; or refiles one filed by hand
-/// or a recognized bank document (US-22), which is filed by hand from then
-/// on. Only filed: a statement filed by hand is never imported. Its file
-/// moves to its new place, or stays where it is if that is its place still.
-async fn by_hand(
-    ledger: &Ledger,
-    document: &archive::Document,
-    accounts: &[crate::account_number::Account],
-    bank: &str,
-    account: Option<&str>,
-    kind: Kind,
-) -> anyhow::Result<Result<(), NotFiled>> {
-    let bank = bank.trim();
-    let account = match account {
-        None => None,
-        Some(name) => match accounts.iter().find(|a| a.name == name) {
-            Some(account) => Some(account),
-            None => return Ok(Err(FilingProblem::Invalid.into())),
-        },
-    };
-    let dates_fit = match &kind {
-        Kind::Statement(Period { start, end }) => {
-            is_date(end)
-                && start
-                    .as_deref()
-                    .is_none_or(|s| is_date(s) && s <= end.as_str())
-        }
-        Kind::BankDocument { date, .. } => is_date(date),
-    };
-    if bank.is_empty() || !dates_fit {
-        return Ok(Err(FilingProblem::Invalid.into()));
-    }
-    let path = archive::free_path(
-        ledger,
-        &archive::by_hand_path(bank, account, &kind),
-        Some(&document.path),
-    )
-    .await?;
-    let (kind_name, start, end, date, document_type) = match &kind {
-        Kind::Statement(period) => (
-            "statement",
-            period.start.as_deref(),
-            Some(period.end.as_str()),
-            None,
-            None,
-        ),
-        Kind::BankDocument {
-            date,
-            document_type,
-        } => (
-            "bank_document",
-            None,
-            None,
-            Some(date.as_str()),
-            document_type.map(DocumentType::code),
-        ),
-    };
-    // What the app read of it is no longer what it is filed by.
-    archive::move_file(ledger, &document.path, &path, || async {
-        sqlx::query(
-            "UPDATE document SET filing = 'by_hand', kind = ?, bank = ?, account_id = ?, \
-                                 account_name = ?, \
-                                 period_start = ?, period_end = ?, date = ?, document_type = ?, \
-                                 number = NULL, iban = NULL, path = ? \
-             WHERE id = ?",
-        )
-        .bind(kind_name)
-        .bind(bank)
-        .bind(account.map(|a| a.id))
-        .bind(account.map(|a| a.name.as_str()))
-        .bind(start)
-        .bind(end)
-        .bind(date)
-        .bind(document_type)
-        .bind(&path)
-        .bind(document.id)
-        .execute(ledger.pool())
-        .await?;
-        Ok(())
-    })
-    .await?;
-    Ok(Ok(()))
-}
-
-/// Whether `text` is a real date, `YYYY-MM-DD`.
-fn is_date(text: &str) -> bool {
-    let format = time::macros::format_description!("[year]-[month]-[day]");
-    time::Date::parse(text, &format).is_ok()
-}
-
 /// The documents waiting, oldest upload first, with the banks of the
 /// ledger's accounts and documents, those sent back to the list too (US-22), and every account but the
 /// depots, by name.
@@ -433,16 +290,15 @@ async fn read_list(ledger: &Ledger) -> anyhow::Result<ToFile> {
             archive::Where::Filed { .. } => None,
         })
         .collect();
-    let mut banks: Vec<String> = sqlx::query_scalar(
-        "SELECT bank FROM account WHERE bank IS NOT NULL \
-         UNION SELECT bank FROM document WHERE bank IS NOT NULL",
-    )
-    .fetch_all(ledger.pool())
-    .await?;
+    let accounts = crate::account_number::accounts(ledger).await?;
+    let mut banks: Vec<String> = accounts
+        .iter()
+        .filter_map(|account| account.bank.clone())
+        .chain(archive::banks(ledger).await?)
+        .collect();
     banks.sort_by_key(|bank| bank.to_lowercase());
     banks.dedup();
-    let mut accounts: Vec<AccountChoice> = crate::account_number::accounts(ledger)
-        .await?
+    let mut accounts: Vec<AccountChoice> = accounts
         .into_iter()
         .filter(|account| !account.depot)
         .map(|account| AccountChoice {

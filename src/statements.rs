@@ -12,10 +12,10 @@ use axum::{
 use my_money_types::{Outcome, Place, Refusal, UPLOAD_FIELD, Upload, UploadLine};
 use sha2::{Digest, Sha256};
 
-use crate::archive::{self, Document, NewDocument};
+use crate::archive::{self, Recorded, Source};
 use crate::import::{self, Import};
 use crate::ledger::{Changing, Ledger};
-use crate::recognition::{self, Recognized, Statement};
+use crate::recognition::{self, Recognized};
 
 /// The most one batch may weigh: 50 statements of a few hundred kilobytes
 /// each, and room to spare.
@@ -64,8 +64,9 @@ pub async fn file_one(ledger: &Ledger, file: &str, bytes: Bytes) -> anyhow::Resu
         return Ok(Outcome::Refused(Refusal::NotPdf));
     }
     let sha256 = Sha256::digest(&bytes).to_vec();
-    if let Some(outcome) = already_there(ledger, &sha256, None).await? {
-        return Ok(outcome);
+    // The same bytes are the same document: not recognized again.
+    if let Some(placed) = archive::with_hash(ledger, &sha256).await? {
+        return Ok(already_there(placed));
     }
     let pdf = bytes.clone();
     let recognized = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?;
@@ -86,67 +87,15 @@ async fn file_in(
     sha256: &[u8],
     recognized: &Option<Recognized>,
 ) -> anyhow::Result<Outcome> {
-    let statement = match recognized {
-        Some(Recognized::Statement(statement)) => Some(statement),
-        _ => None,
+    let upload = Source::Upload {
+        file,
+        bytes,
+        sha256,
     };
-    if let Some(outcome) = already_there(ledger, sha256, statement).await? {
-        return Ok(outcome);
-    }
-    let path = match recognized {
-        Some(Recognized::Statement(statement)) => {
-            archive::statement_path(statement.bank.name(), &statement.iban, &statement.period)
-        }
-        Some(Recognized::BankDocument(document)) => archive::bank_document_path(
-            document.bank.name(),
-            document
-                .account
-                .as_ref()
-                .map(|account| account.number.as_str()),
-            &document.date,
-            document.document_type,
-        ),
-        None => archive::to_file_path(sha256),
+    let stored = match archive::record(ledger, upload, recognized.as_ref()).await? {
+        Recorded::AlreadyThere(placed) => return Ok(already_there(placed)),
+        Recorded::Recorded { placed, .. } => placed,
     };
-    // A document filed by hand may be at that place already.
-    let path = archive::free_path(ledger, &path, None).await?;
-    let new = match recognized {
-        Some(Recognized::Statement(statement)) => NewDocument {
-            uploaded_name: file,
-            sha256,
-            filing: Some("read"),
-            kind: Some("statement"),
-            bank: Some(statement.bank.name()),
-            number: Some(&statement.number),
-            iban: Some(&statement.iban),
-            period: Some(&statement.period),
-            issued: Some(&statement.issued),
-            recognizer: Some(statement.bank.recognizer()),
-            ..NewDocument::default()
-        },
-        Some(Recognized::BankDocument(document)) => NewDocument {
-            uploaded_name: file,
-            sha256,
-            filing: Some("read"),
-            kind: Some("bank_document"),
-            bank: Some(document.bank.name()),
-            number: document.account.as_ref().map(|a| a.number.as_str()),
-            iban: document.account.as_ref().and_then(|a| a.iban.as_deref()),
-            date: Some(&document.date),
-            document_type: Some(document.document_type),
-            recognizer: Some(document.bank.recognizer()),
-            ..NewDocument::default()
-        },
-        None => NewDocument {
-            uploaded_name: file,
-            sha256,
-            ..NewDocument::default()
-        },
-    };
-    archive::store(ledger, &path, bytes, &new).await?;
-    let stored = archive::with_hash(ledger, sha256)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("the document just stored is gone"))?;
     Ok(match stored.as_place() {
         // A statement is imported as soon as it is filed (US-23).
         Place::Filed(filing) => match import::import_filed(ledger, &stored.document).await? {
@@ -162,6 +111,14 @@ async fn file_in(
     })
 }
 
+/// What became of an upload kept already as `placed`.
+fn already_there(placed: archive::Placed) -> Outcome {
+    Outcome::AlreadyThere {
+        place: placed.as_place(),
+        file: placed.document.uploaded_name,
+    }
+}
+
 /// Whether `bytes` are a PDF: its header within the first 1024 bytes, as
 /// PDF readers look for it. DNB's online bank puts a bit of HTML before it
 /// in many of its documents (US-21).
@@ -169,47 +126,6 @@ fn is_pdf(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(1024)]
         .windows(5)
         .any(|window| window == b"%PDF-")
-}
-
-/// What became of a file whose content hashes to `sha256`, if it is kept
-/// already: the same bytes are the same document, whatever it is filed as
-/// now, and a `statement` of the same account and period is the same
-/// statement (US-18), filed or in the list to file (US-19). A bank document
-/// is the same only as the same bytes (US-21).
-async fn already_there(
-    ledger: &Ledger,
-    sha256: &[u8],
-    statement: Option<&Statement>,
-) -> anyhow::Result<Option<Outcome>> {
-    let (iban, start, end) = match statement {
-        Some(statement) => (
-            Some(statement.iban.as_str()),
-            statement.period.start.as_deref(),
-            Some(statement.period.end.as_str()),
-        ),
-        None => (None, None, None),
-    };
-    let already = sqlx::query_as::<_, Document>(
-        "SELECT * FROM document WHERE sha256 = ? \
-            OR (iban = ? AND ifnull(period_start, '') = ifnull(?, '') AND period_end = ?) \
-         ORDER BY sha256 = ? DESC LIMIT 1",
-    )
-    .bind(sha256)
-    .bind(iban)
-    .bind(start)
-    .bind(end)
-    .bind(sha256)
-    .fetch_optional(ledger.pool())
-    .await?;
-    let Some(document) = already else {
-        return Ok(None);
-    };
-    Ok(archive::placed(ledger, document.id)
-        .await?
-        .map(|placed| Outcome::AlreadyThere {
-            file: placed.document.uploaded_name.clone(),
-            place: placed.as_place(),
-        }))
 }
 
 #[cfg(test)]
@@ -333,41 +249,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_statement_already_there_is_named_and_not_stored_again() {
-        let app = app(&history(accounts())).await;
-        upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
-        // The same statement as a file of its own, downloaded again: other
-        // bytes, the same account and period.
-        let again = changed("dnb-current", "Blaa Rock Cafe", "Blaa Rock Kafe");
-
-        let lines = upload(
-            &app,
-            &[
-                ("januar kopi.pdf", &sample("dnb-current")),
-                ("januar igjen.pdf", &again),
-            ],
-        )
-        .await;
-
-        let already_there = |file: &str| UploadLine {
-            file: file.into(),
-            outcome: Outcome::AlreadyThere {
-                place: Place::Filed(dnb_current()),
-                file: "januar.pdf".into(),
-            },
-        };
-        assert_eq!(
-            lines,
-            vec![
-                already_there("januar kopi.pdf"),
-                already_there("januar igjen.pdf")
-            ]
-        );
-        assert_eq!(archive(&app).await, vec![archive_of_dnb_current()]);
-        app.ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
     async fn the_same_file_again_is_already_there_even_once_its_account_lost_its_number_and_it_waits_to_be_filed()
      {
         let app = app(&history(accounts())).await;
@@ -391,23 +272,6 @@ mod tests {
                 file: "januar.pdf".into(),
             }
         );
-        app.ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_statement_of_the_same_account_with_another_period_is_filed_on_its_own() {
-        let app = app(&history(accounts())).await;
-        upload(&app, &[("dkb gammel.pdf", &sample("dkb-old"))]).await;
-        // DKB's statement 1/2023 again, as it would be with another period.
-        let longer = changed("dkb-old", "bis 24.01.2023", "bis 26.01.2023");
-
-        let lines = upload(&app, &[("dkb lenger.pdf", &longer)]).await;
-
-        assert_eq!(
-            lines[0].outcome,
-            Outcome::Filed(filing("DKB", "DKB-Cash", "2022-12-31", "2023-01-26"))
-        );
-        assert_eq!(archive(&app).await.len(), 2);
         app.ledger.close().await.unwrap();
     }
 
@@ -602,88 +466,6 @@ mod tests {
                 "DNB/2024-12-31_tax_summary.pdf".into(),
                 "N26/2022-05-25_terms_and_conditions.pdf".into(),
                 "N26/DE11100110012600000001/2025-03-17_fee_statement.pdf".into(),
-            ]
-        );
-        app.ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_bank_document_naming_an_account_the_ledger_does_not_have_waits_to_be_filed() {
-        let app = app(&history(accounts())).await;
-
-        let lines = upload(
-            &app,
-            &[
-                ("fastrente.pdf", &document_sample("dnb-letter")),
-                // A statement of a credit card: not yet recognized (US-79).
-                ("visa.pdf", &document_sample("dkb-credit-card")),
-            ],
-        )
-        .await;
-
-        assert_eq!(
-            lines,
-            vec![
-                line(
-                    "fastrente.pdf",
-                    Outcome::ToFile(Some(ReadDocument {
-                        bank: "DNB".into(),
-                        number: "1234.70.22223".into(),
-                        kind: bank_document_of("2024-07-10", DocumentType::Letter),
-                    }))
-                ),
-                line("visa.pdf", Outcome::ToFile(None)),
-            ]
-        );
-        app.ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_bank_document_is_already_there_only_as_the_same_bytes() {
-        let app = app(&history(accounts())).await;
-        upload(
-            &app,
-            &[("rente.pdf", &document_sample("dnb-interest-change"))],
-        )
-        .await;
-        let mut other = document_sample("dnb-interest-change");
-        let at = other.windows(4).position(|w| w == b"2,50").unwrap();
-        other[at..at + 4].copy_from_slice(b"2,60");
-
-        let lines = upload(
-            &app,
-            &[
-                ("rente kopi.pdf", &document_sample("dnb-interest-change")),
-                // Of the same bank, account, type and day, but another one.
-                ("rente 2.pdf", &other),
-            ],
-        )
-        .await;
-
-        let kind = bank_document_of("2025-06-25", DocumentType::InterestChange);
-        let filing = Filing {
-            bank: "DNB".into(),
-            account: Some("DNB Sparekonto Pluss".into()),
-            kind,
-        };
-        assert_eq!(
-            lines,
-            vec![
-                line(
-                    "rente kopi.pdf",
-                    Outcome::AlreadyThere {
-                        place: Place::Filed(filing.clone()),
-                        file: "rente.pdf".into(),
-                    }
-                ),
-                line("rente 2.pdf", Outcome::Filed(filing)),
-            ]
-        );
-        assert_eq!(
-            archive(&app).await,
-            vec![
-                "DNB/12346011112/2025-06-25_interest_change-2.pdf".to_string(),
-                "DNB/12346011112/2025-06-25_interest_change.pdf".into(),
             ]
         );
         app.ledger.close().await.unwrap();

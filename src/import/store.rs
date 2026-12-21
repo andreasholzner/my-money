@@ -119,7 +119,7 @@ pub(super) async fn read_statements_again(
 /// are the candidates to set aside (US-27). One its importer cannot read
 /// in full neither replaces another nor keeps one out.
 async fn sync(
-    ledger: &Ledger,
+    ledger: &Changing<'_>,
     uploaded: Option<i64>,
     again: &HashSet<i64>,
 ) -> anyhow::Result<Option<Import>> {
@@ -329,7 +329,7 @@ async fn record_set_aside(ledger: &Ledger, aside: &HashMap<i64, SetAside>) -> sq
 /// Reads the issue date of each statement that could be due, filed before
 /// it was kept (US-27), from the archive. One it cannot read is issued, as
 /// far as the app is concerned, on its period's last day.
-async fn read_issue_dates(ledger: &Ledger) -> anyhow::Result<()> {
+async fn read_issue_dates(ledger: &Changing<'_>) -> anyhow::Result<()> {
     let documents = archive::filed(ledger).await?;
     for document in documents
         .iter()
@@ -345,11 +345,7 @@ async fn read_issue_dates(ledger: &Ledger) -> anyhow::Result<()> {
         })
         .await?
         .or_else(|| document.period_end.clone());
-        sqlx::query("UPDATE document SET issued = ? WHERE id = ?")
-            .bind(issued)
-            .bind(document.id)
-            .execute(ledger.pool())
-            .await?;
+        archive::record_issued(ledger, document.id, issued.as_deref()).await?;
     }
     Ok(())
 }
