@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-44–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-45–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -84,7 +84,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-41](#us-41--set-a-category-with-taps)                    | ✅    | Set a category with taps                    | [Categorizing](#categorizing)     |
 | [US-42](#us-42--split-a-transaction)                         | ✅    | Split a transaction                         | [Categorizing](#categorizing)     |
 | [US-43](#us-43--create-and-rename-categories)                | ✅    | Create and rename categories                | [Categorizing](#categorizing)     |
-| [US-44](#us-44--match-transfers-in-one-currency)             | 🚧    | Match transfers in one currency             | [Transfers](#transfers)           |
+| [US-44](#us-44--match-transfers-in-one-currency)             | ✅    | Match transfers in one currency             | [Transfers](#transfers)           |
 | [US-45](#us-45--exchange-rates-on-demand)                    | 📋    | Exchange rates on demand                    | [Transfers](#transfers)           |
 | [US-46](#us-46--match-transfers-between-currencies)          | 📋    | Match transfers between currencies          | [Transfers](#transfers)           |
 | [US-47](#us-47--review-proposed-transfers)                   | 📋    | Review proposed transfers                   | [Transfers](#transfers)           |
@@ -756,7 +756,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-44 — Match transfers in one currency
 
-**In progress 🚧** — As the owner, I want the two legs of a transfer between my accounts in the same currency matched automatically when unambiguous, so transfers are not counted as income or spending.
+**Done ✅** — As the owner, I want the two legs of a transfer between my accounts in the same currency matched automatically when unambiguous, so transfers are not counted as income or spending.
 
 **Acceptance criteria:**
 - Money going out of one of the owner's accounts and the same amount coming into another of them, in the same currency, with booking dates at most 5 days apart, are matched as one transfer when exactly one candidate fits on each side.
