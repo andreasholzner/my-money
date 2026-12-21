@@ -184,8 +184,13 @@ async fn take_in(tx: &mut SqliteConnection, pairs: &Pairs) -> sqlx::Result<Resul
         // (US-44) is taken apart, and the category goes to this leg alone.
         let txn = crate::transfer::leave_transfer(tx, leg).await?;
         used.insert(txn);
+        // A category the owner set, or a transfer the owner made or set
+        // (US-47), stays.
         let set_by_the_owner: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM split WHERE txn_id = ? AND origin IS NULL)",
+            "SELECT EXISTS (SELECT 1 FROM split WHERE txn_id = ?1 AND origin IS NULL) \
+                 OR (SELECT count(*) FROM leg WHERE txn_id = ?1) > 1 \
+                 OR EXISTS (SELECT 1 FROM leg WHERE txn_id = ?1 \
+                            AND transfer_to IS NOT NULL AND transfer_to_derived = 0)",
         )
         .bind(txn)
         .fetch_one(&mut *tx)

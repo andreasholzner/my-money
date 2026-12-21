@@ -224,6 +224,7 @@ async fn set(
     if parts > 1 {
         return Ok(Err(NotSet::Split));
     }
+    crate::transfer::categorized_by_owner(&mut tx, row_id).await?;
     sqlx::query("DELETE FROM split WHERE txn_id = ?")
         .bind(txn_id)
         .execute(&mut *tx)

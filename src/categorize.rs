@@ -69,6 +69,10 @@ pub(crate) async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
               JOIN account ON account.id = leg.account_id \
               JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.document_id IS NOT NULL AND payee.intermediary = 0 \
+           AND leg.transfer_to IS NULL \
+           AND NOT EXISTS (SELECT 1 FROM transfer_proposal \
+                           WHERE leg.id IN (transfer_proposal.out_leg_id, \
+                                            transfer_proposal.in_leg_id)) \
            AND NOT EXISTS (SELECT 1 FROM leg AS other \
                            WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
            AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \

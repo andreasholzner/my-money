@@ -84,6 +84,8 @@ pub const PAYEES_PATH: &str = "/payees";
 pub const CATEGORIES_PATH: &str = "/categories";
 /// The transactions to review (US-40), a screen of the single-page app.
 pub const REVIEW_PATH: &str = "/review";
+/// The proposed transfers (US-47), a screen of the single-page app.
+pub const TRANSFERS_PATH: &str = "/transfers";
 /// The statement archive (US-20), a screen of the single-page app, also
 /// opened at an account's documents, `?account=<id>`.
 pub const ARCHIVE_PATH: &str = "/archive";

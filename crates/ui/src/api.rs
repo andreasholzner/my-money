@@ -8,14 +8,15 @@ use my_money_types::{
     CategoryChoice, CategoryChoices, CategoryMerge, CategoryNames, CategorySet, CategoryTree,
     Check, DEVICE_PATH, Device, FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements,
     MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH,
-    Overview, PAYEE_LIST_PATH, PAYEES_PATH, PartChoice, PayeeChoice, PayeeList, PayeeMerge,
-    PayeeName, Payees, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review,
-    ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet,
-    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
-    TransactionPage, TransactionQuery, UPLOAD_FIELD, Upload, Version, accepted_path,
+    Overview, PAYEE_LIST_PATH, PAYEES_PATH, PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice,
+    PayeeList, PayeeMerge, PayeeName, Payees, ProposedTransfers, READ_AGAIN_PATH,
+    REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH,
+    STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH,
+    TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
+    TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD, Upload, Version, accepted_path,
     account_number_path, category_merge_path, category_path, category_tree_path, dismiss_path,
-    document_path, filing_path, payee_merge_path, payee_name_path, payee_path, split_path,
-    transactions_path,
+    document_path, filing_path, not_transfer_path, payee_merge_path, payee_name_path, payee_path,
+    split_path, transactions_path, transfer_candidates_path, transfer_path, transfer_to_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -293,6 +294,57 @@ pub async fn confirm_proposal(category_id: i64, rows: Vec<i64>) -> Result<(), Fa
         .await
         .map_err(|_| Failed)?;
     checked(&response)
+}
+
+/// The proposed transfers (US-47).
+pub async fn proposed_transfers() -> Result<ProposedTransfers, Failed> {
+    get(PROPOSED_TRANSFERS_PATH).await
+}
+
+/// Joins the rows `row_id` and `other` into one transfer (US-47).
+pub async fn join_transfer(row_id: i64, other: i64) -> Result<(), Failed> {
+    let response = Request::post(&transfer_path(row_id))
+        .json(&TransferJoin { other })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Undoes the transfer the row `row_id` is in (US-47).
+pub async fn undo_transfer(row_id: i64) -> Result<(), Failed> {
+    let response = Request::delete(&transfer_path(row_id))
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Rejects the row `row_id` as a transfer (US-47).
+pub async fn not_a_transfer(row_id: i64) -> Result<(), Failed> {
+    let response = Request::post(&not_transfer_path(row_id))
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Sets the row `row_id` to be a transfer to the account `account_id`
+/// (US-47).
+pub async fn set_transfer_to(row_id: i64, account_id: i64) -> Result<(), Failed> {
+    let response = Request::put(&transfer_to_path(row_id))
+        .json(&TransferTo { account_id })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// The rows the row `row_id` may be joined with by hand (US-47).
+pub async fn transfer_candidates(row_id: i64) -> Result<TransferCandidates, Failed> {
+    get(&transfer_candidates_path(row_id)).await
 }
 
 /// The statement archive (US-20).

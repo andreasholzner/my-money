@@ -23,6 +23,7 @@ mod settings;
 mod split;
 mod texts;
 mod to_file;
+mod transfers;
 mod upload;
 
 use account::AccountScreen;
@@ -38,6 +39,7 @@ use review::ReviewScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
 use to_file::ToFileScreen;
+use transfers::TransfersScreen;
 use upload::UploadScreen;
 
 const APP_CSS: Asset = asset!("/assets/app.css");
@@ -81,6 +83,9 @@ enum Route {
         /// The transactions to review (US-40).
         #[route("/review")]
         ReviewScreen {},
+        /// The proposed transfers (US-47).
+        #[route("/transfers")]
+        TransfersScreen {},
         /// The payees, to rename and merge (US-37).
         #[route("/payees")]
         PayeesScreen {},
@@ -309,6 +314,7 @@ fn where_done(kind: TaskKind) -> Option<Route> {
         TaskKind::ReadAgain => Some(Route::ReadAgainScreen {}),
         TaskKind::Missing => Some(Route::MissingScreen {}),
         TaskKind::Flagged => Some(Route::FlaggedScreen {}),
+        TaskKind::ProposedTransfers => Some(Route::TransfersScreen {}),
         TaskKind::ToReview => Some(Route::ReviewScreen {}),
         TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }

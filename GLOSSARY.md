@@ -36,6 +36,12 @@ _German_: Umbuchung
 _Norwegian_: overføring
 _Avoid_: Payment, transaction pair
 
+**Proposed transfer**:
+A leg the app could not match by itself, as more than one leg on another account fits it, or one in another currency only roughly: shown with its candidates for the user to confirm one or reject them all.
+_German_: vorgeschlagene Umbuchung
+_Norwegian_: foreslått overføring
+_Avoid_: Ambiguous transfer, transfer suggestion
+
 **Open transfer**:
 A transfer whose leg on one account is imported while the other account's statement with the matching leg is not yet.
 _German_: offene Umbuchung

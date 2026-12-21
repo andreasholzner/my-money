@@ -436,6 +436,18 @@ pub const REVIEW_CONFIRMED_PATH: &str = "/api/review/confirmed";
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Review {
     pub groups: Vec<ReviewGroup>,
+    /// The owner's accounts that are not closed, by name: a transaction
+    /// may be set to a transfer to one of them instead of a category
+    /// (US-47).
+    #[serde(default)]
+    pub accounts: Vec<AccountName>,
+}
+
+/// An account, as a choice among the owner's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountName {
+    pub id: i64,
+    pub name: String,
 }
 
 impl Review {
@@ -496,6 +508,106 @@ pub struct ReviewRow {
 pub struct ReviewConfirmation {
     pub category_id: i64,
     pub rows: Vec<i64>,
+}
+
+/// The proposed transfers (US-47): a `GET` answers [`ProposedTransfers`].
+pub const PROPOSED_TRANSFERS_PATH: &str = "/api/transfers/proposed";
+
+/// The legs the app could not match by themselves, as more than one
+/// candidate fits, or two currencies only roughly: each with its
+/// candidates, the newest first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProposedTransfers {
+    pub transfers: Vec<ProposedTransfer>,
+}
+
+/// A leg and the legs on other accounts that may be its other side.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProposedTransfer {
+    pub leg: TransferLeg,
+    /// The closest in date first.
+    pub candidates: Vec<TransferLeg>,
+}
+
+/// One side of a transfer, by its row on its account.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransferLeg {
+    /// The row's id, as its account's list has it.
+    pub id: i64,
+    pub account_id: i64,
+    pub account_name: String,
+    pub date: String,
+    /// In the account's currency: negative for money going out.
+    pub amount: i64,
+    pub currency: String,
+    pub statement_text: Option<String>,
+}
+
+/// Where a row's transaction is made a transfer by the owner (US-47): a
+/// `POST` of a [`TransferJoin`] joins it with the other row named into
+/// one, confirming a proposal or joining two by hand; a `DELETE` undoes
+/// the transfer it is in, each leg then income or spending. Answered
+/// `204`; `404` if there is no such row, `422` if the rows cannot be
+/// joined (not imported, already in a transfer, on one account, both going
+/// out or both coming in) or the transfer cannot be undone (from
+/// KMyMoney's history, or none).
+pub const TRANSFER_ROUTE: &str = "/api/rows/{row_id}/transfer";
+
+/// [`TRANSFER_ROUTE`] for one row.
+pub fn transfer_path(row_id: i64) -> String {
+    TRANSFER_ROUTE.replace("{row_id}", &row_id.to_string())
+}
+
+/// The other row to join a row with into a transfer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransferJoin {
+    pub other: i64,
+}
+
+/// Where a proposed leg is rejected as a transfer (US-47): a `POST`,
+/// answered `204`; the leg then goes to the review list. `404` if there is
+/// no such row, `422` if it is no imported transaction of its own.
+pub const NOT_TRANSFER_ROUTE: &str = "/api/rows/{row_id}/not-transfer";
+
+/// [`NOT_TRANSFER_ROUTE`] for one row.
+pub fn not_transfer_path(row_id: i64) -> String {
+    NOT_TRANSFER_ROUTE.replace("{row_id}", &row_id.to_string())
+}
+
+/// Where a row is set to a transfer to another of the owner's accounts
+/// instead of a category (US-47): a `PUT` of a [`TransferTo`], answered
+/// `204`. Remembered for the payee, so its next transactions in the same
+/// direction are such transfers too. `404` if there is no such row or
+/// account, or the account is the row's own; `422` if it is no imported
+/// transaction of its own.
+pub const TRANSFER_TO_ROUTE: &str = "/api/rows/{row_id}/transfer-to";
+
+/// [`TRANSFER_TO_ROUTE`] for one row.
+pub fn transfer_to_path(row_id: i64) -> String {
+    TRANSFER_TO_ROUTE.replace("{row_id}", &row_id.to_string())
+}
+
+/// The account a row's transaction is a transfer to or from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransferTo {
+    pub account_id: i64,
+}
+
+/// The rows a row may be joined with into a transfer by hand (US-47): a
+/// `GET` answers [`TransferCandidates`]; `404` if there is no such row.
+pub const TRANSFER_CANDIDATES_ROUTE: &str = "/api/rows/{row_id}/transfer-candidates";
+
+/// [`TRANSFER_CANDIDATES_ROUTE`] for one row.
+pub fn transfer_candidates_path(row_id: i64) -> String {
+    TRANSFER_CANDIDATES_ROUTE.replace("{row_id}", &row_id.to_string())
+}
+
+/// Imported transactions of their own on the owner's other accounts, in
+/// the other direction, booked at most two weeks apart: the closest in
+/// date first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TransferCandidates {
+    pub rows: Vec<TransferLeg>,
 }
 
 /// [`TRANSACTIONS_ROUTE`] for one account.
@@ -738,6 +850,9 @@ pub enum TaskKind {
     /// Statements are flagged (US-34).
     #[serde(rename = "flagged")]
     Flagged,
+    /// Transfers are proposed, to confirm or reject (US-47).
+    #[serde(rename = "proposed-transfers")]
+    ProposedTransfers,
     /// Transactions are to review (US-40).
     #[serde(rename = "to-review")]
     ToReview,
@@ -763,6 +878,7 @@ impl TaskKind {
             TaskKind::ReadAgain => "read-again",
             TaskKind::Missing => "missing",
             TaskKind::Flagged => "flagged",
+            TaskKind::ProposedTransfers => "proposed-transfers",
             TaskKind::ToReview => "to-review",
             TaskKind::NoExchangeRate => "no-exchange-rate",
             TaskKind::Backup => "backup",
@@ -786,6 +902,7 @@ impl TaskKind {
             "read-again" => Some(TaskKind::ReadAgain),
             "missing" => Some(TaskKind::Missing),
             "flagged" => Some(TaskKind::Flagged),
+            "proposed-transfers" => Some(TaskKind::ProposedTransfers),
             "to-review" => Some(TaskKind::ToReview),
             "no-exchange-rate" => Some(TaskKind::NoExchangeRate),
             "backup" => Some(TaskKind::Backup),
@@ -814,6 +931,8 @@ pub enum ThingToDo {
     Missing { statements: u64 },
     /// This many statements fail a check and are flagged (US-34).
     Flagged { statements: u64 },
+    /// This many transfers are proposed (US-47).
+    ProposedTransfers { transfers: u64 },
     /// This many transactions are to review (US-40).
     ToReview { transactions: u64 },
     /// Exchange rates could not be fetched, so transfers between currencies
@@ -837,6 +956,7 @@ impl ThingToDo {
             ThingToDo::ReadAgain(_) => TaskKind::ReadAgain,
             ThingToDo::Missing { .. } => TaskKind::Missing,
             ThingToDo::Flagged { .. } => TaskKind::Flagged,
+            ThingToDo::ProposedTransfers { .. } => TaskKind::ProposedTransfers,
             ThingToDo::ToReview { .. } => TaskKind::ToReview,
             ThingToDo::NoExchangeRate => TaskKind::NoExchangeRate,
             ThingToDo::Backup { .. } => TaskKind::Backup,
@@ -1027,6 +1147,14 @@ pub struct TransactionRow {
     pub category_guess: Option<Guess>,
     /// For a transfer: the other account's side of it.
     pub transfer: Option<OtherSide>,
+    /// For a transaction set to be a transfer to another of the owner's
+    /// accounts whose other side is not matched yet (US-47): that account.
+    #[serde(default)]
+    pub transfer_to: Option<AccountName>,
+    /// Whether it was imported from a statement: it may then be joined
+    /// with another into a transfer, or its transfer undone (US-47).
+    #[serde(default)]
+    pub imported: bool,
     /// The details, shown when the row is tapped.
     pub statement_text: Option<String>,
     pub splits: Vec<SplitLine>,
@@ -1945,6 +2073,8 @@ mod tests {
             category_from_kmymoney: false,
             category_guess: None,
             transfer: None,
+            transfer_to: None,
+            imported: false,
             statement_text: statement_text.map(Into::into),
             splits: vec![],
             facts: Facts::default(),

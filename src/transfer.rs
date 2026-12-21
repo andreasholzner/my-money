@@ -26,11 +26,32 @@ const AUTOMATIC: &str = "automatic";
 ///
 /// Open to matching are the legs imported from statements that the owner
 /// has neither categorized nor given a payee, nor KMyMoney a category
-/// (US-29): what the owner set says the transaction is income or spending.
+/// (US-29), nor said they are no transfer (US-47): what the owner set says
+/// the transaction is income or spending. A leg the owner set to be a
+/// transfer to another account is open whatever else it has. A leg that
+/// is a transfer to another account ([`derive_transfer_to`]) is matched
+/// only to a leg there. A transfer the owner confirmed or joined by hand
+/// stays as it is, unless one of its legs has left the ledger: then it is
+/// taken apart.
 pub(crate) async fn match_transfers(
     tx: &mut SqliteConnection,
     rates: &Rates,
 ) -> anyhow::Result<()> {
+    // What is left of a transfer the owner made, one leg gone: a
+    // transaction of its own again, with its payee before it is matched.
+    let left_alone: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM txn WHERE transfer_by_owner = 1 \
+           AND (SELECT count(*) FROM leg WHERE leg.txn_id = txn.id) < 2",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for txn in &left_alone {
+        take_apart(tx, *txn).await?;
+    }
+    if !left_alone.is_empty() {
+        crate::payee::derive(tx).await?;
+    }
+    derive_transfer_to(tx).await?;
     let legs = open_legs(tx).await?;
     let matching = match_legs(&legs, rates);
     let mut to_join: HashSet<(i64, i64)> = matching.automatic.iter().copied().collect();
@@ -87,35 +108,114 @@ pub(crate) async fn match_transfers(
     Ok(())
 }
 
+/// The imported legs open to matching (see [`match_transfers`]), as a
+/// condition on `leg` and `txn`, `?1` and `?2` binding the origins of a
+/// guessed category.
+const OPEN: &str = "leg.document_id IS NOT NULL AND leg.not_transfer = 0 \
+    AND (txn.transfer IS NOT NULL \
+         OR NOT EXISTS (SELECT 1 FROM leg AS other \
+                        WHERE other.txn_id = leg.txn_id AND other.id <> leg.id)) \
+    AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
+    AND ((leg.transfer_to IS NOT NULL AND leg.transfer_to_derived = 0) \
+         OR ((txn.payee_derived = 1 OR txn.payee_id IS NULL) \
+             AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
+                             AND (split.origin IS NULL OR split.origin NOT IN (?1, ?2)))))";
+
 /// The imported legs open to matching (see [`match_transfers`]).
 async fn open_legs(tx: &mut SqliteConnection) -> sqlx::Result<Vec<Leg>> {
-    let open: Vec<(i64, i64, String, String, i64)> = sqlx::query_as(
+    let open: Vec<(i64, i64, String, String, i64, Option<i64>)> = sqlx::query_as(&format!(
         "SELECT leg.id, leg.account_id, account.currency, coalesce(leg.date, txn.date), \
-                leg.amount \
+                leg.amount, leg.transfer_to \
          FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
-         WHERE leg.document_id IS NOT NULL \
-           AND (txn.transfer IS NOT NULL \
-                OR NOT EXISTS (SELECT 1 FROM leg AS other \
-                               WHERE other.txn_id = leg.txn_id AND other.id <> leg.id)) \
-           AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
-           AND (txn.payee_derived = 1 OR txn.payee_id IS NULL) \
-           AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
-                           AND (split.origin IS NULL OR split.origin NOT IN (?, ?)))",
-    )
+         WHERE {OPEN}"
+    ))
     .bind(crate::categorize::AUTOMATIC_ORIGIN)
     .bind(crate::categorize::PROPOSED_ORIGIN)
     .fetch_all(&mut *tx)
     .await?;
     Ok(open
         .into_iter()
-        .map(|(id, account, currency, date, amount)| Leg {
+        .map(|(id, account, currency, date, amount, to)| Leg {
             id,
             account,
             currency,
             date,
             amount,
+            to,
         })
         .collect())
+}
+
+/// Works out anew which open legs are transfers to another of the owner's
+/// accounts because the owner set the last of their payee's in the same
+/// direction to be one (US-47); one the owner set itself stays. A leg in a
+/// transfer the app matched has no payee: it keeps what it had. A leg no
+/// longer open to matching is no such transfer by its payee.
+async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
+    let remembered: HashMap<(i64, bool), i64> = sqlx::query_as::<_, (i64, bool, i64)>(
+        "SELECT payee_id, out, account_id FROM payee_transfer",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|(payee, out, account)| ((payee, out), account))
+    .collect();
+    /// An open leg, with what its transfer to another account follows from.
+    #[derive(sqlx::FromRow)]
+    struct Open {
+        id: i64,
+        account_id: i64,
+        amount: i64,
+        payee_id: Option<i64>,
+        transfer_to: Option<i64>,
+        /// In a transfer the app matched: without a payee.
+        matched: bool,
+    }
+    let open: Vec<Open> = sqlx::query_as(&format!(
+        "SELECT leg.id, leg.account_id, leg.amount, txn.payee_id, leg.transfer_to, \
+                txn.transfer IS NOT NULL AS matched \
+         FROM leg JOIN txn ON txn.id = leg.txn_id \
+         WHERE {OPEN} AND (leg.transfer_to IS NULL OR leg.transfer_to_derived = 1)"
+    ))
+    .bind(crate::categorize::AUTOMATIC_ORIGIN)
+    .bind(crate::categorize::PROPOSED_ORIGIN)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut derived: HashMap<i64, Option<i64>> = HashMap::new();
+    for leg in open {
+        let to = if leg.matched {
+            leg.transfer_to
+        } else {
+            leg.payee_id
+                .and_then(|payee| remembered.get(&(payee, leg.amount < 0)).copied())
+                .filter(|&to| to != leg.account_id && leg.amount != 0)
+        };
+        derived.insert(leg.id, to);
+    }
+    let before: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM leg WHERE transfer_to IS NOT NULL AND transfer_to_derived = 1",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for leg in before {
+        if !derived.contains_key(&leg) {
+            sqlx::query("UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0 WHERE id = ?")
+                .bind(leg)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    for (leg, to) in derived {
+        sqlx::query(
+            "UPDATE leg SET transfer_to = ?1, transfer_to_derived = ?1 IS NOT NULL \
+             WHERE id = ?2 AND transfer_to IS NOT ?1",
+        )
+        .bind(to)
+        .bind(leg)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }
 
 /// The reference rates matching the open legs needs (US-46), each kept in
@@ -169,8 +269,7 @@ pub async fn rates_missing(ledger: &Ledger) -> sqlx::Result<bool> {
 }
 
 /// The transfers proposed, each as its leg out and its leg in: what the
-/// list of proposed transfers (US-47) is to show.
-#[cfg_attr(not(test), allow(dead_code))]
+/// list of proposed transfers (US-47) shows.
 pub(crate) async fn proposed(tx: &mut SqliteConnection) -> sqlx::Result<Vec<(i64, i64)>> {
     sqlx::query_as("SELECT out_leg_id, in_leg_id FROM transfer_proposal ORDER BY 1, 2")
         .fetch_all(&mut *tx)
@@ -262,7 +361,7 @@ async fn take_apart(tx: &mut SqliteConnection, txn: i64) -> sqlx::Result<()> {
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("UPDATE txn SET transfer = NULL WHERE id = ?")
+    sqlx::query("UPDATE txn SET transfer = NULL, transfer_by_owner = 0 WHERE id = ?")
         .bind(txn)
         .execute(&mut *tx)
         .await?;
@@ -273,6 +372,280 @@ async fn take_apart(tx: &mut SqliteConnection, txn: i64) -> sqlx::Result<()> {
     .execute(&mut *tx)
     .await?;
     Ok(())
+}
+
+/// Why the owner's change to a transfer was not made (US-47).
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotChanged {
+    /// No such row.
+    NoSuchRow,
+    /// No such account, or the row's own.
+    NoSuchAccount,
+    /// Not a row this change can be made to: not imported from a
+    /// statement, or already in a transfer, or not in one to undo; two
+    /// rows of one account, or both money going out or both coming in.
+    NotPossible,
+}
+
+/// A leg as the owner's changes to transfers need it.
+#[derive(sqlx::FromRow)]
+struct OwnLeg {
+    txn_id: i64,
+    account_id: i64,
+    amount: i64,
+    imported: bool,
+    legs: i64,
+    traded: bool,
+}
+
+async fn own_leg(tx: &mut SqliteConnection, leg: i64) -> sqlx::Result<Option<OwnLeg>> {
+    sqlx::query_as(
+        "SELECT leg.txn_id, leg.account_id, leg.amount, leg.document_id IS NOT NULL AS imported, \
+                (SELECT count(*) FROM leg AS other WHERE other.txn_id = leg.txn_id) AS legs, \
+                EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id) AS traded \
+         FROM leg WHERE leg.id = ?",
+    )
+    .bind(leg)
+    .fetch_optional(&mut *tx)
+    .await
+}
+
+/// Whether a leg may become part of a transfer by the owner: imported, and
+/// a transaction of its own.
+fn joinable(leg: &OwnLeg) -> bool {
+    leg.imported && leg.legs == 1 && !leg.traded
+}
+
+/// Joins the legs `a` and `b` into one transfer, as the owner confirmed a
+/// proposal or joined them by hand (US-47): one money going out, the other
+/// coming in, on two accounts. Any category or payee either had goes;
+/// matching leaves the transfer as it is.
+pub(crate) async fn join_by_owner(
+    tx: &mut SqliteConnection,
+    a: i64,
+    b: i64,
+) -> sqlx::Result<Result<(), NotChanged>> {
+    let (Some(leg_a), Some(leg_b)) = (own_leg(tx, a).await?, own_leg(tx, b).await?) else {
+        return Ok(Err(NotChanged::NoSuchRow));
+    };
+    if !joinable(&leg_a)
+        || !joinable(&leg_b)
+        || leg_a.account_id == leg_b.account_id
+        || (leg_a.amount < 0) == (leg_b.amount < 0)
+    {
+        return Ok(Err(NotChanged::NotPossible));
+    }
+    let (out, into) = if leg_a.amount < 0 { (a, b) } else { (b, a) };
+    join(tx, out, into).await?;
+    sqlx::query(
+        "UPDATE txn SET transfer = NULL, transfer_by_owner = 1 \
+         WHERE id = (SELECT txn_id FROM leg WHERE id = ?)",
+    )
+    .bind(out)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE leg SET not_transfer = 0, transfer_to = NULL, transfer_to_derived = 0 \
+         WHERE id IN (?, ?)",
+    )
+    .bind(out)
+    .bind(into)
+    .execute(&mut *tx)
+    .await?;
+    Ok(Ok(()))
+}
+
+/// Undoes the transfer the leg `leg` is in, one the app matched or the
+/// owner made of two imported legs (US-47): each leg is a transaction of
+/// its own again, said to be no transfer, so it goes to the review list.
+pub(crate) async fn undo(
+    tx: &mut SqliteConnection,
+    leg: i64,
+) -> sqlx::Result<Result<(), NotChanged>> {
+    let Some(own) = own_leg(tx, leg).await? else {
+        return Ok(Err(NotChanged::NoSuchRow));
+    };
+    let (undoable,): (bool,) = sqlx::query_as(
+        "SELECT (txn.transfer IS NOT NULL OR txn.transfer_by_owner = 1) \
+                AND NOT EXISTS (SELECT 1 FROM leg WHERE leg.txn_id = txn.id \
+                                AND leg.document_id IS NULL) \
+         FROM txn WHERE id = ?",
+    )
+    .bind(own.txn_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !undoable || own.legs < 2 {
+        return Ok(Err(NotChanged::NotPossible));
+    }
+    sqlx::query(
+        "UPDATE leg SET not_transfer = 1, transfer_to = NULL, transfer_to_derived = 0 \
+         WHERE txn_id = ?",
+    )
+    .bind(own.txn_id)
+    .execute(&mut *tx)
+    .await?;
+    take_apart(tx, own.txn_id).await?;
+    Ok(Ok(()))
+}
+
+/// Rejects the proposed leg `leg` as a transfer (US-47): it is income or
+/// spending, and goes to the review list.
+pub(crate) async fn reject(
+    tx: &mut SqliteConnection,
+    leg: i64,
+) -> sqlx::Result<Result<(), NotChanged>> {
+    let Some(own) = own_leg(tx, leg).await? else {
+        return Ok(Err(NotChanged::NoSuchRow));
+    };
+    let proposed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM transfer_proposal WHERE ?1 IN (out_leg_id, in_leg_id))",
+    )
+    .bind(leg)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !joinable(&own) || !proposed {
+        return Ok(Err(NotChanged::NotPossible));
+    }
+    sqlx::query(
+        "UPDATE leg SET not_transfer = 1, transfer_to = NULL, transfer_to_derived = 0 WHERE id = ?",
+    )
+    .bind(leg)
+    .execute(&mut *tx)
+    .await?;
+    Ok(Ok(()))
+}
+
+/// Sets the leg `leg` to be a transfer to or from the owner's account
+/// `account`, in place of a category (US-47): it is matched only to a leg
+/// there. Remembered for its payee, unless an intermediary, in its
+/// direction: their next transactions are such transfers too.
+pub(crate) async fn set_transfer_to(
+    tx: &mut SqliteConnection,
+    leg: i64,
+    account: i64,
+) -> sqlx::Result<Result<(), NotChanged>> {
+    let Some(own) = own_leg(tx, leg).await? else {
+        return Ok(Err(NotChanged::NoSuchRow));
+    };
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM account WHERE id = ? AND NOT closed AND NOT depot)",
+    )
+    .bind(account)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists || account == own.account_id {
+        return Ok(Err(NotChanged::NoSuchAccount));
+    }
+    if !joinable(&own) || own.amount == 0 {
+        return Ok(Err(NotChanged::NotPossible));
+    }
+    sqlx::query("DELETE FROM split WHERE txn_id = ?")
+        .bind(own.txn_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE leg SET not_transfer = 0, transfer_to = ?, transfer_to_derived = 0 WHERE id = ?",
+    )
+    .bind(account)
+    .bind(leg)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO payee_transfer (payee_id, out, account_id) \
+         SELECT payee.id, ?, ? FROM txn JOIN payee ON payee.id = txn.payee_id \
+         WHERE txn.id = ? AND payee.intermediary = 0",
+    )
+    .bind(own.amount < 0)
+    .bind(account)
+    .bind(own.txn_id)
+    .execute(&mut *tx)
+    .await?;
+    Ok(Ok(()))
+}
+
+/// The owner categorized the transaction of the leg `leg` (US-41, US-42):
+/// it is no transfer to another account, and its payee's transactions in
+/// its direction are no longer such transfers by it (US-47).
+pub(crate) async fn categorized_by_owner(tx: &mut SqliteConnection, leg: i64) -> sqlx::Result<()> {
+    let forgotten: Option<(bool, i64)> = sqlx::query_as(
+        "DELETE FROM payee_transfer \
+         WHERE (payee_id, out) = (SELECT txn.payee_id, leg.amount < 0 \
+                                  FROM leg JOIN txn ON txn.id = leg.txn_id WHERE leg.id = ?) \
+         RETURNING out, account_id",
+    )
+    .bind(leg)
+    .fetch_optional(&mut *tx)
+    .await?;
+    // A leg in a transfer has no payee to tell whose it was: every one so
+    // derived of that account and direction is worked out anew once it is
+    // a transaction of its own.
+    if let Some((out, account)) = forgotten {
+        sqlx::query(
+            "UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0 \
+             WHERE transfer_to_derived = 1 AND transfer_to = ? AND (amount < 0) = ?",
+        )
+        .bind(account)
+        .bind(out)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0 WHERE id = ?")
+        .bind(leg)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// The proposed transfers (`pairs` of a leg out and a leg in) as the list
+/// shows them (US-47): of legs proposed with one another, the leg with the
+/// most candidates, with them; on a tie, the leg going out, then the first.
+/// Each such leg once, in the order of `pairs`.
+pub fn group_proposals(pairs: &[(i64, i64)]) -> Vec<(i64, Vec<i64>)> {
+    let mut candidates: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut order: Vec<i64> = Vec::new();
+    for &(out, into) in pairs {
+        for (leg, other) in [(out, into), (into, out)] {
+            let them = candidates.entry(leg).or_insert_with(|| {
+                order.push(leg);
+                Vec::new()
+            });
+            them.push(other);
+        }
+    }
+    let out: HashSet<i64> = pairs.iter().map(|&(out, _)| out).collect();
+    let mut seen: HashSet<i64> = HashSet::new();
+    let mut groups = Vec::new();
+    for &start in &order {
+        if seen.contains(&start) {
+            continue;
+        }
+        // The legs proposed with one another, in the order first seen.
+        let mut component = vec![start];
+        seen.insert(start);
+        let mut at = 0;
+        while at < component.len() {
+            for &other in &candidates[&component[at]] {
+                if seen.insert(other) {
+                    component.push(other);
+                }
+            }
+            at += 1;
+        }
+        component.sort_by_key(|leg| order.iter().position(|seen| seen == leg));
+        let hub = component
+            .iter()
+            .copied()
+            .max_by_key(|leg| {
+                (
+                    candidates[leg].len(),
+                    out.contains(leg),
+                    std::cmp::Reverse(order.iter().position(|seen| seen == leg)),
+                )
+            })
+            .expect("one leg at least");
+        groups.push((hub, candidates[&hub].clone()));
+    }
+    groups
 }
 
 /// How many days apart the two legs of a transfer may be booked, at most.
@@ -288,6 +661,8 @@ pub struct Leg {
     pub date: String,
     /// In the account's currency: negative for money going out.
     pub amount: i64,
+    /// The account its other leg is on, if known to be one (US-47).
+    pub to: Option<i64>,
 }
 
 /// The transfers the legs make, each as its leg out and its leg in.
@@ -368,6 +743,8 @@ fn may_pair(out: &Leg, into: &Leg) -> bool {
     out.amount < 0
         && into.amount > 0
         && into.account != out.account
+        && out.to.is_none_or(|to| to == into.account)
+        && into.to.is_none_or(|to| to == out.account)
         && matches!((day(out), day(into)), (Some(a), Some(b)) if (a - b).abs() <= DAYS_APART)
 }
 
@@ -439,7 +816,7 @@ pub fn match_legs(legs: &[Leg], rates: &Rates) -> Matching {
 
 /// The day `date`, `YYYY-MM-DD`, as a number counting on from one day to
 /// the next.
-fn julian_day(day: &str) -> Option<i64> {
+pub(crate) fn julian_day(day: &str) -> Option<i64> {
     Some(date(day)?.to_julian_day().into())
 }
 
@@ -462,6 +839,7 @@ mod tests {
             currency: "NOK".into(),
             date: date.into(),
             amount,
+            to: None,
         }
     }
 
@@ -510,6 +888,25 @@ mod tests {
             Matching {
                 automatic: vec![],
                 proposed: vec![(1, 2), (3, 2)],
+            }
+        );
+    }
+
+    #[test]
+    fn a_leg_known_to_be_a_transfer_to_an_account_fits_only_legs_there() {
+        let legs = [
+            Leg {
+                to: Some(30),
+                ..leg(1, 10, "2025-01-17", -10_000_00)
+            },
+            leg(2, 20, "2025-01-18", 10_000_00),
+            leg(3, 30, "2025-01-20", 10_000_00),
+        ];
+        assert_eq!(
+            match_legs(&legs, &Rates::default()),
+            Matching {
+                automatic: vec![(1, 3)],
+                proposed: vec![],
             }
         );
     }
@@ -886,7 +1283,8 @@ mod tests {
             }
             assert_eq!(out.date, "2025-01-17");
             assert_eq!(into.date, "2025-01-18");
-            assert!(reviewed_amounts(&app).await.contains(&-10_000_00));
+            // To confirm or reject, not to categorize (US-47).
+            assert!(!reviewed_amounts(&app).await.contains(&-10_000_00));
 
             let mut tx = app.ledger.pool().acquire().await.unwrap();
             let mut expected = vec![(out.id, into.id), (out.id, other.id)];

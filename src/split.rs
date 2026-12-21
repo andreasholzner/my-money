@@ -161,6 +161,7 @@ async fn set(
     if stored.iter().any(|(_, amount, _, _)| *amount == 0) {
         return Ok(Err(NotSplit::Parts));
     }
+    crate::transfer::categorized_by_owner(&mut tx, row_id).await?;
     sqlx::query("DELETE FROM split WHERE txn_id = ?")
         .bind(txn_id)
         .execute(&mut *tx)

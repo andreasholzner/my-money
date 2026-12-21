@@ -376,6 +376,25 @@ pub struct Texts {
     pub no_payee: &'static str,
     pub split_last_time: &'static str,
     pub only_automatic: &'static str,
+    /// Reviewing transfers (US-47): the line of the things to do, by how
+    /// many; the screen of the proposed transfers, a leg's candidates, one
+    /// confirmed or all rejected; in the review list, a transaction set to
+    /// a transfer to an account, and on its line, its other leg missing; in
+    /// a transaction's details, undoing its transfer, or joining it with
+    /// another into one, and when none fits.
+    pub proposed_transfers: fn(u64) -> String,
+    pub transfers_title: &'static str,
+    pub transfers_explained: &'static str,
+    pub nothing_proposed: &'static str,
+    pub candidates: &'static str,
+    pub confirm_transfer: &'static str,
+    pub not_a_transfer: &'static str,
+    pub transfer_to: &'static str,
+    pub other_leg_missing: &'static str,
+    pub transfer: &'static str,
+    pub undo_transfer: &'static str,
+    pub join_transfer: &'static str,
+    pub no_candidates: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -704,6 +723,22 @@ const GERMAN: Texts = Texts {
     no_payee: "Ohne Empfänger",
     split_last_time: "letztes Mal aufgeteilt",
     only_automatic: "Nur automatische Kategorien",
+    proposed_transfers: |transfers| match transfers {
+        1 => "1 vorgeschlagene Umbuchung".to_string(),
+        n => format!("{n} vorgeschlagene Umbuchungen"),
+    },
+    transfers_title: "Vorgeschlagene Umbuchungen",
+    transfers_explained: "Zu diesen Buchungen passt mehr als eine Buchung auf einem anderen eigenen Konto, oder zwischen zwei Währungen nur ungefähr. Eine Gegenbuchung bestätigen, oder die Buchung als Einnahme oder Ausgabe zum Prüfen geben.",
+    nothing_proposed: "Keine Umbuchung vorgeschlagen.",
+    candidates: "Mögliche Gegenbuchungen",
+    confirm_transfer: "Bestätigen",
+    not_a_transfer: "Keine Umbuchung",
+    transfer_to: "Umbuchung auf …",
+    other_leg_missing: "Gegenbuchung fehlt",
+    transfer: "Umbuchung",
+    undo_transfer: "Umbuchung aufheben",
+    join_transfer: "Mit einer Buchung zur Umbuchung verbinden",
+    no_candidates: "Keine Buchung auf einem anderen Konto passt.",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -1032,6 +1067,22 @@ const NORWEGIAN: Texts = Texts {
     no_payee: "Uten mottaker",
     split_last_time: "delt opp sist",
     only_automatic: "Bare automatiske kategorier",
+    proposed_transfers: |transfers| match transfers {
+        1 => "1 foreslått overføring".to_string(),
+        n => format!("{n} foreslåtte overføringer"),
+    },
+    transfers_title: "Foreslåtte overføringer",
+    transfers_explained: "Til disse transaksjonene passer mer enn én transaksjon på en annen egen konto, eller mellom to valutaer bare omtrent. Bekreft en motpost, eller send transaksjonen til gjennomgang som inntekt eller utgift.",
+    nothing_proposed: "Ingen overføring foreslått.",
+    candidates: "Mulige motposter",
+    confirm_transfer: "Bekreft",
+    not_a_transfer: "Ikke en overføring",
+    transfer_to: "Overføring til …",
+    other_leg_missing: "motpost mangler",
+    transfer: "Overføring",
+    undo_transfer: "Opphev overføringen",
+    join_transfer: "Koble med en transaksjon til en overføring",
+    no_candidates: "Ingen transaksjon på en annen konto passer.",
 };
 
 fn files_de(files: u32) -> String {
@@ -1071,6 +1122,7 @@ impl Texts {
             }
             ThingToDo::Missing { statements } => (self.statements_missing)(*statements),
             ThingToDo::Flagged { statements } => (self.statements_flagged)(*statements),
+            ThingToDo::ProposedTransfers { transfers } => (self.proposed_transfers)(*transfers),
             ThingToDo::ToReview { transactions } => (self.to_review)(*transactions),
             ThingToDo::NoExchangeRate => self.no_exchange_rate.to_string(),
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),

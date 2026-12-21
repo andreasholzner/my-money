@@ -11,8 +11,8 @@ use axum::{
 use std::{cmp::Ordering, collections::BTreeMap};
 
 use my_money_types::{
-    AccountSummary, Categorized, Device, Facts, Group, GroupKind, Money, OtherSide, Overview,
-    SplitLine, TransactionPage, TransactionQuery, TransactionRow,
+    AccountName, AccountSummary, Categorized, Device, Facts, Group, GroupKind, Money, OtherSide,
+    Overview, SplitLine, TransactionPage, TransactionQuery, TransactionRow,
 };
 
 use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
@@ -194,6 +194,11 @@ struct Leg {
     possibly_changing: bool,
     /// Its category was set automatically (US-38).
     automatic: bool,
+    /// Imported from a statement.
+    imported: bool,
+    /// The account it is set to be a transfer to (US-47), and its name.
+    transfer_to: Option<i64>,
+    transfer_to_name: Option<String>,
 }
 
 impl Leg {
@@ -335,6 +340,9 @@ async fn read_page(
                           AND statement_import.difference <> 0) AS possibly_changing, \
                 EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
                           AND split.origin = ?) AS automatic, \
+                leg.document_id IS NOT NULL AS imported, leg.transfer_to, \
+                (SELECT name FROM account AS other WHERE other.id = leg.transfer_to) \
+                  AS transfer_to_name, \
                 sum(leg.amount) OVER (ORDER BY coalesce(leg.date, txn.date), txn.id, leg.id) \
                   AS balance \
          FROM leg JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
@@ -436,7 +444,15 @@ async fn read_page(
                 category,
                 category_from_kmymoney,
                 category_guess,
+                transfer_to: match (&transfer, leg.transfer_to, &leg.transfer_to_name) {
+                    (None, Some(id), Some(name)) => Some(AccountName {
+                        id,
+                        name: name.clone(),
+                    }),
+                    _ => None,
+                },
                 transfer,
+                imported: leg.imported,
                 statement_text: leg.statement_text.clone(),
                 splits,
                 facts: leg.facts(),

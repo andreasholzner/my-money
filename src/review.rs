@@ -11,7 +11,7 @@ use axum::{
 };
 use std::collections::{HashMap, HashSet};
 
-use my_money_types::{Proposal, Review, ReviewConfirmation, ReviewGroup, ReviewRow};
+use my_money_types::{AccountName, Proposal, Review, ReviewConfirmation, ReviewGroup, ReviewRow};
 
 use crate::categorize::PROPOSED_ORIGIN;
 use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
@@ -39,7 +39,10 @@ const TO_REVIEW: &str = "FROM leg JOIN txn ON txn.id = leg.txn_id \
       AND NOT EXISTS (SELECT 1 FROM leg AS other \
                       WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
       AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
-                      AND (split.origin IS NULL OR split.origin <> ?1))";
+                      AND (split.origin IS NULL OR split.origin <> ?1)) \
+      AND leg.transfer_to IS NULL \
+      AND NOT EXISTS (SELECT 1 FROM transfer_proposal \
+                      WHERE leg.id IN (transfer_proposal.out_leg_id, transfer_proposal.in_leg_id))";
 
 /// How many transactions are to review, for the things to do.
 pub async fn count(ledger: &Ledger) -> anyhow::Result<u64> {
@@ -133,7 +136,17 @@ pub async fn read(ledger: &Ledger, language: Language) -> anyhow::Result<Review>
             group.payee.as_deref().map(str::to_lowercase),
         )
     });
-    Ok(Review { groups })
+    let accounts = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, name FROM account WHERE NOT closed AND NOT depot",
+    )
+    .fetch_all(ledger.pool())
+    .await?;
+    let mut accounts: Vec<AccountName> = accounts
+        .into_iter()
+        .map(|(id, name)| AccountName { id, name })
+        .collect();
+    accounts.sort_by_cached_key(|account| account.name.to_lowercase());
+    Ok(Review { groups, accounts })
 }
 
 /// The payees whose last transaction the owner or KMyMoney categorized
@@ -194,6 +207,7 @@ pub async fn confirm(
         .change(async |ledger| {
             let mut tx = ledger.pool().begin().await?;
             for row in &confirmation.rows {
+                crate::transfer::categorized_by_owner(&mut tx, *row).await?;
                 sqlx::query(
                     "UPDATE split SET origin = NULL \
                      WHERE origin = ? AND category_id = ? \

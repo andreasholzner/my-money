@@ -14,6 +14,7 @@ use crate::category::CategoryPicker;
 use crate::flagged::AccountFlags;
 use crate::split::{Split, SplitForm};
 use crate::texts::Texts;
+use crate::transfers::LegLine;
 use crate::{Route, api, use_language, use_line};
 
 #[component]
@@ -279,6 +280,11 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                             }
                         }
                     },
+                    // Made, undone or set (US-47): more rows than this change.
+                    onchanged: move |_| {
+                        open.set(None);
+                        load(true);
+                    },
                     // Set by hand (US-36): this row alone changes.
                     onpayee: move |(id, payee): (i64, String)| {
                         if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
@@ -404,6 +410,8 @@ fn Row(
     onsplitting: EventHandler<Option<i64>>,
     /// The row's split as changed, with the row's id.
     onsplit: EventHandler<(i64, Split)>,
+    /// A transfer made or undone (US-47): other rows change too.
+    onchanged: EventHandler<()>,
 ) -> Element {
     let (language, texts) = use_language();
     let line = use_line();
@@ -468,7 +476,7 @@ fn Row(
                             onpick.call(if picking { None } else { Some(id) });
                         },
                         onkeydown: move |event| event.stop_propagation(),
-                        if row.category == Categorized::None {
+                        if row.category == Categorized::None && row.transfer_to.is_none() {
                             span { class: "choose", {texts.choose_category} }
                         } else {
                             {category(&row, line, texts)}
@@ -506,7 +514,7 @@ fn Row(
                 }
             }
             if open {
-                Details { row: row.clone(), currency, line, language, onpayee, onsplitting }
+                Details { row: row.clone(), currency, line, language, onpayee, onsplitting, onchanged }
             }
         }
     }
@@ -604,7 +612,14 @@ fn named_category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
                 }
             }
         },
-        (Categorized::None, None) => rsx! {},
+        // Its other leg not matched yet (US-47).
+        (Categorized::None, None) => match &row.transfer_to {
+            Some(to) => rsx! {
+                span { class: "transfer", "⇄ {to.name}" }
+                span { class: "origin", " · {texts.other_leg_missing}" }
+            },
+            None => rsx! {},
+        },
     }
 }
 
@@ -670,10 +685,14 @@ fn Details(
     onpayee: EventHandler<(i64, String)>,
     /// Starts changing the row's split (US-42), with its id.
     onsplitting: EventHandler<Option<i64>>,
+    /// A transfer made or undone (US-47).
+    onchanged: EventHandler<()>,
 ) -> Element {
     let texts = crate::texts::texts(language);
     let details = row.details(&currency, line);
     let mut choosing = use_signal(|| false);
+    let mut joining = use_signal(|| false);
+    let mut failed = use_signal(|| false);
     let id = row.id;
     rsx! {
         dl { class: "details",
@@ -723,6 +742,42 @@ fn Details(
                 dd { class: "other-side",
                     "{texts.other_side}: "
                     span { class: "amount", {language.format_money(other.amount, &other.currency)} }
+                }
+            }
+            // Imported: a transfer undone, or one made by hand (US-47).
+            if row.imported {
+                dt { {texts.transfer} }
+                dd { class: "transfer-choice",
+                    if row.transfer.is_some() {
+                        button {
+                            r#type: "button",
+                            class: "undo-transfer",
+                            onclick: move |_| async move {
+                                match api::undo_transfer(id).await {
+                                    Ok(()) => onchanged.call(()),
+                                    Err(_) => failed.set(true),
+                                }
+                            },
+                            {texts.undo_transfer}
+                        }
+                    } else if joining() {
+                        JoinForm { row_id: id, done: move |joined: bool| {
+                            joining.set(false);
+                            if joined {
+                                onchanged.call(());
+                            }
+                        } }
+                    } else {
+                        button {
+                            r#type: "button",
+                            class: "join-transfer",
+                            onclick: move |_| joining.set(true),
+                            {texts.join_transfer}
+                        }
+                    }
+                    if failed() {
+                        p { role: "alert", {texts.not_saved} }
+                    }
                 }
             }
             if let Some(facts) = details.facts {
@@ -802,6 +857,56 @@ fn PayeeForm(row_id: i64, payee: String, done: EventHandler<Option<String>>) -> 
             div { class: "buttons",
                 button { r#type: "submit", {texts.save} }
                 button { r#type: "button", onclick: move |_| done.call(None), {texts.cancel} }
+            }
+        }
+    }
+}
+
+/// Joining the transaction of the row `row_id` with another into a
+/// transfer by hand (US-47): the transactions on other accounts that may
+/// be its other side, each joined with one tap. `done` says whether it was.
+#[component]
+fn JoinForm(row_id: i64, done: EventHandler<bool>) -> Element {
+    let (_, texts) = use_language();
+    let candidates = use_resource(move || api::transfer_candidates(row_id));
+    let mut failed = use_signal(|| false);
+    rsx! {
+        section { class: "join-form", "aria-label": texts.join_transfer,
+            match &*candidates.read() {
+                None => rsx! { p { {texts.loading} } },
+                Some(Err(_)) => rsx! { p { role: "alert", {texts.failed} } },
+                Some(Ok(candidates)) if candidates.rows.is_empty() => rsx! {
+                    p { {texts.no_candidates} }
+                },
+                Some(Ok(candidates)) => rsx! {
+                    ul { class: "candidates",
+                        for candidate in candidates.rows.iter() {
+                            li { key: "{candidate.id}",
+                                LegLine { leg: candidate.clone() }
+                                button {
+                                    r#type: "button",
+                                    class: "confirm-transfer",
+                                    onclick: {
+                                        let other = candidate.id;
+                                        move |_| async move {
+                                            match api::join_transfer(row_id, other).await {
+                                                Ok(()) => done.call(true),
+                                                Err(_) => failed.set(true),
+                                            }
+                                        }
+                                    },
+                                    {texts.confirm_transfer}
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+            if failed() {
+                p { role: "alert", {texts.not_saved} }
+            }
+            div { class: "buttons",
+                button { r#type: "button", onclick: move |_| done.call(false), {texts.cancel} }
             }
         }
     }

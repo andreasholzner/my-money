@@ -188,6 +188,8 @@ async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<i64> {
     for table in [
         "kmymoney_pair",
         "statement_import",
+        "transfer_proposal",
+        "payee_transfer",
         "trade",
         "split",
         "leg",

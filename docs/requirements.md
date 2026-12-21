@@ -87,7 +87,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-44](#us-44--match-transfers-in-one-currency)             | ✅    | Match transfers in one currency             | [Transfers](#transfers)           |
 | [US-45](#us-45--exchange-rates-on-demand)                    | ✅    | Exchange rates on demand                    | [Transfers](#transfers)           |
 | [US-46](#us-46--match-transfers-between-currencies)          | ✅    | Match transfers between currencies          | [Transfers](#transfers)           |
-| [US-47](#us-47--review-proposed-transfers)                   | 📋    | Review proposed transfers                   | [Transfers](#transfers)           |
+| [US-47](#us-47--review-proposed-transfers)                   | 🚧    | Review proposed transfers                   | [Transfers](#transfers)           |
 | [US-48](#us-48--open-transfers)                              | 📋    | Open transfers                              | [Transfers](#transfers)           |
 | [US-49](#us-49--record-the-exchange-cost)                    | 📋    | Record the exchange cost                    | [Transfers](#transfers)           |
 | [US-50](#us-50--spending-by-category)                        | 📋    | Spending by category                        | [Looking back](#looking-back)     |
@@ -796,13 +796,15 @@ Decisions taken while building it, for the owner to confirm (2026-12-21): the di
 
 ### US-47 — Review proposed transfers
 
-**Planned 📋** — As the owner, I want to confirm or reject a proposed transfer when the match is ambiguous, so wrong matches are not made silently.
+**In progress 🚧** — As the owner, I want to confirm or reject a proposed transfer when the match is ambiguous, so wrong matches are not made silently.
 
 **Acceptance criteria:**
 - A list of the proposed transfers shows each leg with its candidates; one is confirmed, or all are rejected. A rejected leg goes to the review list as income or spending (US-40).
 - Two transactions can also be joined into a transfer by hand, and a transfer can be undone; both legs then go to the review list.
 - In the review list, a transaction can be set to a transfer to one of the owner's accounts instead of a category. This is remembered per payee like a category (US-38, US-39), so the next such transaction is matched by itself.
 - The things to do have a line with the number of proposed transfers, leading to the list.
+
+**Notes:** Decisions taken while building it, for the owner to confirm (2026-12-21): legs that are proposed are no longer in the review list, nor categorized automatically, until confirmed or rejected. The list shows, of legs proposed with one another, the one with the most candidates (on a tie, the one going out), its candidates the closest in date first; once it is decided, the others are worked out anew. Rejecting says only that leg is no transfer: its candidates are matched anew without it, and go to the review list if nothing else fits. A transfer the owner confirmed or joined is kept as it is by later matching, until it is undone or one of its legs leaves the ledger with its statement; it is not marked automatic. Undoing works for any transfer of two imported legs, not for the history's; both legs are then never matched again. Joining by hand is offered from a transaction's details, with the imported transactions of their own on the other accounts in the other direction booked at most 14 days apart; any category or payee they had goes. A transaction set to a transfer to an account in the review list is matched only to a leg there, by the rules of US-44 and US-46, and meanwhile shows that account on its line with its other leg missing; until US-48 lists such transfers, nothing else counts them. Only a proposed leg can be rejected, and only an account that is neither closed nor a depot can be chosen. For its payee, what the owner set last in that direction counts, not how often (an intermediary teaches nothing): every one of the payee's transactions in that direction not categorized by the owner becomes such a transfer, until the owner gives one of them a category. KMyMoney's category (US-29) does not take a transaction out of a transfer the owner made or set.
 
 ### US-48 — Open transfers
 

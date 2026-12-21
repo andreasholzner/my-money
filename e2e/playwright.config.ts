@@ -19,7 +19,8 @@ export default defineConfig({
   // uploads a statement failing its checks; the payees (US-36, US-37)
   // change them; the review (US-40) changes payees and categories;
   // setting categories (US-41) changes categories; splitting (US-42)
-  // changes them too; and the category tree (US-43) runs last.
+  // changes them too; the category tree (US-43) changes categories; and
+  // the transfers (US-47) run last.
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",
@@ -32,7 +33,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: /phone|upload|to-file|dismissing|archive|refile|flagging|payee|review|categor|split/,
+      testIgnore: /phone|upload|to-file|dismissing|archive|refile|flagging|payee|review|categor|split|transfers/,
     },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /phone/ },
     {
@@ -100,6 +101,12 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /categories/,
       dependencies: ["splitting"],
+    },
+    {
+      name: "transfers",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /transfers/,
+      dependencies: ["category tree"],
     },
   ],
 });

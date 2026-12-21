@@ -124,7 +124,10 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
     // The transfers (US-44), the payees (US-35), as the ledger now leads
     // to them, and the automatic categories (US-38): derived anew from all
     // of it, so if this fails, the next change derives them.
+    // Payees come before transfers too, as what the owner set for a payee
+    // makes its transactions transfers (US-47).
     let mut tx = ledger.pool().begin().await?;
+    crate::payee::derive(&mut tx).await?;
     crate::transfer::match_transfers(&mut tx, &rates).await?;
     crate::payee::derive(&mut tx).await?;
     crate::categorize::categorize(&mut tx).await?;

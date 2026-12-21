@@ -237,12 +237,15 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     .await?;
     // Such as a payee made of a cleaned text before KMyMoney's pairs taught
     // another for it: the ledger keeps no payee of no transaction, unless
-    // the owner renamed it or merged another into it (US-37).
+    // the owner renamed it or merged another into it (US-37), or set its
+    // transactions to be transfers (US-47): its own become transfers and
+    // have no payee.
     sqlx::query(
         "DELETE FROM payee \
          WHERE NOT EXISTS (SELECT 1 FROM txn WHERE txn.payee_id = payee.id) \
            AND NOT EXISTS (SELECT 1 FROM payee_former_name AS former \
-                           WHERE former.payee_id = payee.id)",
+                           WHERE former.payee_id = payee.id) \
+           AND NOT EXISTS (SELECT 1 FROM payee_transfer WHERE payee_id = payee.id)",
     )
     .execute(&mut *tx)
     .await?;
@@ -534,6 +537,16 @@ async fn merge_payee(
             .execute(&mut *tx)
             .await?;
     }
+    // What the owner set for its transactions as transfers (US-47): that
+    // set for the remaining payee stays.
+    sqlx::query(
+        "INSERT OR IGNORE INTO payee_transfer (payee_id, out, account_id) \
+         SELECT ?1, out, account_id FROM payee_transfer WHERE payee_id = ?2",
+    )
+    .bind(into)
+    .bind(payee_id)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("INSERT OR REPLACE INTO payee_former_name (key, payee_id) VALUES (?, ?)")
         .bind(key(&merged))
         .bind(into)

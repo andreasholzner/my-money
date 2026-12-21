@@ -4,7 +4,7 @@
 //! each transaction leads to its row on its account, where it is opened.
 
 use dioxus::prelude::*;
-use my_money_types::{ReviewGroup, ReviewRow};
+use my_money_types::{AccountName, ReviewGroup, ReviewRow};
 
 use crate::category::CategoryPicker;
 use crate::{Route, api, use_language};
@@ -33,6 +33,7 @@ pub fn ReviewScreen() -> Element {
                         Group {
                             key: "{group.rows[0].id}",
                             group: group.clone(),
+                            accounts: review.accounts.clone(),
                             confirmed: move |_| list.restart(),
                         }
                     }
@@ -45,7 +46,7 @@ pub fn ReviewScreen() -> Element {
 /// One payee's transactions, with its proposals to confirm; `confirmed`
 /// is called once one is.
 #[component]
-fn Group(group: ReviewGroup, confirmed: EventHandler) -> Element {
+fn Group(group: ReviewGroup, accounts: Vec<AccountName>, confirmed: EventHandler) -> Element {
     let (_, texts) = use_language();
     let mut failed = use_signal(|| false);
     let payee = group
@@ -95,6 +96,7 @@ fn Group(group: ReviewGroup, confirmed: EventHandler) -> Element {
                     Row {
                         key: "{row.id}",
                         row: row.clone(),
+                        accounts: accounts.clone(),
                         proposed: row.proposed.and_then(|id| {
                             group.proposals.iter().find(|proposal| proposal.category_id == id).map(|proposal| proposal.category.clone())
                         }),
@@ -108,11 +110,23 @@ fn Group(group: ReviewGroup, confirmed: EventHandler) -> Element {
 
 /// A transaction to review, leading to its row on its account; with the
 /// category `proposed` for it, if one is. Its category is set here too
-/// (US-41): `set` is called once it is.
+/// (US-41), or it is set to a transfer to another of the owner's
+/// `accounts` instead (US-47): `set` is called once it is.
 #[component]
-fn Row(row: ReviewRow, proposed: Option<String>, set: EventHandler) -> Element {
+fn Row(
+    row: ReviewRow,
+    accounts: Vec<AccountName>,
+    proposed: Option<String>,
+    set: EventHandler,
+) -> Element {
     let (language, texts) = use_language();
     let mut picking = use_signal(|| false);
+    let mut choosing_account = use_signal(|| false);
+    let mut failed = use_signal(|| false);
+    let others: Vec<AccountName> = accounts
+        .into_iter()
+        .filter(|account| account.id != row.account_id)
+        .collect();
     let id = row.id;
     let text = row
         .statement_text
@@ -135,8 +149,46 @@ fn Row(row: ReviewRow, proposed: Option<String>, set: EventHandler) -> Element {
                 r#type: "button",
                 class: "choose-category",
                 "aria-expanded": if picking() { "true" } else { "false" },
-                onclick: move |_| picking.toggle(),
+                onclick: move |_| {
+                    picking.toggle();
+                    choosing_account.set(false);
+                },
                 {texts.choose_category}
+            }
+            button {
+                r#type: "button",
+                class: "transfer-to",
+                "aria-expanded": if choosing_account() { "true" } else { "false" },
+                onclick: move |_| {
+                    choosing_account.toggle();
+                    picking.set(false);
+                },
+                {texts.transfer_to}
+            }
+            if choosing_account() {
+                select {
+                    class: "transfer-account",
+                    "aria-label": texts.transfer_to,
+                    onchange: move |event| async move {
+                        let Ok(account) = event.value().parse::<i64>() else {
+                            return;
+                        };
+                        match api::set_transfer_to(id, account).await {
+                            Ok(()) => {
+                                choosing_account.set(false);
+                                set.call(());
+                            }
+                            Err(_) => failed.set(true),
+                        }
+                    },
+                    option { value: "", selected: true, disabled: true, {texts.transfer_to} }
+                    for account in others.iter() {
+                        option { key: "{account.id}", value: "{account.id}", {account.name.clone()} }
+                    }
+                }
+                if failed() {
+                    p { role: "alert", {texts.not_saved} }
+                }
             }
             if picking() {
                 CategoryPicker {
