@@ -164,9 +164,9 @@ async fn take_in(tx: &mut SqliteConnection, pairs: &Pairs) -> sqlx::Result<Resul
 
         // The imported transaction, one not paired already where several
         // are alike.
-        let candidates: Vec<i64> = sqlx::query_scalar(
-            "SELECT leg.txn_id FROM leg JOIN txn ON txn.id = leg.txn_id \
-             WHERE leg.account_id = ? AND txn.date = ? AND leg.amount = ? \
+        let candidates: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT leg.id, leg.txn_id FROM leg JOIN txn ON txn.id = leg.txn_id \
+             WHERE leg.account_id = ? AND coalesce(leg.date, txn.date) = ? AND leg.amount = ? \
                AND leg.statement_text = ? AND leg.document_id IS NOT NULL \
              ORDER BY leg.id",
         )
@@ -176,10 +176,13 @@ async fn take_in(tx: &mut SqliteConnection, pairs: &Pairs) -> sqlx::Result<Resul
         .bind(&pair.statement_text)
         .fetch_all(&mut *tx)
         .await?;
-        let Some(txn) = candidates.into_iter().find(|txn| !used.contains(txn)) else {
+        let Some((leg, _)) = candidates.into_iter().find(|(_, txn)| !used.contains(txn)) else {
             taken.not_in_ledger += 1;
             continue;
         };
+        // KMyMoney's category says it is no transfer: one the app matched
+        // (US-44) is taken apart, and the category goes to this leg alone.
+        let txn = crate::transfer::leave_transfer(tx, leg).await?;
         used.insert(txn);
         let set_by_the_owner: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM split WHERE txn_id = ? AND origin IS NULL)",

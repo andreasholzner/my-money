@@ -365,7 +365,7 @@ pub async fn ledger_figures(ledger: &Ledger) -> anyhow::Result<crate::history::F
 async fn figures(db: &mut SqliteConnection) -> anyhow::Result<crate::history::Figures> {
     let mut builder = FiguresBuilder::default();
     let balances: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT account.name, txn.date, leg.amount \
+        "SELECT account.name, coalesce(leg.date, txn.date), leg.amount \
          FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id",
     )
     .fetch_all(&mut *db)

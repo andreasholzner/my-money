@@ -46,6 +46,8 @@ pub struct Texts {
     /// The mark of a category set automatically (US-38), and why it was.
     pub automatic: &'static str,
     pub automatic_explained: &'static str,
+    /// Why a transfer is marked automatic (US-44).
+    pub automatic_transfer_explained: &'static str,
     /// The mark of a proposed category (US-39), and why it was proposed.
     pub proposed: &'static str,
     pub proposed_explained: &'static str,
@@ -412,6 +414,7 @@ const GERMAN: Texts = Texts {
     from_kmymoney: "aus KMyMoney",
     automatic: "automatisch",
     automatic_explained: "Der Empfänger hatte bisher immer diese Kategorie.",
+    automatic_transfer_explained: "Beide Seiten aus den Kontoauszügen zugeordnet: nichts sonst passte.",
     proposed: "vorgeschlagen",
     proposed_explained: "Der Empfänger hatte diese Kategorie bisher am häufigsten; noch nicht bestätigt.",
     category: "Kategorie",
@@ -738,6 +741,7 @@ const NORWEGIAN: Texts = Texts {
     from_kmymoney: "fra KMyMoney",
     automatic: "automatisk",
     automatic_explained: "Mottakeren har hittil alltid hatt denne kategorien.",
+    automatic_transfer_explained: "Begge sider koblet fra kontoutskriftene: ingenting annet passet.",
     proposed: "foreslått",
     proposed_explained: "Mottakeren har hittil oftest hatt denne kategorien; ikke bekreftet ennå.",
     category: "Kategori",

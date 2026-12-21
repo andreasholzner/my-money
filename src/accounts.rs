@@ -50,10 +50,11 @@ async fn read_overview(ledger: &Ledger, language: Language) -> anyhow::Result<Ov
                 coalesce(sum(leg.amount), 0) AS balance, \
                 (SELECT count(DISTINCT recent_leg.txn_id) FROM leg AS recent_leg \
                  JOIN txn ON txn.id = recent_leg.txn_id \
-                 WHERE recent_leg.account_id = account.id AND {IN_LAST_THREE_MONTHS}) AS recent \
+                 WHERE recent_leg.account_id = account.id AND {recent_leg}) AS recent \
          FROM account LEFT JOIN leg ON leg.account_id = account.id \
          WHERE NOT account.depot \
-         GROUP BY account.id"
+         GROUP BY account.id",
+        recent_leg = in_last_three_months("recent_leg"),
     ))
     .fetch_all(ledger.pool())
     .await?;
@@ -62,8 +63,9 @@ async fn read_overview(ledger: &Ledger, language: Language) -> anyhow::Result<Ov
         "SELECT account.bank, count(DISTINCT leg.txn_id) \
          FROM account JOIN leg ON leg.account_id = account.id \
          JOIN txn ON txn.id = leg.txn_id \
-         WHERE account.bank IS NOT NULL AND NOT account.depot AND {IN_LAST_THREE_MONTHS} \
-         GROUP BY account.bank"
+         WHERE account.bank IS NOT NULL AND NOT account.depot AND {recent} \
+         GROUP BY account.bank",
+        recent = in_last_three_months("leg"),
     ))
     .fetch_all(ledger.pool())
     .await?
@@ -132,9 +134,12 @@ struct OverviewRow {
     recent: i64,
 }
 
-/// The condition on `txn` that it lies within the last three months, by
-/// which the overview orders the banks and accounts (US-75).
-const IN_LAST_THREE_MONTHS: &str = "txn.date >= date('now', '-3 months')";
+/// The condition on the leg `leg` of `txn` that it was booked within the
+/// last three months, by which the overview orders the banks and accounts
+/// (US-75): on its own date, if it has one (US-44).
+fn in_last_three_months(leg: &str) -> String {
+    format!("coalesce({leg}.date, txn.date) >= date('now', '-3 months')")
+}
 
 /// How many rows a page of transactions has.
 const PAGE_SIZE: usize = 50;
@@ -305,18 +310,21 @@ async fn read_page(
         return Ok(None);
     };
     let years: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT substr(txn.date, 1, 4) FROM leg JOIN txn ON txn.id = leg.txn_id \
+        "SELECT DISTINCT substr(coalesce(leg.date, txn.date), 1, 4) \
+         FROM leg JOIN txn ON txn.id = leg.txn_id \
          WHERE leg.account_id = ? ORDER BY 1 DESC",
     )
     .bind(account_id)
     .fetch_all(ledger.pool())
     .await?;
 
-    // Every leg, newest first, each with the balance once it is counted.
+    // Every leg, newest first, each with the balance once it is counted:
+    // on the day its statement booked it, the leg that came in of a
+    // transfer matched from two statements too (US-44).
     // A few thousand at most: filtered here, where any case of any letter
     // compares as it should.
     let legs: Vec<Leg> = sqlx::query_as(
-        "SELECT leg.id, txn.id AS txn_id, txn.date, payee.name AS payee, \
+        "SELECT leg.id, txn.id AS txn_id, coalesce(leg.date, txn.date) AS date, payee.name AS payee, \
                 coalesce(payee.intermediary, 0) AS payee_intermediary, leg.amount, \
                 leg.statement_text, leg.date_of_use, leg.value_date, leg.other_party, \
                 leg.kind, leg.bank_category, leg.iban, leg.bic, \
@@ -327,10 +335,11 @@ async fn read_page(
                           AND statement_import.difference <> 0) AS possibly_changing, \
                 EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
                           AND split.origin = ?) AS automatic, \
-                sum(leg.amount) OVER (ORDER BY txn.date, txn.id, leg.id) AS balance \
+                sum(leg.amount) OVER (ORDER BY coalesce(leg.date, txn.date), txn.id, leg.id) \
+                  AS balance \
          FROM leg JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.account_id = ? \
-         ORDER BY txn.date DESC, txn.id DESC, leg.id DESC",
+         ORDER BY coalesce(leg.date, txn.date) DESC, txn.id DESC, leg.id DESC",
     )
     .bind(crate::categorize::AUTOMATIC_ORIGIN)
     .bind(account_id)
@@ -366,8 +375,8 @@ async fn read_page(
     .await?;
     let others: Vec<OtherLeg> = sqlx::query_as(
         "SELECT leg.txn_id, leg.id, leg.account_id, account.name AS account_name, leg.amount, \
-                account.currency \
-         FROM leg JOIN account ON account.id = leg.account_id \
+                account.currency, txn.transfer IS NOT NULL AS automatic \
+         FROM leg JOIN account ON account.id = leg.account_id JOIN txn ON txn.id = leg.txn_id \
          WHERE leg.txn_id IN (SELECT value FROM json_each(?)) AND leg.account_id <> ? \
          ORDER BY leg.id",
     )
@@ -415,6 +424,7 @@ async fn read_page(
                     row_id: other.id,
                     amount: other.amount,
                     currency: other.currency.clone(),
+                    automatic: other.automatic,
                 });
             TransactionRow {
                 id: leg.id,
@@ -470,6 +480,7 @@ struct OtherLeg {
     account_name: String,
     amount: i64,
     currency: String,
+    automatic: bool,
 }
 
 #[cfg(test)]

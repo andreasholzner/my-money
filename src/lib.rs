@@ -37,4 +37,5 @@ mod test_app;
 pub mod things_to_do;
 pub mod to_file;
 pub mod totp;
+pub mod transfer;
 pub mod versions;

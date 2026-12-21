@@ -118,10 +118,11 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
         .map(|(document, _)| document)
         .collect();
     sync(ledger, None, &unchecked).await?;
-    // The payees (US-35), as the ledger now leads to them, and the
-    // automatic categories (US-38): derived anew from all of it, so if this fails,
-    // the next change derives them.
+    // The transfers (US-44), the payees (US-35), as the ledger now leads
+    // to them, and the automatic categories (US-38): derived anew from all
+    // of it, so if this fails, the next change derives them.
     let mut tx = ledger.pool().begin().await?;
+    crate::transfer::match_transfers(&mut tx).await?;
     crate::payee::derive(&mut tx).await?;
     crate::categorize::categorize(&mut tx).await?;
     tx.commit().await?;
@@ -579,7 +580,7 @@ async fn add(
 ) -> sqlx::Result<(u64, Vec<i64>)> {
     let legs = |documents: &[i64]| {
         sqlx::query_as::<_, Leaving>(
-            "SELECT leg.id, txn.date, leg.amount, leg.statement_text \
+            "SELECT leg.id, coalesce(leg.date, txn.date) AS date, leg.amount, leg.statement_text \
              FROM leg JOIN txn ON txn.id = leg.txn_id \
              WHERE leg.document_id IN (SELECT value FROM json_each(?)) \
              ORDER BY leg.id",
@@ -613,9 +614,17 @@ async fn add(
     let mut added = 0;
     for (transaction, leg) in transactions.into_iter().zip(kept) {
         let txn = match leg {
+            // Its booking date: its own where it has one, as the leg
+            // that came in of a transfer matched (US-44) has.
             Some(leg) => {
+                sqlx::query("UPDATE leg SET date = ?1 WHERE id = ?2 AND date IS NOT NULL")
+                    .bind(&transaction.booking_date)
+                    .bind(leg)
+                    .execute(&mut *tx)
+                    .await?;
                 sqlx::query(
-                    "UPDATE txn SET date = ? WHERE id = (SELECT txn_id FROM leg WHERE id = ?)",
+                    "UPDATE txn SET date = ?1 \
+                     WHERE id = (SELECT txn_id FROM leg WHERE id = ?2 AND date IS NULL)",
                 )
                 .bind(&transaction.booking_date)
                 .bind(leg)

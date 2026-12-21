@@ -84,7 +84,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-41](#us-41--set-a-category-with-taps)                    | ✅    | Set a category with taps                    | [Categorizing](#categorizing)     |
 | [US-42](#us-42--split-a-transaction)                         | ✅    | Split a transaction                         | [Categorizing](#categorizing)     |
 | [US-43](#us-43--create-and-rename-categories)                | ✅    | Create and rename categories                | [Categorizing](#categorizing)     |
-| [US-44](#us-44--match-transfers-in-one-currency)             | 📋    | Match transfers in one currency             | [Transfers](#transfers)           |
+| [US-44](#us-44--match-transfers-in-one-currency)             | 🚧    | Match transfers in one currency             | [Transfers](#transfers)           |
 | [US-45](#us-45--exchange-rates-on-demand)                    | 📋    | Exchange rates on demand                    | [Transfers](#transfers)           |
 | [US-46](#us-46--match-transfers-between-currencies)          | 📋    | Match transfers between currencies          | [Transfers](#transfers)           |
 | [US-47](#us-47--review-proposed-transfers)                   | 📋    | Review proposed transfers                   | [Transfers](#transfers)           |
@@ -756,13 +756,15 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-44 — Match transfers in one currency
 
-**Planned 📋** — As the owner, I want the two legs of a transfer between my accounts in the same currency matched automatically when unambiguous, so transfers are not counted as income or spending.
+**In progress 🚧** — As the owner, I want the two legs of a transfer between my accounts in the same currency matched automatically when unambiguous, so transfers are not counted as income or spending.
 
 **Acceptance criteria:**
 - Money going out of one of the owner's accounts and the same amount coming into another of them, in the same currency, with booking dates at most 5 days apart, are matched as one transfer when exactly one candidate fits on each side.
 - An automatic transfer is marked as such. Neither leg counts as income or spending, gets a payee or a category, or goes to the review list (US-40).
 - Where more than one candidate fits, the legs are proposed as a transfer instead (US-47).
 - Matching runs whenever a statement is imported, replaced or read again; a leg is in at most one transfer.
+
+**Notes:** Decisions taken while building it, for the owner to confirm (2026-12-21): a matched transfer is one transaction of two legs, as the history's transfers are, each leg keeping the booking date its statement gives it, the transaction that of the day the money left. Matching runs at the end of every change to the ledger and is worked out anew each time, as payees are: a transfer matched before is taken apart again when another leg comes to fit too (both are then proposed), or when one of its legs leaves the ledger with its statement. Only imported transactions are matched, not the history. A transaction the owner gave a category or a payee, or KMyMoney a category (US-29), is never matched: that says it is income or spending. Until the list of US-47 exists, legs that are only proposed stay ordinary transactions, with a payee and in the review list.
 
 ### US-45 — Exchange rates on demand
 

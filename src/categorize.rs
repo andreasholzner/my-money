@@ -196,7 +196,8 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
          WHERE pair.payee IS NOT NULL AND pair.category_id IS NOT NULL AND pair.date > ? \
            AND NOT EXISTS (SELECT 1 FROM leg JOIN txn ON txn.id = leg.txn_id \
                            WHERE leg.document_id IS NOT NULL \
-                             AND leg.account_id = pair.account_id AND txn.date = pair.date \
+                             AND leg.account_id = pair.account_id \
+                             AND coalesce(leg.date, txn.date) = pair.date \
                              AND leg.amount = pair.amount \
                              AND leg.statement_text = pair.statement_text)",
     )

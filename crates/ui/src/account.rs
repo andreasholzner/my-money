@@ -529,7 +529,8 @@ fn one_line(text: Option<&str>) -> String {
 /// The row's category; for a split the number of its parts, on a wide line
 /// their categories; for a transfer the other account, leading to the same
 /// transfer there. A category taken over from KMyMoney, set automatically
-/// (US-38) or proposed (US-39), is marked as such.
+/// (US-38) or proposed (US-39), is marked as such, and so is a transfer the
+/// app matched (US-44).
 fn category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
     let named = named_category(row, line, texts);
     if row.category_from_kmymoney {
@@ -593,6 +594,14 @@ fn named_category(row: &TransactionRow, line: Line, texts: &Texts) -> Element {
                 class: "transfer",
                 to: Route::AccountScreen { id: other.account_id, at: other.row_id.to_string() },
                 "⇄ {other.account_name}"
+            }
+            // Matched by the app (US-44).
+            if other.automatic {
+                span {
+                    class: "origin automatic",
+                    title: texts.automatic_transfer_explained,
+                    " · {texts.automatic}"
+                }
             }
         },
         (Categorized::None, None) => rsx! {},

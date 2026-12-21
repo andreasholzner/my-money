@@ -362,7 +362,8 @@ async fn imported_legs(
     language: Language,
 ) -> anyhow::Result<HashMap<i64, LegState>> {
     let rows: Vec<LegRow> = sqlx::query_as(
-        "SELECT leg.id, leg.txn_id, leg.document_id, txn.date, leg.amount, account.currency, \
+        "SELECT leg.id, leg.txn_id, leg.document_id, coalesce(leg.date, txn.date) AS date, \
+                leg.amount, account.currency, \
                 leg.statement_text, \
                 CASE WHEN txn.payee_derived = 0 THEN payee.name END AS payee, \
                 leg.date_of_use, leg.value_date, \

@@ -1089,6 +1089,10 @@ pub struct OtherSide {
     /// In the other account's currency.
     pub amount: i64,
     pub currency: String,
+    /// Whether the app matched the two legs by itself (US-44), each from
+    /// its own statement.
+    #[serde(default)]
+    pub automatic: bool,
 }
 
 /// One part of a transaction in one category.
@@ -2054,6 +2058,7 @@ mod tests {
             row_id: 9,
             amount,
             currency: currency.into(),
+            automatic: false,
         };
         let same_currency = TransactionRow {
             transfer: Some(other(100_00, "NOK")),
@@ -2087,6 +2092,7 @@ mod tests {
                 row_id: 9,
                 amount: 1_000_00,
                 currency: "NOK".into(),
+                automatic: false,
             }),
             ..row(None, None)
         };
@@ -2124,6 +2130,7 @@ mod tests {
                 row_id: 9,
                 amount: -500_00,
                 currency: "EUR".into(),
+                automatic: false,
             }),
             ..row(None, Some("Overføring fra N26"))
         };
