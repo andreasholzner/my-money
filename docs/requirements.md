@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-41–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-42–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -81,7 +81,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-38](#us-38--categorize-unambiguous-payees-automatically) | ✅    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
 | [US-39](#us-39--propose-a-category)                          | ✅    | Propose a category                          | [Categorizing](#categorizing)     |
 | [US-40](#us-40--to-review-list)                              | ✅    | To-review list                              | [Categorizing](#categorizing)     |
-| [US-41](#us-41--set-a-category-with-taps)                    | 🚧    | Set a category with taps                    | [Categorizing](#categorizing)     |
+| [US-41](#us-41--set-a-category-with-taps)                    | ✅    | Set a category with taps                    | [Categorizing](#categorizing)     |
 | [US-42](#us-42--split-a-transaction)                         | 📋    | Split a transaction                         | [Categorizing](#categorizing)     |
 | [US-43](#us-43--create-and-rename-categories)                | 📋    | Create and rename categories                | [Categorizing](#categorizing)     |
 | [US-44](#us-44--match-transfers-in-one-currency)             | 📋    | Match transfers in one currency             | [Transfers](#transfers)           |
@@ -703,7 +703,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-41 — Set a category with taps
 
-**In progress 🚧** — As the owner, I want to set or change a transaction's category with a few taps, so categorizing works well on the phone.
+**Done ✅** — As the owner, I want to set or change a transaction's category with a few taps, so categorizing works well on the phone.
 
 **Acceptance criteria:**
 - Choosing a category offers first the categories used most for this payee, then those used most overall, then the whole tree; a search box searches the German and the Norwegian names alike.
@@ -711,7 +711,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - A category set or changed by the owner is no longer marked automatic or proposed.
 - When a later issued statement replaces one in the ledger (US-27), a transaction of the replaced one that is gone while carrying an interpretation is shown with it on the upload's line, as in US-28.
 
-**Notes:** The last criterion moved here from US-27, as before this story no interpretation can be set on an imported transaction (owner, 2026-12-20). On the account, the category on a transaction's line is the control that sets it, whether or not the transaction opens: a transaction still opens only with more to show (US-73) (owner, 2026-12-21). A transfer takes no category, and a split is changed as a split (US-42), not set to one category here (2026-12-21).
+**Notes:** The last criterion moved here from US-27, as before this story no interpretation can be set on an imported transaction (owner, 2026-12-20). On the account, the category on a transaction's line is the control that sets it, whether or not the transaction opens: a transaction still opens only with more to show (US-73) (owner, 2026-12-21). A transfer takes no category, and a split is changed as a split (US-42), not set to one category here (owner, 2026-12-21).
 
 ### US-42 — Split a transaction
 
