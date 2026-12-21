@@ -674,7 +674,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - An automatic category is marked as such in the transaction list and the details, and stays marked until the owner changes it.
 - Transfers, intermediaries without a named party (US-36) and parts of a split are never categorized automatically.
 
-**Notes:** Each of KMyMoney's transactions counts once: its pair (US-29) adds nothing to the history's transaction of the same day before the cutover, nor to the imported transaction KMyMoney's category was taken over onto. An earlier transaction split into several categories counts as one with another category. "Earlier" means already categorized, whatever its date: a January transaction is categorized too once the owner has categorized two later ones alike. An automatic category is worked out again whenever the ledger changes, so it changes or goes when the payee's earlier transactions no longer agree (2026-12-21).
+**Notes:** Each of KMyMoney's transactions counts once: its pair (US-29) adds nothing to the history's transaction of the same day before the cutover, nor to the imported transaction KMyMoney's category was taken over onto. An earlier transaction split into several categories counts as one with another category. "Earlier" means already categorized, whatever its date: a January transaction is categorized too once the owner has categorized two later ones alike. An automatic category is worked out again whenever the ledger changes, so it changes or goes when the payee's earlier transactions no longer agree (owner, 2026-12-21).
 
 ### US-39 — Propose a category
 
