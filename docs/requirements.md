@@ -85,7 +85,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-42](#us-42--split-a-transaction)                         | ✅    | Split a transaction                         | [Categorizing](#categorizing)     |
 | [US-43](#us-43--create-and-rename-categories)                | ✅    | Create and rename categories                | [Categorizing](#categorizing)     |
 | [US-44](#us-44--match-transfers-in-one-currency)             | ✅    | Match transfers in one currency             | [Transfers](#transfers)           |
-| [US-45](#us-45--exchange-rates-on-demand)                    | 📋    | Exchange rates on demand                    | [Transfers](#transfers)           |
+| [US-45](#us-45--exchange-rates-on-demand)                    | 🚧    | Exchange rates on demand                    | [Transfers](#transfers)           |
 | [US-46](#us-46--match-transfers-between-currencies)          | 📋    | Match transfers between currencies          | [Transfers](#transfers)           |
 | [US-47](#us-47--review-proposed-transfers)                   | 📋    | Review proposed transfers                   | [Transfers](#transfers)           |
 | [US-48](#us-48--open-transfers)                              | 📋    | Open transfers                              | [Transfers](#transfers)           |
@@ -768,7 +768,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-45 — Exchange rates on demand
 
-**Planned 📋** — As the owner, I want exchange rates fetched when a view needs them and kept, so conversions work without a schedule.
+**In progress 🚧** — As the owner, I want exchange rates fetched when a view needs them and kept, so conversions work without a schedule.
 
 **Acceptance criteria:**
 - Exchange rates come from Norges Bank, whose daily rates are against NOK. A rate is fetched when a match or a view needs it and kept for good; a day without a rate (weekend, holiday) uses the last banking day before it.
@@ -777,6 +777,8 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 **Decisions:** US-45 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
 
 **Notes:** Norges Bank rather than the ECB, as the main account is in NOK (owner, 2026-12-20).
+
+Decisions taken while building it, for the owner to confirm (2026-12-21): nothing shows a rate yet; the first to ask for one are the matching of US-46, the exchange cost of US-49 and the reports of US-53, and each says there that a rate could not be fetched. A rate is kept per day, a weekend or holiday with that of the banking day before it, looked for up to 14 days back; a day is kept only once it is over, so a rate not yet published today is fetched again later. A currency Norges Bank publishes per 100 units (such as SEK) is kept per unit. A currency Norges Bank has no rate for is told apart from no connection.
 
 ### US-46 — Match transfers between currencies
 

@@ -13,6 +13,7 @@ pub mod category;
 pub mod config;
 pub mod conversion;
 pub mod convert;
+pub mod exchange_rate;
 pub mod filed;
 pub mod history;
 pub mod http;
