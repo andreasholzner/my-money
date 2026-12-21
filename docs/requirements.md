@@ -680,6 +680,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 **Acceptance criteria:**
 - A transaction whose payee has earlier transactions in the same direction, but with more than one category or only one, gets a proposal: the category used most often for that payee, the most recent one on a tie.
 - A transaction of a new payee gets no proposal and stays without category.
+- A transaction whose payee is an intermediary without a named party (US-36) gets no proposal from the intermediary's history and stays without category.
 - A proposal counts as not reviewed until the owner confirms it (US-40).
 
 ### US-40 — To-review list
