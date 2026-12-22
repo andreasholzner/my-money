@@ -84,6 +84,12 @@ _German_: Kategorie
 _Norwegian_: kategori
 _Avoid_: Characterization, classification
 
+**Categorization**:
+What the app works out itself to sort each transaction: its payee from the statement text, whether it is a transfer, matched or proposed, and its category, set automatically or proposed. Worked out anew after every change to the ledger, from all of it; it gives way wherever the user set something, and is marked as the app's until the user changes or confirms it.
+_German_: Kategorisierung
+_Norwegian_: kategorisering
+_Avoid_: Guess, inference, derivation, automatic interpretation
+
 **Security**:
 A stock or fund held in a depot, tracked with quantity, price history, cost basis and market value over time, not only as a money amount.
 _German_: Wertpapier
