@@ -19,6 +19,7 @@ use my_money_types::{LegStatus, May};
 
 use crate::exchange_rate::{NoRate, Rate};
 use crate::ledger::Ledger;
+use crate::split::ONLY_GUESSED;
 
 pub mod open;
 pub mod review;
@@ -152,15 +153,16 @@ async fn settle_status(tx: &mut SqliteConnection) -> sqlx::Result<()> {
 }
 
 /// The imported legs open to matching (see [`match_transfers`]), as a
-/// condition on `leg` and `txn`, `?1` and `?2` binding the origins of a
-/// guessed category.
-const OPEN: &str = "leg.source = 'statement' \
+/// condition on `leg` and `txn`.
+fn open() -> String {
+    format!(
+        "leg.source = 'statement' \
     AND leg.status IN ('plain', 'open', 'proposed', 'matched') \
     AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
     AND ((leg.transfer_to IS NOT NULL AND leg.transfer_to_derived = 0) \
-         OR ((txn.payee_derived = 1 OR txn.payee_id IS NULL) \
-             AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
-                             AND (split.origin IS NULL OR split.origin NOT IN (?1, ?2)))))";
+         OR ((txn.payee_derived = 1 OR txn.payee_id IS NULL) AND {ONLY_GUESSED}))"
+    )
+}
 
 /// The imported legs open to matching (see [`match_transfers`]).
 async fn open_legs(tx: &mut SqliteConnection) -> sqlx::Result<Vec<Leg>> {
@@ -168,10 +170,9 @@ async fn open_legs(tx: &mut SqliteConnection) -> sqlx::Result<Vec<Leg>> {
         "SELECT leg.id, leg.account_id, account.currency, coalesce(leg.date, txn.date), \
                 leg.amount, leg.transfer_to \
          FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
-         WHERE {OPEN}"
+         WHERE {}",
+        open()
     ))
-    .bind(crate::categorize::AUTOMATIC_ORIGIN)
-    .bind(crate::categorize::PROPOSED_ORIGIN)
     .fetch_all(&mut *tx)
     .await?;
     Ok(open
@@ -223,10 +224,9 @@ async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         "SELECT leg.id, leg.account_id, leg.amount, txn.payee_id, leg.iban, leg.transfer_to, \
                 leg.status = 'matched' AS matched \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
-         WHERE {OPEN} AND (leg.transfer_to IS NULL OR leg.transfer_to_derived = 1)"
+         WHERE {} AND (leg.transfer_to IS NULL OR leg.transfer_to_derived = 1)",
+        open()
     ))
-    .bind(crate::categorize::AUTOMATIC_ORIGIN)
-    .bind(crate::categorize::PROPOSED_ORIGIN)
     .fetch_all(&mut *tx)
     .await?;
     let mut derived: HashMap<i64, Option<i64>> = HashMap::new();

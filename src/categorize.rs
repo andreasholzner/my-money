@@ -14,31 +14,12 @@ use std::collections::HashMap;
 use my_money_types::Guess;
 use sqlx::SqliteConnection;
 
-use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
 use crate::ledger::Changing;
 use crate::payee::key;
+use crate::split::{
+    AUTOMATIC_ORIGIN, By, GUESSED, NOT_GUESSED, ONLY_GUESSED, PROPOSED_ORIGIN, origin,
+};
 use crate::transfer::IN_TRANSFER;
-
-/// A split's `origin` when its category was set automatically.
-pub const AUTOMATIC_ORIGIN: &str = "automatic";
-/// A split's `origin` when its category is only proposed.
-pub const PROPOSED_ORIGIN: &str = "proposed";
-
-/// How the app came to a split of this `origin`, if it did.
-pub fn guess(origin: &str) -> Option<Guess> {
-    match origin {
-        AUTOMATIC_ORIGIN => Some(Guess::Automatic),
-        PROPOSED_ORIGIN => Some(Guess::Proposed),
-        _ => None,
-    }
-}
-
-fn origin(guess: Guess) -> &'static str {
-    match guess {
-        Guess::Automatic => AUTOMATIC_ORIGIN,
-        Guess::Proposed => PROPOSED_ORIGIN,
-    }
-}
 
 /// How many earlier transactions in one direction a payee needs, at least, all of one
 /// category, for its next one to get that category.
@@ -98,7 +79,7 @@ async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     // Transactions read from a statement, neither in a transfer nor a
     // trade, nor an open or proposed transfer, with a payee that is no
     // intermediary, and none but a guessed category if any.
-    let uncategorized: Vec<(i64, i64, String, i64)> = sqlx::query_as(
+    let uncategorized: Vec<(i64, i64, String, i64)> = sqlx::query_as(&format!(
         "SELECT leg.txn_id, leg.amount, account.currency, txn.payee_id \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
               JOIN account ON account.id = leg.account_id \
@@ -106,24 +87,23 @@ async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
          WHERE leg.source = 'statement' AND payee.intermediary = 0 \
            AND leg.status IN ('plain', 'not_transfer') \
            AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
-           AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
-                           AND (split.origin IS NULL OR split.origin NOT IN (?, ?)))",
-    )
-    .bind(AUTOMATIC_ORIGIN)
-    .bind(PROPOSED_ORIGIN)
+           AND {ONLY_GUESSED}",
+    ))
     .fetch_all(&mut *tx)
     .await?;
-    let mut guessed: HashMap<i64, (i64, Guess)> =
-        sqlx::query_as("SELECT txn_id, category_id, origin FROM split WHERE origin IN (?, ?)")
-            .bind(AUTOMATIC_ORIGIN)
-            .bind(PROPOSED_ORIGIN)
-            .fetch_all(&mut *tx)
-            .await?
-            .into_iter()
-            .filter_map(|(txn_id, category, origin): (i64, i64, String)| {
-                Some((txn_id, (category, guess(&origin)?)))
-            })
-            .collect();
+    let mut guessed: HashMap<i64, (i64, Guess)> = sqlx::query_as(&format!(
+        "SELECT txn_id, category_id, origin FROM split WHERE {GUESSED}"
+    ))
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .filter_map(|(txn_id, category, origin): (i64, i64, Option<String>)| {
+        match By::of(origin.as_deref()) {
+            By::App(guess) => Some((txn_id, (category, guess))),
+            By::Owner | By::KMyMoney => None,
+        }
+    })
+    .collect();
 
     for (txn_id, amount, currency, payee) in uncategorized {
         let guess = (amount != 0)
@@ -204,11 +184,10 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
                 count(DISTINCT split.category_id) \
          FROM txn JOIN leg ON leg.txn_id = txn.id JOIN split ON split.txn_id = txn.id \
          WHERE txn.payee_id IS NOT NULL \
-           AND (split.origin IS NULL OR split.origin = ?) \
+           AND {NOT_GUESSED} \
            AND leg.status NOT IN {IN_TRANSFER} \
          GROUP BY txn.id",
     ))
-    .bind(KMYMONEY_ORIGIN)
     .fetch_all(&mut *tx)
     .await?;
     for (payee, date, amount, category, categories) in categorized {

@@ -13,10 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use my_money_types::{AccountName, Proposal, Review, ReviewConfirmation, ReviewGroup, ReviewRow};
 
-use crate::categorize::PROPOSED_ORIGIN;
-use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
 use crate::language::Language;
 use crate::ledger::Ledger;
+use crate::split::{NOT_GUESSED, ONLY_PROPOSED, PROPOSED, PROPOSED_ORIGIN};
 use crate::transfer::IN_TRANSFER;
 
 /// GET [`my_money_types::REVIEW_PATH`], in the device's language.
@@ -30,23 +29,25 @@ pub async fn list(State(ledger): State<Ledger>, language: Language) -> Response 
     }
 }
 
-/// The legs to review, `?1` binding [`PROPOSED_ORIGIN`] and `?2`
-/// [`crate::history::LAST_DAY`]: transactions from 2025 on read from a
-/// statement, neither in a transfer nor a trade, nor an open or proposed
-/// transfer (ADR-0010), with no category but a proposed one if any.
-const TO_REVIEW: &str = "FROM leg JOIN txn ON txn.id = leg.txn_id \
+/// The legs to review, `?1` binding [`crate::history::LAST_DAY`]:
+/// transactions from 2025 on read from a statement, neither in a transfer
+/// nor a trade, nor an open or proposed transfer (ADR-0010), with no
+/// category but a proposed one if any.
+fn to_review() -> String {
+    format!(
+        "FROM leg JOIN txn ON txn.id = leg.txn_id \
          JOIN account ON account.id = leg.account_id \
          LEFT JOIN payee ON payee.id = txn.payee_id \
-    WHERE txn.date > ?2 AND leg.source = 'statement' \
+    WHERE txn.date > ?1 AND leg.source = 'statement' \
       AND leg.status IN ('plain', 'not_transfer') \
       AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
-      AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
-                      AND (split.origin IS NULL OR split.origin <> ?1))";
+      AND {ONLY_PROPOSED}"
+    )
+}
 
 /// How many transactions are to review, for the things to do.
 pub async fn count(ledger: &Ledger) -> anyhow::Result<u64> {
-    let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) {TO_REVIEW}"))
-        .bind(PROPOSED_ORIGIN)
+    let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) {}", to_review()))
         .bind(crate::history::LAST_DAY)
         .fetch_one(ledger.pool())
         .await?;
@@ -61,11 +62,11 @@ pub async fn read(ledger: &Ledger, language: Language) -> anyhow::Result<Review>
                 txn.date, leg.amount, leg.statement_text, txn.payee_id, payee.name AS payee, \
                 coalesce(payee.intermediary, 0) AS payee_intermediary, \
                 (SELECT category_id FROM split \
-                 WHERE split.txn_id = txn.id AND split.origin = ?1) AS proposed \
-         {TO_REVIEW} \
-         ORDER BY txn.date DESC, txn.id DESC"
+                 WHERE split.txn_id = txn.id AND {PROPOSED}) AS proposed \
+         {} \
+         ORDER BY txn.date DESC, txn.id DESC",
+        to_review()
     ))
-    .bind(PROPOSED_ORIGIN)
     .bind(crate::history::LAST_DAY)
     .fetch_all(ledger.pool())
     .await?;
@@ -157,12 +158,11 @@ async fn split_last_time(ledger: &Ledger) -> anyhow::Result<HashSet<i64>> {
     let categorized: Vec<(i64, String, i64, i64)> = sqlx::query_as(&format!(
         "SELECT txn.payee_id, txn.date, txn.id, count(*) \
          FROM txn JOIN split ON split.txn_id = txn.id \
-         WHERE txn.payee_id IS NOT NULL AND (split.origin IS NULL OR split.origin = ?) \
+         WHERE txn.payee_id IS NOT NULL AND {NOT_GUESSED} \
            AND NOT EXISTS (SELECT 1 FROM leg WHERE leg.txn_id = txn.id \
                            AND leg.status IN {IN_TRANSFER}) \
          GROUP BY txn.id",
     ))
-    .bind(KMYMONEY_ORIGIN)
     .fetch_all(ledger.pool())
     .await?;
     let mut last: HashMap<i64, (String, i64, i64)> = HashMap::new();

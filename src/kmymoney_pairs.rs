@@ -18,9 +18,7 @@ use sqlx::SqliteConnection;
 
 use crate::history::category_names;
 use crate::ledger::Ledger;
-
-/// A split's `origin` when its category was taken over from KMyMoney.
-pub const KMYMONEY_ORIGIN: &str = "kmymoney";
+use crate::split::KMYMONEY_ORIGIN;
 
 /// Where the check command sends the pairs. The API key opens it, as the
 /// command runs without a login.

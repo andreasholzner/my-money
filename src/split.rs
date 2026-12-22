@@ -1,7 +1,11 @@
-//! Splitting a transaction into parts (US-42), each with a category, an
-//! amount and a note of its own: the last part holds what is left, so the
-//! parts always add up to the statement's amount, which never changes. A
-//! split is the owner's alone: the app never makes or proposes one.
+//! A transaction's parts (ADR-0012), each with a category, an amount and a
+//! note of its own, written by this module alone: what the owner sets or
+//! splits (US-41, US-42), what the app guesses (US-38, US-39), what is taken
+//! over from KMyMoney (US-29) and what the history brought. One category is a
+//! single part. The parts always add up to the statement's amount, which never
+//! changes. Who made them is this module's to know: the owner beats KMyMoney,
+//! and KMyMoney beats the app's guess. Readers ask by the conditions it
+//! exports ([`NOT_GUESSED`], [`ONLY_GUESSED`] and the others) and by [`By`].
 
 use axum::{
     Json,
@@ -10,11 +14,79 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use my_money_types::{CategorySet, SplitLine, SplitParts, SplitSet};
+use my_money_types::{CategorySet, Guess, SplitLine, SplitParts, SplitSet};
 
 use crate::language::Language;
 use crate::ledger::{Changing, Ledger};
 use crate::transfer::IN_TRANSFER;
+
+/// A part's `origin` when the app set its category automatically (US-38).
+pub(crate) const AUTOMATIC_ORIGIN: &str = "automatic";
+/// A part's `origin` when the app only proposes its category (US-39).
+pub(crate) const PROPOSED_ORIGIN: &str = "proposed";
+/// A part's `origin` when its category was taken over from KMyMoney (US-29).
+/// A part without one is the owner's, or the history's.
+pub(crate) const KMYMONEY_ORIGIN: &str = "kmymoney";
+
+/// The SQL for a part, a row `split`, that is not the app's guess: the
+/// owner's, the history's or KMyMoney's.
+macro_rules! not_guessed {
+    () => {
+        "(split.origin IS NULL OR split.origin NOT IN ('automatic', 'proposed'))"
+    };
+}
+
+/// A part, a row `split`, that is not the app's guess: the owner's, the
+/// history's or KMyMoney's.
+pub(crate) const NOT_GUESSED: &str = not_guessed!();
+/// A part, a row `split`, that is the app's guess (US-38, US-39).
+pub(crate) const GUESSED: &str = "split.origin IN ('automatic', 'proposed')";
+/// A part, a row `split`, whose category the app proposes (US-39).
+pub(crate) const PROPOSED: &str = "split.origin = 'proposed'";
+/// A part, a row `split`, whose category the app set automatically (US-38).
+pub(crate) const AUTOMATIC: &str = "split.origin = 'automatic'";
+/// A transaction, a row `txn`, without parts, or with none but the app's
+/// guesses.
+pub(crate) const ONLY_GUESSED: &str = concat!(
+    "NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id AND ",
+    not_guessed!(),
+    ")"
+);
+/// A transaction, a row `txn`, without parts, or with none but one whose
+/// category the app proposes.
+pub(crate) const ONLY_PROPOSED: &str = "NOT EXISTS (SELECT 1 FROM split \
+     WHERE split.txn_id = txn.id AND (split.origin IS NULL OR split.origin <> 'proposed'))";
+
+/// Who made a part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum By {
+    /// The owner, or the history.
+    Owner,
+    /// Taken over from KMyMoney (US-29).
+    KMyMoney,
+    /// The app's guess.
+    App(Guess),
+}
+
+impl By {
+    /// Who made a part of this `origin`.
+    pub(crate) fn of(origin: Option<&str>) -> By {
+        match origin {
+            Some(AUTOMATIC_ORIGIN) => By::App(Guess::Automatic),
+            Some(PROPOSED_ORIGIN) => By::App(Guess::Proposed),
+            Some(KMYMONEY_ORIGIN) => By::KMyMoney,
+            _ => By::Owner,
+        }
+    }
+}
+
+/// The `origin` of a part the app guessed so.
+pub(crate) fn origin(guess: Guess) -> &'static str {
+    match guess {
+        Guess::Automatic => AUTOMATIC_ORIGIN,
+        Guess::Proposed => PROPOSED_ORIGIN,
+    }
+}
 
 /// PUT [`my_money_types::SPLIT_ROUTE`]: splits the transaction of the row
 /// `row_id` into `parts`, in place of any category or split it had.

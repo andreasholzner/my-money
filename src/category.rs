@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use my_money_types::{CategoryChoice, CategoryChoices, CategoryOption, CategorySet};
 
-use crate::categorize::{AUTOMATIC_ORIGIN, PROPOSED_ORIGIN};
+use crate::split::NOT_GUESSED;
 
 use crate::language::Language;
 use crate::ledger::{Changing, Ledger};
@@ -64,16 +64,14 @@ async fn read_choices(
     };
     // Per category: how many transactions used it, and how many of the
     // payee's.
-    let used: Vec<(i64, i64, i64)> = sqlx::query_as(
+    let used: Vec<(i64, i64, i64)> = sqlx::query_as(&format!(
         "SELECT category_id, count(*), coalesce(sum(payee_id = ?), 0) FROM \
            (SELECT DISTINCT split.txn_id, split.category_id, txn.payee_id \
             FROM split JOIN txn ON txn.id = split.txn_id \
-            WHERE split.origin IS NULL OR split.origin NOT IN (?, ?)) \
+            WHERE {NOT_GUESSED}) \
          GROUP BY category_id",
-    )
+    ))
     .bind(payee)
-    .bind(AUTOMATIC_ORIGIN)
-    .bind(PROPOSED_ORIGIN)
     .fetch_all(ledger.pool())
     .await?;
     let names = names(ledger, language).await?;
@@ -464,7 +462,7 @@ mod tests {
              SELECT txn_id, ?, amount, 'NOK', ? FROM leg WHERE id = ?",
         )
         .bind(telefon)
-        .bind(crate::kmymoney_pairs::KMYMONEY_ORIGIN)
+        .bind(crate::split::KMYMONEY_ORIGIN)
         .bind(payment.id)
         .execute(app.ledger.pool())
         .await

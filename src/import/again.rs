@@ -21,10 +21,10 @@ use my_money_types::{
 use super::IMPORTERS;
 use super::store::read_statements_again;
 use crate::archive::{self, Document, Recorded, Source};
-use crate::categorize::{AUTOMATIC_ORIGIN, PROPOSED_ORIGIN};
 use crate::language::Language;
 use crate::ledger::{Changing, Ledger};
 use crate::recognition::{self, Bank, Recognized};
+use crate::split::NOT_GUESSED;
 
 /// Whether `importer`, as recorded with a statement, is the version the
 /// app has now.
@@ -377,16 +377,14 @@ async fn imported_legs(
     .fetch_all(ledger.pool())
     .await?;
     let names = crate::category::names(ledger, language).await?;
-    let splits: Vec<(i64, i64)> = sqlx::query_as(
-        "SELECT split.txn_id, split.category_id FROM split \
-         WHERE split.txn_id IN (SELECT txn_id FROM leg WHERE source = 'statement') \
-           AND (split.origin IS NULL OR split.origin NOT IN (?, ?)) \
-         ORDER BY split.id",
-    )
     // A category the app came to itself (US-38, US-39) is nothing the
     // owner set.
-    .bind(AUTOMATIC_ORIGIN)
-    .bind(PROPOSED_ORIGIN)
+    let splits: Vec<(i64, i64)> = sqlx::query_as(&format!(
+        "SELECT split.txn_id, split.category_id FROM split \
+         WHERE split.txn_id IN (SELECT txn_id FROM leg WHERE source = 'statement') \
+           AND {NOT_GUESSED} \
+         ORDER BY split.id",
+    ))
     .fetch_all(ledger.pool())
     .await?;
     Ok(rows

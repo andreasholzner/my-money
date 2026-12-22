@@ -15,9 +15,9 @@ use my_money_types::{
     Overview, SplitLine, TransactionPage, TransactionQuery, TransactionRow,
 };
 
-use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
 use crate::language::Language;
 use crate::ledger::Ledger;
+use crate::split::{AUTOMATIC, By};
 
 /// GET [`my_money_types::DEVICE_PATH`]: the device's language.
 pub async fn device(language: Language) -> Json<Device> {
@@ -328,7 +328,7 @@ async fn read_page(
     // transfer matched from two statements too (US-44).
     // A few thousand at most: filtered here, where any case of any letter
     // compares as it should.
-    let legs: Vec<Leg> = sqlx::query_as(
+    let legs: Vec<Leg> = sqlx::query_as(&format!(
         "SELECT leg.id, txn.id AS txn_id, coalesce(leg.date, txn.date) AS date, payee.name AS payee, \
                 coalesce(payee.intermediary, 0) AS payee_intermediary, leg.amount, \
                 leg.statement_text, leg.date_of_use, leg.value_date, leg.other_party, \
@@ -339,7 +339,7 @@ async fn read_page(
                         WHERE statement_import.document_id = leg.document_id \
                           AND statement_import.difference <> 0) AS possibly_changing, \
                 EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
-                          AND split.origin = ?) AS automatic, \
+                          AND {AUTOMATIC}) AS automatic, \
                 leg.source = 'statement' AS imported, leg.transfer_to, \
                 (SELECT name FROM account AS other WHERE other.id = leg.transfer_to) \
                   AS transfer_to_name, \
@@ -348,8 +348,7 @@ async fn read_page(
          FROM leg JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.account_id = ? \
          ORDER BY coalesce(leg.date, txn.date) DESC, txn.id DESC, leg.id DESC",
-    )
-    .bind(crate::categorize::AUTOMATIC_ORIGIN)
+    ))
     .bind(account_id)
     .fetch_all(ledger.pool())
     .await?;
@@ -423,10 +422,14 @@ async fn read_page(
             };
             let category_from_kmymoney = splits_of
                 .clone()
-                .any(|split| split.origin.as_deref() == Some(KMYMONEY_ORIGIN));
-            let category_guess = splits_of
-                .clone()
-                .find_map(|split| crate::categorize::guess(split.origin.as_deref()?));
+                .any(|split| By::of(split.origin.as_deref()) == By::KMyMoney);
+            let category_guess =
+                splits_of
+                    .clone()
+                    .find_map(|split| match By::of(split.origin.as_deref()) {
+                        By::App(guess) => Some(guess),
+                        By::Owner | By::KMyMoney => None,
+                    });
             let transfer = others
                 .iter()
                 .find(|other| other.txn_id == leg.txn_id)
