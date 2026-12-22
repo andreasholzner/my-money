@@ -1,0 +1,23 @@
+Girokonto Nummer 0123456789
+Kontoauszug
+Buchung Buchung / Verwendungszweck Betrag (EUR)
+Valuta
+02.12.2022 Entgelt Mustermann -4,90
+02.12.2022 Kontofuehrungsentgelt 11/2022
+30.12.2022 Kontoloeschung Ueberweisung Max Mustermann -995,10
+30.12.2022 IBAN DE99 1001 1001 0000 0000 01
+Loeschung Konto IBAN DE12 5001 0517 0123 4567 89
+Neuer Saldo 0,00
+Herrn
+Max Mustermann
+Musterstr. 1
+12345 Musterstadt
+ING-DiBa AG · 60628 Frankfurt am Main
+Datum 30.12.2022
+Auszugsnummer 12
+Eingeräumte Kontoüberziehung 500,00 Euro
+Alter Saldo 1.000,00 Euro
+Neuer Saldo 0,00 Euro
+IBAN DE12 5001 0517 0123 4567 89
+BIC INGDDEFFXXX
+Seite 1 von 1

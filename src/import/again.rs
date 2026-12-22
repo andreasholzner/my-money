@@ -167,10 +167,10 @@ async fn recognize_again(ledger: &Changing<'_>) -> anyhow::Result<HashSet<i64>> 
 async fn recognize_one_again(ledger: &Changing<'_>, document: &Document) -> anyhow::Result<bool> {
     let path = ledger.archive_dir().join(&document.path);
     let recognized = tokio::task::spawn_blocking(move || -> std::io::Result<_> {
-        Ok(recognition::recognize(&std::fs::read(path)?))
+        Ok(recognition::recognize_statement(&std::fs::read(path)?))
     })
     .await??
-    .filter(|recognized| matches!(recognized, Recognized::Statement(_)));
+    .map(Recognized::Statement);
     match archive::record(ledger, Source::Archived(document), recognized.as_ref()).await? {
         Recorded::Recorded { changed, .. } => Ok(changed),
         Recorded::AlreadyThere(_) => Ok(false),
@@ -791,7 +791,8 @@ mod tests {
         .await;
         // As an older recognizer read its period wrong, and filed it so.
         let right = "DNB/NO1212345678903/2025-01-01_2025-01-31.pdf";
-        let mut wrongly = recognition::recognize(&sample("dnb-current")).unwrap();
+        let mut wrongly =
+            recognition::recognize(&sample("dnb-current"), "dnb-current.pdf").unwrap();
         if let Recognized::Statement(statement) = &mut wrongly {
             statement.period.start = Some("2025-01-02".into());
         }
@@ -832,7 +833,7 @@ mod tests {
         // A letter, as an older recognizer took it for January's statement.
         upload(&app, &[("brev.pdf", &bank_document())]).await;
         let letter = id_of(&app, &bank_document()).await;
-        let january = recognition::recognize(&sample("dnb-current")).unwrap();
+        let january = recognition::recognize(&sample("dnb-current"), "dnb-current.pdf").unwrap();
         read_by_older(&app, letter, &january).await;
 
         let result = read_again(&app).await;

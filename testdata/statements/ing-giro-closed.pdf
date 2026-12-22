@@ -1,0 +1,56 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 1166 >>
+stream
+BT /F1 9 Tf
+1 0 0 1 40 800 Tm (Girokonto Nummer 0123456789) Tj
+1 0 0 1 40 789 Tm (Kontoauszug) Tj
+1 0 0 1 40 778 Tm (Buchung Buchung / Verwendungszweck Betrag \(EUR\)) Tj
+1 0 0 1 40 767 Tm (Valuta) Tj
+1 0 0 1 40 756 Tm (02.12.2022 Entgelt Mustermann -4,90) Tj
+1 0 0 1 40 745 Tm (02.12.2022 Kontofuehrungsentgelt 11/2022) Tj
+1 0 0 1 40 734 Tm (30.12.2022 Kontoloeschung Ueberweisung Max Mustermann -995,10) Tj
+1 0 0 1 40 723 Tm (30.12.2022 IBAN DE99 1001 1001 0000 0000 01) Tj
+1 0 0 1 40 712 Tm (Loeschung Konto IBAN DE12 5001 0517 0123 4567 89) Tj
+1 0 0 1 40 701 Tm (Neuer Saldo 0,00) Tj
+1 0 0 1 40 690 Tm (Herrn) Tj
+1 0 0 1 40 679 Tm (Max Mustermann) Tj
+1 0 0 1 40 668 Tm (Musterstr. 1) Tj
+1 0 0 1 40 657 Tm (12345 Musterstadt) Tj
+1 0 0 1 40 646 Tm (ING-DiBa AG · 60628 Frankfurt am Main) Tj
+1 0 0 1 40 635 Tm (Datum 30.12.2022) Tj
+1 0 0 1 40 624 Tm (Auszugsnummer 12) Tj
+1 0 0 1 40 613 Tm (Eingeräumte Kontoüberziehung 500,00 Euro) Tj
+1 0 0 1 40 602 Tm (Alter Saldo 1.000,00 Euro) Tj
+1 0 0 1 40 591 Tm (Neuer Saldo 0,00 Euro) Tj
+1 0 0 1 40 580 Tm (IBAN DE12 5001 0517 0123 4567 89) Tj
+1 0 0 1 40 569 Tm (BIC INGDDEFFXXX) Tj
+1 0 0 1 40 558 Tm (Seite 1 von 1) Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000338 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1555
+%%EOF

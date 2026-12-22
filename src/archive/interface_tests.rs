@@ -31,7 +31,7 @@ fn without_dkb() -> Vec<crate::history::Account> {
 /// Records the upload of `bytes` as `file`, as the recognizer reads it.
 async fn upload(ledger: &Ledger, file: &str, bytes: &[u8]) -> Recorded {
     let sha256 = Sha256::digest(bytes).to_vec();
-    let recognized = recognition::recognize(bytes);
+    let recognized = recognition::recognize(bytes, file);
     let source = Source::Upload {
         file,
         bytes,
@@ -183,6 +183,67 @@ async fn a_document_is_placed_by_what_it_prints_or_else_waits_in_the_list() {
 }
 
 #[tokio::test]
+async fn ing_dibas_documents_are_placed_under_its_accounts_its_depot_and_itself() {
+    let mut accounts = accounts();
+    accounts.push(crate::test_app::account(
+        "Diba Giro",
+        "ING Diba",
+        Some("0123456789"),
+    ));
+    accounts.push(crate::test_app::account(
+        "DiBa Depot",
+        "ING Diba",
+        Some("1234567890"),
+    ));
+    let (ledger, _data) = ledger(accounts).await;
+    let giro = account(&ledger, "Diba Giro").await;
+    let depot = account(&ledger, "DiBa Depot").await;
+
+    let mut places = Vec::new();
+    for (file, bytes) in [
+        (
+            "Girokonto_0123456789_Kontoauszug_20210301.pdf",
+            sample("ing-giro"),
+        ),
+        (
+            "Direkt_Depot_1234567890_Abrechnung_Kauf_20160216.pdf",
+            document_sample("ing-trade-settlement"),
+        ),
+        // It prints no date: its file's name dates it (US-79).
+        ("Information_20161215.pdf", document_sample("ing-letter")),
+    ] {
+        places.push(placed(upload(&ledger, file, &bytes).await).place);
+    }
+
+    assert_eq!(
+        places,
+        vec![
+            Where::Filed {
+                filing: statement("ING Diba", Some("Diba Giro"), "2021-02-01", "2021-02-28"),
+                account: Some(giro),
+            },
+            Where::Filed {
+                filing: Filing {
+                    bank: "ING Diba".into(),
+                    account: Some("DiBa Depot".into()),
+                    kind: Kind::bank_document("2016-02-16", Some(DocumentType::TransactionNotice)),
+                },
+                account: Some(depot),
+            },
+            Where::Filed {
+                filing: Filing {
+                    bank: "ING Diba".into(),
+                    account: None,
+                    kind: Kind::bank_document("2016-12-15", Some(DocumentType::Letter)),
+                },
+                account: None,
+            },
+        ]
+    );
+    ledger.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn an_upload_is_already_there_as_the_same_bytes_or_statement_a_bank_document_only_as_its_bytes()
  {
     let (ledger, data) = ledger(accounts()).await;
@@ -246,7 +307,7 @@ async fn a_document_read_again_moves_only_when_read_otherwise_and_into_the_list_
         .document
         .id;
     let again = async |bytes: &[u8]| {
-        let recognized = recognition::recognize(bytes);
+        let recognized = recognition::recognize(bytes, "dkb.pdf");
         ledger
             .change(async |ledger| {
                 let document = super::placed(ledger, id).await?.unwrap().document;

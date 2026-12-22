@@ -84,8 +84,9 @@ pub async fn file_one(
     if let Some(placed) = archive::with_hash(ledger, &sha256).await? {
         return Ok((already_there(placed), Vec::new()));
     }
-    let pdf = bytes.clone();
-    let recognized = tokio::task::spawn_blocking(move || recognition::recognize(&pdf)).await?;
+    let (pdf, name) = (bytes.clone(), file.to_string());
+    let recognized =
+        tokio::task::spawn_blocking(move || recognition::recognize(&pdf, &name)).await?;
 
     // One file at a time: what is already there is looked up and the new one
     // filed without another upload between them.

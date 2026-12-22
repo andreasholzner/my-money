@@ -1,5 +1,5 @@
-//! Recognizing a bank document (US-21): any other document of DNB, N26 or
-//! DKB than a statement, by its bank, the account it names if any, its date
+//! Recognizing a bank document (US-21): any other document of DNB, N26,
+//! DKB or ING Diba (US-84) than a statement, by its bank, the account it names if any, its date
 //! and its type. What it says is not read, only what files it.
 
 use std::sync::LazyLock;
@@ -30,8 +30,9 @@ pub struct AccountNumber {
 }
 
 /// The bank document `lines` are, if they are one of the banks the app
-/// knows: of one bank only, no statement, of a date the app can read.
-pub fn recognize(lines: &[&str]) -> Option<BankDocument> {
+/// knows: of one bank only, no statement, of a date the app can read in it
+/// or, where it prints none, in the name of its `file` (US-79).
+pub fn recognize(lines: &[&str], file: &str) -> Option<BankDocument> {
     let bank = bank(lines)?;
     if looks_like_a_statement(lines) {
         return None;
@@ -41,7 +42,10 @@ pub fn recognize(lines: &[&str]) -> Option<BankDocument> {
         DocumentType::TaxSummary => year_end(lines).or_else(|| written_on(bank, lines)),
         DocumentType::DepotReport => written_on(bank, lines).or_else(|| depot_date(lines)),
         _ => written_on(bank, lines),
-    }?;
+    }
+    // A tax summary is of the year it covers, which a file's name does not
+    // tell.
+    .or_else(|| (document_type != DocumentType::TaxSummary).then(|| file_date(file))?)?;
     Some(BankDocument {
         bank,
         account: account(bank, lines),
@@ -61,6 +65,7 @@ fn bank(lines: &[&str]) -> Option<Bank> {
         ),
         (Bank::N26, &["N26 Bank"][..]),
         (Bank::Dkb, &["Deutsche Kreditbank", "DKB AG", "dkb.de"][..]),
+        (Bank::IngDiba, &["ING-DiBa", "ING-DIBA AG"][..]),
     ]
     .into_iter()
     .filter(|(_, marks)| has(marks))
@@ -82,6 +87,11 @@ fn looks_like_a_statement(lines: &[&str]) -> bool {
             || l.starts_with("Saldo letzte Abrechnung")
             || l.starts_with("Ihre Abrechnung vom")
             || (l.starts_with("Kontostand am") && l.contains("Auszug Nr."))
+    }) || lines.windows(2).any(|pair| {
+        // ING Diba's: "Girokonto Nummer 0123456789", then "Kontoauszug
+        // Februar 2021".
+        (pair[0].starts_with("Girokonto Nummer") || pair[0].starts_with("Extra-Konto Nummer"))
+            && pair[1].starts_with("Kontoauszug")
     })
 }
 
@@ -99,6 +109,7 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Års- og realisasjonsoppgave",
         "Steuerbescheinigung",
         "Erläuterungen zur Steuerbescheinigung",
+        "Erträgnisaufstellung für",
     ]) {
         TaxSummary
     } else if headed(&[
@@ -107,6 +118,8 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Oversikt over totale kostnader",
         "Plattformhonorar - returprovisjon",
         "Forklaring av begreper i gebyroppgaven",
+        "Kostenaufstellung zu Ihrem Direkt-Depot",
+        "Information über die jährlichen Kosten",
     ]) {
         FeeStatement
     } else if headed(&[
@@ -116,6 +129,8 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Beholdningsoversikt",
         "Kjære fondskunde",
         "Vedlagt følger halvårsrapport",
+        "Jahresdepotauszug",
+        "Depotauszug per",
     ]) && !headed(&["Transaksjonskvittering"])
     {
         DepotReport
@@ -127,7 +142,17 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Transaksjonskvittering",
         "Bekreftelse på utbetaling av utbytte",
         "Belastning av plattformhonorar",
-    ]) {
+        "Wertpapierabrechnung",
+        "Storno der Ordernummer",
+        "Order Streichung",
+        "Ertragsgutschrift",
+        "Ertragsthesaurierung",
+        "*** Storno ***",
+    ]) || lines.contains(&"Vorabpauschale")
+    {
+        // ING Diba's settlement of the tax on a fund's gains is headed
+        // "Vorabpauschale" alone; its letters about the tax have lines
+        // starting with the word.
         TransactionNotice
     } else if anywhere(&[
         "Vi endrer renten",
@@ -201,13 +226,26 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
     let found = lines.iter().find_map(|line| {
         let mut patterns = dated.iter().chain(match bank {
             Bank::Dnb => DNB.iter(),
-            Bank::N26 | Bank::Dkb => [].iter(),
+            Bank::N26 | Bank::Dkb | Bank::IngDiba => [].iter(),
         });
         patterns
             .find_map(|pattern| pattern.captures(line))
             .and_then(|captures| iso_date(&captures[1]))
     });
     found.or_else(|| vps_date(lines))
+}
+
+/// The day the name of a document's file gives: at its end, as ING Diba
+/// names its downloads, "Information_20161215.pdf" or
+/// "Persoenliche_Nachricht_20221028_2.pdf"; or at its start, as the owner
+/// names files, "2022-11-06 Selbstauskunft.pdf".
+fn file_date(file: &str) -> Option<String> {
+    static NAMED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(\d{4}-\d{2}-\d{2})[ _]|_(\d{8})(?:_\d+)?\.pdf$")
+            .expect("a valid pattern")
+    });
+    let captures = NAMED.captures(file)?;
+    iso_date(captures.iter().skip(1).flatten().next()?.as_str())
 }
 
 /// The day a depot report shows the holdings of, if it gives none it was
@@ -251,11 +289,12 @@ fn vps_date(lines: &[&str]) -> Option<String> {
 
 /// The last day of the year a tax summary covers: "Årsoppgave for 2022",
 /// "ÅRSOPPGAVE 2023", "Års- og realisasjonsoppgave pr. 31.12.2024",
-/// "für das Kalenderjahr 2016".
+/// "für das Kalenderjahr 2016", "Erträgnisaufstellung für das Jahr 2021",
+/// and "für den Zeitraum 01.01.2022 - 11.11.2022" for a year not whole.
 fn year_end(lines: &[&str]) -> Option<String> {
     static YEAR: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"^(?:Årsoppgave(?: for| verdipapirer)?|ÅRSOPPGAVE|BEHOLDNINGSOPPGAVE) (\d{4})\b|^Års- og realisasjonsoppgave pr\. \d{2}\.\d{2}\.(\d{4})|Kalenderjahr (\d{4})\b",
+            r"^(?:Årsoppgave(?: for| verdipapirer)?|ÅRSOPPGAVE|BEHOLDNINGSOPPGAVE) (\d{4})\b|^Års- og realisasjonsoppgave pr\. \d{2}\.\d{2}\.(\d{4})|Kalenderjahr (\d{4})\b|Erträgnisaufstellung für das Jahr (\d{4})\b|für den Zeitraum \d{2}\.\d{2}\.(\d{4}) - ",
         )
         .expect("a valid pattern")
     });
@@ -321,6 +360,9 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
     static OWN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)deres konto\s*:\s*(\d{4}\.\d{2}\.\d{5})\b").expect("a valid pattern")
     });
+    if bank == Bank::IngDiba {
+        return ing_diba_account(lines);
+    }
     if bank == Bank::Dnb
         && let Some(own) = lines.iter().find_map(|line| OWN.captures(line))
     {
@@ -341,7 +383,8 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
                     iban: None,
                 })
                 .collect(),
-            Bank::N26 | Bank::Dkb => IBAN
+            // ING Diba's are read before, by ing_diba_account.
+            Bank::N26 | Bank::Dkb | Bank::IngDiba => IBAN
                 .captures_iter(line)
                 .map(|c| AccountNumber {
                     number: c[1].to_string(),
@@ -362,6 +405,39 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
     }
 }
 
+/// The account an ING Diba document is about: the depot, for any document
+/// that names it ("Direkt-Depot Nr.: 1234567890"), though its settlements
+/// name the account the money went to as well; else the only IBAN it names,
+/// printed in groups ("DE12 5001 0517 0123 4567 89") or not.
+fn ing_diba_account(lines: &[&str]) -> Option<AccountNumber> {
+    static DEPOT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"Direkt-Depot (?:Nr\.:?|Nummer) (\d{10})\b").expect("a valid pattern")
+    });
+    static IBAN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\b(DE\d{2}(?: ?\d{4}){4} ?\d{2})\b").expect("a valid pattern")
+    });
+    if let Some(depot) = lines.iter().find_map(|line| DEPOT.captures(line)) {
+        return Some(AccountNumber {
+            number: depot[1].to_string(),
+            iban: None,
+        });
+    }
+    let mut ibans: Vec<String> = lines
+        .iter()
+        .flat_map(|line| IBAN.captures_iter(line))
+        .map(|c| c[1].replace(' ', ""))
+        .collect();
+    ibans.sort();
+    ibans.dedup();
+    match <[_; 1]>::try_from(ibans) {
+        Ok([only]) => Some(AccountNumber {
+            number: only.clone(),
+            iban: Some(only),
+        }),
+        Err(_) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,6 +452,42 @@ mod tests {
         assert_eq!(iso_date("20251203").as_deref(), Some("2025-12-03"));
         assert_eq!(iso_date("31.02.2025"), None);
         assert_eq!(iso_date("12. Brumaire 2025"), None);
+    }
+
+    /// What `lines` of ING Diba, filed as `file`, are read as.
+    fn read_as_ing_diba(lines: &[&str], file: &str) -> Option<(String, DocumentType)> {
+        let mut all = lines.to_vec();
+        all.push("ING-DiBa AG · Theodor-Heuss-Allee 2 · 60486 Frankfurt am Main");
+        recognize(&all, file).map(|read| (read.date, read.document_type))
+    }
+
+    #[test]
+    fn a_settlement_headed_vorabpauschale_is_a_transaction_notice_a_letter_about_it_is_not() {
+        assert_eq!(
+            read_as_ing_diba(&["Vorabpauschale", "Datum: 28.01.2022"], "x.pdf"),
+            Some(("2022-01-28".into(), DocumentType::TransactionNotice))
+        );
+        assert_eq!(
+            read_as_ing_diba(
+                &["Vorabpauschale:", "Ab 2018 wird sie jährlich ermittelt."],
+                "Information_20181113.pdf"
+            ),
+            Some(("2018-11-13".into(), DocumentType::Letter))
+        );
+    }
+
+    #[test]
+    fn a_tax_summary_of_part_of_a_year_is_dated_at_that_years_end() {
+        assert_eq!(
+            read_as_ing_diba(
+                &[
+                    "Steuerbescheinigung",
+                    "werden für den Zeitraum 01.01.2022 - 11.11.2022 folgende",
+                ],
+                "Jahressteuerbescheinigung_20230306.pdf"
+            ),
+            Some(("2022-12-31".into(), DocumentType::TaxSummary))
+        );
     }
 
     #[test]

@@ -1,0 +1,26 @@
+Wertpapierabrechnung Kauf aus Sparplan
+Ordernummer 100000001.001
+ISIN (WKN) LU0000000001 (A00001)
+Wertpapierbezeichnung Beispiel Fonds
+Inhaber-Anteile A o.N.
+Nominale Stück 0,48952
+Kurs EUR 612,8452
+Handelsplatz Fondsgesellsch.Ausl.
+Ausführungstag 15.02.2016
+Kurswert EUR 300,00
+Endbetrag zu Ihren Lasten EUR 300,00
+Abrechnungs-IBAN DE34 5001 0517 0987 6543 21
+Valuta 18.02.2016
+Weitere steuerliche Informationen entnehmen Sie bitte der Rückseite.
+Mehr Infos www.ing-diba.de/handeln
+Depotinhaber: Max Mustermann
+Direkt-Depot Nr.: 1234567890
+Datum: 16.02.2016
+Seite: 1 von 2
+Herrn
+Max Mustermann
+Musterstr. 1
+12345 Musterstadt
+ING-DiBa AG 60628 Frankfurt am Main
+ING-DiBa AG · Theodor-Heuss-Allee 2 · 60486 Frankfurt am Main · Sitz: Frankfurt am Main · AG Frankfurt am Main HRB 7727
+Internet: www.ing-diba.de · E-Mail: info@ing-diba.de · BIC: INGDDEFFXXX · Mitglied im Einlagensicherungsfonds

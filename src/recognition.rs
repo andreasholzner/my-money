@@ -1,8 +1,8 @@
 //! Recognizing an uploaded PDF (US-18): which bank's statement it is, of
 //! which account and for which period, read from the text the PDF holds;
 //! or which bank's other document, of which account, date and type (US-21).
-//! Documents of DNB, N26 and DKB (statements in both its layouts) for now;
-//! anything else is not recognized.
+//! Documents of DNB, N26, DKB (statements in both its layouts) and ING Diba
+//! (US-79, US-84); anything else is not recognized.
 
 mod bank_document;
 
@@ -14,6 +14,7 @@ pub enum Bank {
     Dnb,
     N26,
     Dkb,
+    IngDiba,
 }
 
 /// A document, as recognized.
@@ -56,12 +57,13 @@ impl Bank {
             Bank::Dnb => "dnb-1",
             Bank::N26 => "n26-1",
             Bank::Dkb => "dkb-1",
+            Bank::IngDiba => "ing-diba-1",
         }
     }
 
     /// The bank whose name, as the app shows it, is `name`.
     pub fn named(name: &str) -> Option<Bank> {
-        [Bank::Dnb, Bank::N26, Bank::Dkb]
+        [Bank::Dnb, Bank::N26, Bank::Dkb, Bank::IngDiba]
             .into_iter()
             .find(|bank| bank.name() == name)
     }
@@ -72,29 +74,36 @@ impl Bank {
             Bank::Dnb => "DNB",
             Bank::N26 => "N26",
             Bank::Dkb => "DKB",
+            // As KMyMoney names the bank, and so the ledger.
+            Bank::IngDiba => "ING Diba",
         }
     }
 }
 
-/// The statement or bank document `pdf` is, if the app recognizes it.
-/// Anything that is not a PDF, or one it cannot read, is not recognized
-/// either.
-pub fn recognize(pdf: &[u8]) -> Option<Recognized> {
+/// The statement or bank document `pdf` is, if the app recognizes it; `file`
+/// is the name of its file, which dates a bank document that prints no date
+/// of its own (US-79). Anything that is not a PDF, or one it cannot read, is
+/// not recognized either.
+pub fn recognize(pdf: &[u8], file: &str) -> Option<Recognized> {
     let text = text_of(pdf)?;
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
-    match dnb(&lines).or_else(|| n26(&lines)).or_else(|| dkb(&lines)) {
+    let statement = dnb(&lines)
+        .or_else(|| n26(&lines))
+        .or_else(|| dkb(&lines))
+        .or_else(|| ing_diba(&lines));
+    match statement {
         Some(statement) => Some(Recognized::Statement(statement)),
-        None => bank_document::recognize(&lines).map(Recognized::BankDocument),
+        None => bank_document::recognize(&lines, file).map(Recognized::BankDocument),
     }
 }
 
 /// The statement `pdf` is, if the app recognizes it as one.
 pub fn recognize_statement(pdf: &[u8]) -> Option<Statement> {
-    match recognize(pdf)? {
+    match recognize(pdf, "")? {
         Recognized::Statement(statement) => Some(statement),
         Recognized::BankDocument(_) => None,
     }
@@ -269,27 +278,94 @@ fn dkb(lines: &[&str]) -> Option<Statement> {
     })
 }
 
+/// ING Diba's statement, of the Girokonto or the Extra-Konto: "Girokonto
+/// Nummer 0123456789" with its heading on the next line, "Kontoauszug Oktober
+/// 2018" for a month, "Kontoauszug 2014" for a year, or "Kontoauszug" alone
+/// for the last one before the account was closed, which runs from its
+/// month's first day up to its date. The date, "Datum 31.10.2018", the
+/// opening balance, "Alter Saldo 0,00 Euro", and the IBAN, "IBAN DE12 5001
+/// …", stand in the box beside the address.
+fn ing_diba(lines: &[&str]) -> Option<Statement> {
+    if !lines.iter().any(|l| l.contains("INGDDEFFXXX")) {
+        return None;
+    }
+    let at = lines.iter().position(|l| {
+        (l.starts_with("Girokonto Nummer") || l.starts_with("Extra-Konto Nummer"))
+            && l.split_whitespace().count() == 3
+    })?;
+    let number = lines[at].split_whitespace().last()?.to_string();
+    let heading = lines.get(at + 1)?.strip_prefix("Kontoauszug")?.trim();
+    let issued = date(after(lines, "Datum")?)?;
+    let iban = iban(after(lines, "IBAN")?)?;
+    let opening = after(lines, "Alter Saldo")
+        .and_then(|balance| balance.strip_suffix("Euro"))
+        .and_then(amount)
+        .map(|amount| Money {
+            currency: "EUR".into(),
+            amount,
+        });
+    let issued_on = time::Date::parse(&issued, ISO).ok()?;
+    let (start, end) = match heading.split_whitespace().collect::<Vec<_>>()[..] {
+        [month, year] => {
+            let month = time::Month::try_from(german_month(month)?).ok()?;
+            let year: i32 = year.parse().ok()?;
+            (
+                time::Date::from_calendar_date(year, month, 1).ok()?,
+                time::Date::from_calendar_date(year, month, month.length(year)).ok()?,
+            )
+        }
+        [year] => {
+            let year: i32 = year.parse().ok()?;
+            (
+                time::Date::from_calendar_date(year, time::Month::January, 1).ok()?,
+                time::Date::from_calendar_date(year, time::Month::December, 31).ok()?,
+            )
+        }
+        [] => (issued_on.replace_day(1).ok()?, issued_on),
+        _ => return None,
+    };
+    Some(Statement {
+        bank: Bank::IngDiba,
+        number,
+        iban,
+        period: Period {
+            start: Some(start.format(ISO).ok()?),
+            end: end.format(ISO).ok()?,
+        },
+        opening,
+        issued,
+    })
+}
+
+/// A month's number by its German name.
+fn german_month(name: &str) -> Option<u8> {
+    GERMAN_MONTHS
+        .iter()
+        .position(|m| *m == name)
+        .map(|index| index as u8 + 1)
+}
+
+const GERMAN_MONTHS: [&str; 12] = [
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
+];
+
 /// A date written out the German way, "5. Oktober 2023", as `YYYY-MM-DD`;
 /// `None` if `text` is anything else.
 fn german_date(text: &str) -> Option<String> {
-    const MONTHS: [&str; 12] = [
-        "Januar",
-        "Februar",
-        "März",
-        "April",
-        "Mai",
-        "Juni",
-        "Juli",
-        "August",
-        "September",
-        "Oktober",
-        "November",
-        "Dezember",
-    ];
     let mut words = text.split_whitespace();
     let day: u8 = words.next()?.strip_suffix('.')?.parse().ok()?;
-    let month = words.next()?;
-    let month = MONTHS.iter().position(|m| *m == month)? as u8 + 1;
+    let month = german_month(words.next()?)?;
     let year: i32 = words.next()?.parse().ok()?;
     if words.next().is_some() {
         return None;
@@ -541,6 +617,44 @@ mod tests {
     }
 
     #[test]
+    fn an_ing_diba_girokonto_statement_is_of_the_month_it_is_headed_with() {
+        assert_eq!(
+            recognize_statement(&sample("ing-giro")),
+            Some(Statement {
+                bank: Bank::IngDiba,
+                number: "0123456789".into(),
+                iban: "DE12500105170123456789".into(),
+                period: period("2021-02-01", "2021-02-28"),
+                opening: Some(money("EUR", 1_500_00)),
+                issued: "2021-02-26".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn an_ing_diba_extra_konto_statement_is_of_the_year_it_is_headed_with() {
+        assert_eq!(
+            recognize_statement(&sample("ing-extra")),
+            Some(Statement {
+                bank: Bank::IngDiba,
+                number: "0987654321".into(),
+                iban: "DE34500105170987654321".into(),
+                period: period("2023-01-01", "2023-12-31"),
+                opening: Some(money("EUR", 1_000_00)),
+                issued: "2023-12-29".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn the_last_ing_diba_statement_of_a_closed_account_runs_up_to_its_date() {
+        assert_eq!(
+            recognize_statement(&sample("ing-giro-closed")).map(|s| s.period),
+            Some(period("2022-12-01", "2022-12-30"))
+        );
+    }
+
+    #[test]
     fn a_statement_is_issued_on_the_date_it_prints_or_else_on_its_periods_last_day() {
         let issued = |name: &str| recognize_statement(&sample(name)).map(|s| s.issued);
         // DNB's "Dato", N26's "Erstellt am", DKB's letter date.
@@ -555,7 +669,7 @@ mod tests {
 
     /// What the app reads of the sample bank document `name`.
     fn read_bank_document(name: &str) -> (Bank, Option<String>, String, DocumentType) {
-        match recognize(&document_sample(name)) {
+        match recognize(&document_sample(name), &format!("{name}.pdf")) {
             Some(Recognized::BankDocument(read)) => (
                 read.bank,
                 read.account.map(|account| account.number),
@@ -632,6 +746,63 @@ mod tests {
                 "2024-07-10",
                 Letter,
             ),
+            // Of the depot, not of the account the money is paid from.
+            (
+                "ing-trade-settlement",
+                Bank::IngDiba,
+                some("1234567890"),
+                "2016-02-16",
+                TransactionNotice,
+            ),
+            (
+                "ing-income-settlement",
+                Bank::IngDiba,
+                some("1234567890"),
+                "2022-01-05",
+                TransactionNotice,
+            ),
+            (
+                "ing-depot-report",
+                Bank::IngDiba,
+                some("1234567890"),
+                "2019-07-13",
+                DepotReport,
+            ),
+            (
+                "ing-cost-statement",
+                Bank::IngDiba,
+                some("1234567890"),
+                "2021-03-11",
+                FeeStatement,
+            ),
+            (
+                "ing-cancellation",
+                Bank::IngDiba,
+                some("1234567890"),
+                "2016-04-19",
+                TransactionNotice,
+            ),
+            (
+                "ing-tax-certificate",
+                Bank::IngDiba,
+                None,
+                "2021-12-31",
+                TaxSummary,
+            ),
+            (
+                "ing-fee-statement",
+                Bank::IngDiba,
+                some("DE12500105170123456789"),
+                "2020-12-31",
+                FeeStatement,
+            ),
+            (
+                "ing-income-summary",
+                Bank::IngDiba,
+                None,
+                "2021-12-31",
+                TaxSummary,
+            ),
         ];
         for (name, bank, account, date, document_type) in cases {
             assert_eq!(
@@ -643,28 +814,71 @@ mod tests {
     }
 
     #[test]
+    fn a_bank_document_that_prints_no_date_is_dated_by_its_file_name() {
+        let letter = document_sample("ing-letter");
+        let read = |file: &str| match recognize(&letter, file) {
+            Some(Recognized::BankDocument(read)) => Some((read.date, read.document_type)),
+            _ => None,
+        };
+        // As ING Diba's downloads are named, or as the owner names files.
+        assert_eq!(
+            read("Information_20161215.pdf"),
+            Some(("2016-12-15".into(), DocumentType::Letter))
+        );
+        assert_eq!(
+            read("Persoenliche_Nachricht_20221028_2.pdf"),
+            Some(("2022-10-28".into(), DocumentType::Letter))
+        );
+        assert_eq!(
+            read("2022-11-06 Selbstauskunft.pdf"),
+            Some(("2022-11-06".into(), DocumentType::Letter))
+        );
+        // A name with no date, or one that is no day, leaves it unrecognized.
+        assert_eq!(read("agb-girokonto.pdf"), None);
+        assert_eq!(read("Information_20161315.pdf"), None);
+    }
+
+    #[test]
+    fn an_ing_diba_statement_that_cannot_be_read_is_no_bank_document() {
+        let text = std::fs::read_to_string(format!(
+            "{}/testdata/statements/ing-giro.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with("IBAN")).collect();
+        assert_eq!(ing_diba(&lines), None);
+        assert_eq!(
+            bank_document::recognize(&lines, "Kontoauszug_20210301.pdf"),
+            None
+        );
+    }
+
+    #[test]
     fn a_credit_card_statement_is_no_bank_document() {
-        assert_eq!(recognize(&document_sample("dkb-credit-card")), None);
+        assert_eq!(
+            recognize(&document_sample("dkb-credit-card"), "dkb-credit-card.pdf"),
+            None
+        );
     }
 
     #[test]
     fn a_statement_is_recognized_as_a_statement_not_as_a_bank_document() {
         assert!(matches!(
-            recognize(&sample("dnb-current")),
+            recognize(&sample("dnb-current"), "dnb-current.pdf"),
             Some(Recognized::Statement(_))
         ));
     }
 
     #[test]
     fn anything_else_is_not_recognized() {
-        assert_eq!(recognize(b"not a PDF at all"), None);
-        assert_eq!(recognize(b"%PDF-1.4 cut short"), None);
+        assert_eq!(recognize(b"not a PDF at all", "x_20250101.pdf"), None);
+        assert_eq!(recognize(b"%PDF-1.4 cut short", "x_20250101.pdf"), None);
         // A PDF, but no statement: the generator's own description.
         let letter = std::fs::read(format!(
             "{}/testdata/documents/letter.pdf",
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap();
-        assert_eq!(recognize(&letter), None);
+        assert_eq!(recognize(&letter, "letter.pdf"), None);
     }
 }

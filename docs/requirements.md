@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-79 and US-63, then US-9 and US-10                                                           | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-79 with US-84–US-89, and US-63, then US-9 and US-10                                          | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -39,91 +39,97 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 Stories are grouped by the part of the workflow they are about; a story's ID never changes.
 
-| ID                                                           | State | Story                                       | Area                              |
-|--------------------------------------------------------------|-------|---------------------------------------------|-----------------------------------|
-| [US-1](#us-1--deploy-the-app-to-flyio)                       | ✅    | Deploy the app to Fly.io                    | [Platform](#platform)             |
-| [US-2](#us-2--log-in-with-a-password)                        | ✅    | Log in with a password                      | [Platform](#platform)             |
-| [US-3](#us-3--second-factor-with-totp)                       | ✅    | Second factor with TOTP                     | [Platform](#platform)             |
-| [US-4](#us-4--recovery-codes)                                | ✅    | Recovery codes                              | [Platform](#platform)             |
-| [US-5](#us-5--stay-logged-in-per-device)                     | ✅    | Stay logged in per device                   | [Platform](#platform)             |
-| [US-6](#us-6--use-the-app-on-the-phone)                      | ✅    | Use the app on the phone                    | [Platform](#platform)             |
-| [US-7](#us-7--switch-between-german-and-norwegian)           | ✅    | Switch between German and Norwegian         | [Platform](#platform)             |
-| [US-8](#us-8--backup-endpoint)                               | ✅    | Backup endpoint                             | [Platform](#platform)             |
-| [US-9](#us-9--open-format-export-in-the-backup)              | 📋    | Open-format export in the backup            | [Platform](#platform)             |
-| [US-10](#us-10--backup-binary-on-the-notebook)               | 📋    | Backup binary on the notebook               | [Platform](#platform)             |
-| [US-11](#us-11--things-to-do)                                | ✅    | Things to do                                | [Platform](#platform)             |
-| [US-12](#us-12--remind-of-an-overdue-backup)                 | ✅    | Remind of an overdue backup                 | [Platform](#platform)             |
-| [US-13](#us-13--convert-kmymoney-accounts-and-transactions)  | ✅    | Convert KMyMoney accounts and transactions  | [History](#history)               |
-| [US-14](#us-14--categories-in-german-and-norwegian)          | ✅    | Categories in German and Norwegian          | [History](#history)               |
-| [US-15](#us-15--map-kmymoneys-categories)                    | ✅    | Map KMyMoney's categories                   | [History](#history)               |
-| [US-16](#us-16--browse-accounts-and-transactions)            | ✅    | Browse accounts and transactions            | [History](#history)               |
-| [US-17](#us-17--upload-statements-in-a-batch)                | ✅    | Upload statements in a batch                | [Statements](#statements)         |
-| [US-18](#us-18--recognize-uploaded-documents)                | ✅    | Recognize uploaded documents                | [Statements](#statements)         |
-| [US-19](#us-19--ask-when-recognition-fails)                  | ✅    | Ask when recognition fails                  | [Statements](#statements)         |
-| [US-20](#us-20--statement-archive)                           | ✅    | Statement archive                           | [Statements](#statements)         |
-| [US-21](#us-21--file-bank-documents)                         | ✅    | File bank documents                         | [Statements](#statements)         |
-| [US-22](#us-22--refile-a-document)                           | ✅    | Refile a document                           | [Statements](#statements)         |
-| [US-23](#us-23--import-dnb-current-account-statements)       | ✅    | Import DNB current account statements       | [Statements](#statements)         |
-| [US-24](#us-24--import-dnb-savings-account-statements)       | ✅    | Import DNB savings account statements       | [Statements](#statements)         |
-| [US-25](#us-25--import-n26-statements)                       | ✅    | Import N26 statements                       | [Statements](#statements)         |
-| [US-26](#us-26--import-dkb-statements)                       | ✅    | Import DKB statements                       | [Statements](#statements)         |
-| [US-27](#us-27--import-a-statement-only-once)                | ✅    | Import a statement only once                | [Statements](#statements)         |
-| [US-28](#us-28--re-import-after-an-importer-fix)             | ✅    | Re-import after an importer fix             | [Statements](#statements)         |
-| [US-29](#us-29--check-the-importers-against-kmymoney)        | ✅    | Check the importers against KMyMoney        | [Statements](#statements)         |
-| [US-30](#us-30--show-missing-statements)                     | ✅    | Show missing statements                     | [Statements](#statements)         |
-| [US-31](#us-31--check-a-statements-completeness)             | ✅    | Check a statement's completeness            | [Reconciliation](#reconciliation) |
-| [US-32](#us-32--check-continuity-between-statements)         | ✅    | Check continuity between statements         | [Reconciliation](#reconciliation) |
-| [US-33](#us-33--check-the-first-statement-against-kmymoney)  | ✅    | Check the first statement against KMyMoney  | [Reconciliation](#reconciliation) |
-| [US-34](#us-34--flag-unreconciled-statements)                | ✅    | Flag unreconciled statements                | [Reconciliation](#reconciliation) |
-| [US-35](#us-35--derive-the-payee-from-the-statement-text)    | ✅    | Derive the payee from the statement text    | [Categorizing](#categorizing)     |
-| [US-36](#us-36--look-through-intermediaries)                 | ✅    | Look through intermediaries                 | [Categorizing](#categorizing)     |
-| [US-37](#us-37--rename-and-merge-payees)                     | ✅    | Rename and merge payees                     | [Categorizing](#categorizing)     |
-| [US-38](#us-38--categorize-unambiguous-payees-automatically) | ✅    | Categorize unambiguous payees automatically | [Categorizing](#categorizing)     |
-| [US-39](#us-39--propose-a-category)                          | ✅    | Propose a category                          | [Categorizing](#categorizing)     |
-| [US-40](#us-40--to-review-list)                              | ✅    | To-review list                              | [Categorizing](#categorizing)     |
-| [US-41](#us-41--set-a-category-with-taps)                    | ✅    | Set a category with taps                    | [Categorizing](#categorizing)     |
-| [US-42](#us-42--split-a-transaction)                         | ✅    | Split a transaction                         | [Categorizing](#categorizing)     |
-| [US-43](#us-43--create-and-rename-categories)                | ✅    | Create and rename categories                | [Categorizing](#categorizing)     |
-| [US-44](#us-44--match-transfers-in-one-currency)             | ✅    | Match transfers in one currency             | [Transfers](#transfers)           |
-| [US-45](#us-45--exchange-rates-on-demand)                    | ✅    | Exchange rates on demand                    | [Transfers](#transfers)           |
-| [US-46](#us-46--match-transfers-between-currencies)          | ✅    | Match transfers between currencies          | [Transfers](#transfers)           |
-| [US-47](#us-47--review-proposed-transfers)                   | ✅    | Review proposed transfers                   | [Transfers](#transfers)           |
-| [US-48](#us-48--open-transfers)                              | ✅    | Open transfers                              | [Transfers](#transfers)           |
-| [US-49](#us-49--record-the-exchange-cost)                    | 🚫    | Record the exchange cost                    | [Transfers](#transfers)           |
-| [US-50](#us-50--spending-by-category)                        | 📋    | Spending by category                        | [Looking back](#looking-back)     |
-| [US-51](#us-51--drill-down-into-a-category)                  | 📋    | Drill down into a category                  | [Looking back](#looking-back)     |
-| [US-52](#us-52--category-trends)                             | 📋    | Category trends                             | [Looking back](#looking-back)     |
-| [US-53](#us-53--switch-the-reporting-currency)               | 📋    | Switch the reporting currency               | [Looking back](#looking-back)     |
-| [US-54](#us-54--convert-kmymoney-securities)                 | 🚫    | Convert KMyMoney securities                 | [Securities](#securities)         |
-| [US-55](#us-55--import-vps-statements)                       | 📋    | Import VPS statements                       | [Securities](#securities)         |
-| [US-56](#us-56--import-union-investment-statements)          | 📋    | Import Union Investment statements          | [Securities](#securities)         |
-| [US-57](#us-57--holdings-with-fifo-cost-basis)               | 📋    | Holdings with FIFO cost basis               | [Securities](#securities)         |
-| [US-58](#us-58--prices-from-statements)                      | 📋    | Prices from statements                      | [Securities](#securities)         |
-| [US-59](#us-59--prices-on-demand)                            | 📋    | Prices on demand                            | [Securities](#securities)         |
-| [US-60](#us-60--enter-a-price-by-hand)                       | 📋    | Enter a price by hand                       | [Securities](#securities)         |
-| [US-61](#us-61--table-of-all-securities)                     | 📋    | Table of all securities                     | [Securities](#securities)         |
-| [US-62](#us-62--securities-as-a-graph)                       | 📋    | Securities as a graph                       | [Securities](#securities)         |
-| [US-63](#us-63--import-statements-from-inactive-banks)       | 📋    | Import statements from inactive banks       | [Statements](#statements)         |
-| [US-64](#us-64--check-the-årsoppgave)                        | ⏳    | Check the årsoppgave                        | [Statements](#statements)         |
-| [US-65](#us-65--tax-figures)                                 | ⏳    | Tax figures                                 | [Securities](#securities)         |
-| [US-66](#us-66--log-in-with-a-passkey)                       | ⏳    | Log in with a passkey                       | [Platform](#platform)             |
-| [US-67](#us-67--richer-visualizations)                       | ⏳    | Richer visualizations                       | [Looking back](#looking-back)     |
-| [US-68](#us-68--budgets)                                     | ⏳    | Budgets                                     | [Looking back](#looking-back)     |
-| [US-69](#us-69--holdings-in-the-beancount-export)            | 📋    | Holdings in the beancount export            | [Securities](#securities)         |
-| [US-70](#us-70--overview-of-my-finances)                     | ✅    | Overview of my finances                     | [Looking back](#looking-back)     |
-| [US-71](#us-71--search-all-transactions)                     | ⏳    | Search all transactions                     | [Looking back](#looking-back)     |
-| [US-72](#us-72--menu-in-the-header)                          | ✅    | Menu in the header                          | [Platform](#platform)             |
-| [US-73](#us-73--expand-only-transactions-with-details)       | ✅    | Expand only transactions with details       | [History](#history)               |
-| [US-74](#us-74--wider-transaction-rows-on-the-desktop)       | ✅    | Wider transaction rows on the desktop       | [History](#history)               |
-| [US-75](#us-75--overview-ordered-by-recent-activity)         | ✅    | Overview ordered by recent activity         | [Looking back](#looking-back)     |
-| [US-76](#us-76--net-worth-only-in-currencies-in-use)         | ✅    | Net worth only in currencies in use         | [Looking back](#looking-back)     |
-| [US-77](#us-77--reload-into-a-new-deployment)                | ✅    | Reload into a new deployment                | [Platform](#platform)             |
-| [US-78](#us-78--remind-of-commits-not-deployed)              | ✅    | Remind of commits not deployed              | [Platform](#platform)             |
-| [US-79](#us-79--recognize-documents-of-all-banks)            | 📋    | Recognize documents of all banks            | [Statements](#statements)         |
-| [US-80](#us-80--accounts-without-imported-statements)        | ✅    | Accounts without imported statements        | [Transfers](#transfers)           |
-| [US-81](#us-81--import-bhw-statements)                       | ⏳    | Import BHW statements                       | [Statements](#statements)         |
-| [US-82](#us-82--import-minveo-statements)                    | 📋    | Import Minveo statements                    | [Securities](#securities)         |
-| [US-83](#us-83--generic-payees)                              | ✅    | Generic payees                              | [Categorizing](#categorizing)     |
+| ID                                                            | State | Story                                        | Area                              |
+|---------------------------------------------------------------|-------|----------------------------------------------|-----------------------------------|
+| [US-1](#us-1--deploy-the-app-to-flyio)                        | ✅    | Deploy the app to Fly.io                     | [Platform](#platform)             |
+| [US-2](#us-2--log-in-with-a-password)                         | ✅    | Log in with a password                       | [Platform](#platform)             |
+| [US-3](#us-3--second-factor-with-totp)                        | ✅    | Second factor with TOTP                      | [Platform](#platform)             |
+| [US-4](#us-4--recovery-codes)                                 | ✅    | Recovery codes                               | [Platform](#platform)             |
+| [US-5](#us-5--stay-logged-in-per-device)                      | ✅    | Stay logged in per device                    | [Platform](#platform)             |
+| [US-6](#us-6--use-the-app-on-the-phone)                       | ✅    | Use the app on the phone                     | [Platform](#platform)             |
+| [US-7](#us-7--switch-between-german-and-norwegian)            | ✅    | Switch between German and Norwegian          | [Platform](#platform)             |
+| [US-8](#us-8--backup-endpoint)                                | ✅    | Backup endpoint                              | [Platform](#platform)             |
+| [US-9](#us-9--open-format-export-in-the-backup)               | 📋    | Open-format export in the backup             | [Platform](#platform)             |
+| [US-10](#us-10--backup-binary-on-the-notebook)                | 📋    | Backup binary on the notebook                | [Platform](#platform)             |
+| [US-11](#us-11--things-to-do)                                 | ✅    | Things to do                                 | [Platform](#platform)             |
+| [US-12](#us-12--remind-of-an-overdue-backup)                  | ✅    | Remind of an overdue backup                  | [Platform](#platform)             |
+| [US-13](#us-13--convert-kmymoney-accounts-and-transactions)   | ✅    | Convert KMyMoney accounts and transactions   | [History](#history)               |
+| [US-14](#us-14--categories-in-german-and-norwegian)           | ✅    | Categories in German and Norwegian           | [History](#history)               |
+| [US-15](#us-15--map-kmymoneys-categories)                     | ✅    | Map KMyMoney's categories                    | [History](#history)               |
+| [US-16](#us-16--browse-accounts-and-transactions)             | ✅    | Browse accounts and transactions             | [History](#history)               |
+| [US-17](#us-17--upload-statements-in-a-batch)                 | ✅    | Upload statements in a batch                 | [Statements](#statements)         |
+| [US-18](#us-18--recognize-uploaded-documents)                 | ✅    | Recognize uploaded documents                 | [Statements](#statements)         |
+| [US-19](#us-19--ask-when-recognition-fails)                   | ✅    | Ask when recognition fails                   | [Statements](#statements)         |
+| [US-20](#us-20--statement-archive)                            | ✅    | Statement archive                            | [Statements](#statements)         |
+| [US-21](#us-21--file-bank-documents)                          | ✅    | File bank documents                          | [Statements](#statements)         |
+| [US-22](#us-22--refile-a-document)                            | ✅    | Refile a document                            | [Statements](#statements)         |
+| [US-23](#us-23--import-dnb-current-account-statements)        | ✅    | Import DNB current account statements        | [Statements](#statements)         |
+| [US-24](#us-24--import-dnb-savings-account-statements)        | ✅    | Import DNB savings account statements        | [Statements](#statements)         |
+| [US-25](#us-25--import-n26-statements)                        | ✅    | Import N26 statements                        | [Statements](#statements)         |
+| [US-26](#us-26--import-dkb-statements)                        | ✅    | Import DKB statements                        | [Statements](#statements)         |
+| [US-27](#us-27--import-a-statement-only-once)                 | ✅    | Import a statement only once                 | [Statements](#statements)         |
+| [US-28](#us-28--re-import-after-an-importer-fix)              | ✅    | Re-import after an importer fix              | [Statements](#statements)         |
+| [US-29](#us-29--check-the-importers-against-kmymoney)         | ✅    | Check the importers against KMyMoney         | [Statements](#statements)         |
+| [US-30](#us-30--show-missing-statements)                      | ✅    | Show missing statements                      | [Statements](#statements)         |
+| [US-31](#us-31--check-a-statements-completeness)              | ✅    | Check a statement's completeness             | [Reconciliation](#reconciliation) |
+| [US-32](#us-32--check-continuity-between-statements)          | ✅    | Check continuity between statements          | [Reconciliation](#reconciliation) |
+| [US-33](#us-33--check-the-first-statement-against-kmymoney)   | ✅    | Check the first statement against KMyMoney   | [Reconciliation](#reconciliation) |
+| [US-34](#us-34--flag-unreconciled-statements)                 | ✅    | Flag unreconciled statements                 | [Reconciliation](#reconciliation) |
+| [US-35](#us-35--derive-the-payee-from-the-statement-text)     | ✅    | Derive the payee from the statement text     | [Categorizing](#categorizing)     |
+| [US-36](#us-36--look-through-intermediaries)                  | ✅    | Look through intermediaries                  | [Categorizing](#categorizing)     |
+| [US-37](#us-37--rename-and-merge-payees)                      | ✅    | Rename and merge payees                      | [Categorizing](#categorizing)     |
+| [US-38](#us-38--categorize-unambiguous-payees-automatically)  | ✅    | Categorize unambiguous payees automatically  | [Categorizing](#categorizing)     |
+| [US-39](#us-39--propose-a-category)                           | ✅    | Propose a category                           | [Categorizing](#categorizing)     |
+| [US-40](#us-40--to-review-list)                               | ✅    | To-review list                               | [Categorizing](#categorizing)     |
+| [US-41](#us-41--set-a-category-with-taps)                     | ✅    | Set a category with taps                     | [Categorizing](#categorizing)     |
+| [US-42](#us-42--split-a-transaction)                          | ✅    | Split a transaction                          | [Categorizing](#categorizing)     |
+| [US-43](#us-43--create-and-rename-categories)                 | ✅    | Create and rename categories                 | [Categorizing](#categorizing)     |
+| [US-44](#us-44--match-transfers-in-one-currency)              | ✅    | Match transfers in one currency              | [Transfers](#transfers)           |
+| [US-45](#us-45--exchange-rates-on-demand)                     | ✅    | Exchange rates on demand                     | [Transfers](#transfers)           |
+| [US-46](#us-46--match-transfers-between-currencies)           | ✅    | Match transfers between currencies           | [Transfers](#transfers)           |
+| [US-47](#us-47--review-proposed-transfers)                    | ✅    | Review proposed transfers                    | [Transfers](#transfers)           |
+| [US-48](#us-48--open-transfers)                               | ✅    | Open transfers                               | [Transfers](#transfers)           |
+| [US-49](#us-49--record-the-exchange-cost)                     | 🚫    | Record the exchange cost                     | [Transfers](#transfers)           |
+| [US-50](#us-50--spending-by-category)                         | 📋    | Spending by category                         | [Looking back](#looking-back)     |
+| [US-51](#us-51--drill-down-into-a-category)                   | 📋    | Drill down into a category                   | [Looking back](#looking-back)     |
+| [US-52](#us-52--category-trends)                              | 📋    | Category trends                              | [Looking back](#looking-back)     |
+| [US-53](#us-53--switch-the-reporting-currency)                | 📋    | Switch the reporting currency                | [Looking back](#looking-back)     |
+| [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
+| [US-55](#us-55--import-vps-statements)                        | 📋    | Import VPS statements                        | [Securities](#securities)         |
+| [US-56](#us-56--import-union-investment-statements)           | 📋    | Import Union Investment statements           | [Securities](#securities)         |
+| [US-57](#us-57--holdings-with-fifo-cost-basis)                | 📋    | Holdings with FIFO cost basis                | [Securities](#securities)         |
+| [US-58](#us-58--prices-from-statements)                       | 📋    | Prices from statements                       | [Securities](#securities)         |
+| [US-59](#us-59--prices-on-demand)                             | 📋    | Prices on demand                             | [Securities](#securities)         |
+| [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
+| [US-61](#us-61--table-of-all-securities)                      | 📋    | Table of all securities                      | [Securities](#securities)         |
+| [US-62](#us-62--securities-as-a-graph)                        | 📋    | Securities as a graph                        | [Securities](#securities)         |
+| [US-63](#us-63--import-statements-from-inactive-banks)        | 📋    | Import statements from inactive banks        | [Statements](#statements)         |
+| [US-64](#us-64--check-the-årsoppgave)                         | ⏳    | Check the årsoppgave                         | [Statements](#statements)         |
+| [US-65](#us-65--tax-figures)                                  | ⏳    | Tax figures                                  | [Securities](#securities)         |
+| [US-66](#us-66--log-in-with-a-passkey)                        | ⏳    | Log in with a passkey                        | [Platform](#platform)             |
+| [US-67](#us-67--richer-visualizations)                        | ⏳    | Richer visualizations                        | [Looking back](#looking-back)     |
+| [US-68](#us-68--budgets)                                      | ⏳    | Budgets                                      | [Looking back](#looking-back)     |
+| [US-69](#us-69--holdings-in-the-beancount-export)             | 📋    | Holdings in the beancount export             | [Securities](#securities)         |
+| [US-70](#us-70--overview-of-my-finances)                      | ✅    | Overview of my finances                      | [Looking back](#looking-back)     |
+| [US-71](#us-71--search-all-transactions)                      | ⏳    | Search all transactions                      | [Looking back](#looking-back)     |
+| [US-72](#us-72--menu-in-the-header)                           | ✅    | Menu in the header                           | [Platform](#platform)             |
+| [US-73](#us-73--expand-only-transactions-with-details)        | ✅    | Expand only transactions with details        | [History](#history)               |
+| [US-74](#us-74--wider-transaction-rows-on-the-desktop)        | ✅    | Wider transaction rows on the desktop        | [History](#history)               |
+| [US-75](#us-75--overview-ordered-by-recent-activity)          | ✅    | Overview ordered by recent activity          | [Looking back](#looking-back)     |
+| [US-76](#us-76--net-worth-only-in-currencies-in-use)          | ✅    | Net worth only in currencies in use          | [Looking back](#looking-back)     |
+| [US-77](#us-77--reload-into-a-new-deployment)                 | ✅    | Reload into a new deployment                 | [Platform](#platform)             |
+| [US-78](#us-78--remind-of-commits-not-deployed)               | ✅    | Remind of commits not deployed               | [Platform](#platform)             |
+| [US-79](#us-79--recognize-documents-of-all-banks)             | 🚧    | Recognize documents of all banks             | [Statements](#statements)         |
+| [US-80](#us-80--accounts-without-imported-statements)         | ✅    | Accounts without imported statements         | [Transfers](#transfers)           |
+| [US-81](#us-81--import-bhw-statements)                        | ⏳    | Import BHW statements                        | [Statements](#statements)         |
+| [US-82](#us-82--import-minveo-statements)                     | 📋    | Import Minveo statements                     | [Securities](#securities)         |
+| [US-83](#us-83--generic-payees)                               | ✅    | Generic payees                               | [Categorizing](#categorizing)     |
+| [US-84](#us-84--recognize-ing-dibas-documents)                | 🚧    | Recognize ING Diba's documents               | [Statements](#statements)         |
+| [US-85](#us-85--recognize-minveos-documents)                  | 📋    | Recognize Minveo's documents                 | [Statements](#statements)         |
+| [US-86](#us-86--recognize-dkbs-credit-card-statements)        | 📋    | Recognize DKB's credit card statements       | [Statements](#statements)         |
+| [US-87](#us-87--recognize-hypovereinsbanks-documents)         | 📋    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
+| [US-88](#us-88--recognize-1822direkts-documents)              | 📋    | Recognize 1822direkt's documents             | [Statements](#statements)         |
+| [US-89](#us-89--recognize-the-documents-of-the-small-senders) | 📋    | Recognize the documents of the small senders | [Statements](#statements)         |
 
 ### Maintaining this file
 
@@ -578,9 +584,59 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-79 — Recognize documents of all banks
 
-**Planned 📋** — As the owner, I want the documents of all my banks, current and past, recognized and filed in the app, so all my bank-related documents are in one place.
+**In progress 🚧** — As the owner, I want the documents of all my banks, current and past, recognized and filed in the app, so all my bank-related documents are in one place.
 
-**Notes:** The owner's vision: every bank-related document in the app (owner, 2026-12-19). Split off from US-18, which recognizes only statements of DNB, N26 and DKB (owner, 2026-12-19). The owner's folder holds about 1,800 PDFs: by far most from ING Diba, Minveo, DKB, DNB, HypoVereinsbank and 1822direkt, then BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot; statements, credit card statements, annual tax summaries, depot reports and letters. Best done one sender at a time, the largest first; anything still unrecognized is filed by asking (US-19). The bank documents of DNB, N26 and DKB are US-21. Only filed here: checking old statements against the converted history is US-63. Tax papers and other documents not from a bank are not covered.
+**Acceptance criteria:** what all senders share; each sender's documents are recognized by a story of its own (US-84 to US-89), checked as US-18 and US-21 are, on samples and by a run over the owner's folder.
+- Besides DNB, N26 and DKB, the app recognizes the documents of every bank a sender's story adds, under the bank's name as the ledger has it from KMyMoney (ING Diba, HypoVereinsbank, Minveo, …).
+- A statement of such a bank is read as in US-18: its bank, its account's number and IBAN, its period, its opening balance and the day it was issued. One that prints no IBAN, as older statements do, is filed by its number alone.
+- A statement whose number belongs to no account goes into the list of documents to file (US-19), as in US-18. The owner adds the missing numbers in KMyMoney and converts again, as for DKB-Cash and N26.
+- These statements are only filed, never imported, until a story brings their importer (US-63, US-81, US-82).
+- Bank documents of such a bank are recognized as in US-21, with the types found in the owner's folder; one that prints no date of its own is dated by the date in its file's name, as the bank's download names it ("Information_20161215.pdf") or as the owner named it ("2022-11-06 Selbstauskunft.pdf"); a tax summary is never dated so, as it belongs to the year it covers. A bank document the app does not recognize goes into the list of documents to file.
+- The local checks (`check statements`, `check documents`) cover the folders of every sender whose story is done.
+
+**Notes:** The owner's vision: every bank-related document in the app (owner, 2026-12-19). Split off from US-18, which recognizes only statements of DNB, N26 and DKB (owner, 2026-12-19). The owner's folder holds about 1,800 PDFs: by far most from ING Diba, Minveo, DKB, DNB, HypoVereinsbank and 1822direkt, then BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot; statements, credit card statements, annual tax summaries, depot reports and letters. Anything still unrecognized is filed by asking (US-19). The bank documents of DNB, N26 and DKB are US-21. Only filed here: checking old statements against the converted history is US-63. Tax papers and other documents not from a bank are not covered. Statements of the old banks are read as fully as in US-18, so US-63 imports them without reading anything new; one story per large sender, largest first, and one for the seven small senders together, with US-79 keeping what they share (owner, 2026-12-22).
+
+### US-84 — Recognize ING Diba's documents
+
+**In progress 🚧** — As the owner, I want ING Diba's statements and documents recognized and filed, so my ING Diba archive is in the app.
+
+**Acceptance criteria:** checked as US-18 and US-21 are: by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per kind; and by a run over the owner's ING Diba folder.
+- Statements of the Girokonto and of the Extra-Konto are recognized (US-79): the period is the month (Girokonto) or the year (Extra-Konto) the statement is headed with, the opening balance its "Alter Saldo", the issue date its "Datum".
+- The depot's documents are bank documents of the depot, by its Direkt-Depot number: trade settlements (buys, sells and their cancellations) and income settlements as transaction notices, annual depot statements as depot reports, cost statements as fee statements; each dated by its "Datum".
+- Annual tax certificates and income summaries are tax summaries of the year they cover; the Girokonto's fee statements are fee statements; information, personal messages and other letters are letters, under the account they name if they name only one, else under the bank (US-21).
+- `check statements` files every ING Diba statement under its account, once the owner has added the numbers of Diba Giro, Diba Extra and DiBa Depot in KMyMoney; `check documents` lists every other ING Diba PDF, and the owner looks through the list and finds nothing filed wrong.
+
+**Notes:** 588 PDFs: 66 statements, 411 of the depot, the rest letters, tax papers and forms of the change of current account. The papers of the change of account and forms the owner filled in are left to file (owner, 2026-12-22). Decided while building it, for the owner to confirm (2026-12-22): the last Girokonto statement, headed "Kontoauszug" alone, runs from its month's first day to its "Datum"; depot statements are dated by their "Datum", a few days after the day they show; ING Diba's notes about the electronic tax certificate are letters, not tax summaries; documents that name ING Diba only in passing, or print no date and have none in their name (the Girokonto's terms and conditions, a fund notice, the Bundesanzeiger copies), are left to file. The date in the file's name also dates ten documents of DNB and DKB that were left to file before (US-79), such as DNB's fund notices in the ASK folder and its customer agreements.
+
+### US-85 — Recognize Minveo's documents
+
+**Planned 📋** — As the owner, I want Minveo's documents recognized and filed, so my Minveo archive is in the app.
+
+**Notes:** 316 PDFs: monthly "Vermögensübersicht" (the depot's statements, US-82), trade notices, Minveo's fee notices, portfolio overviews, annual reports and depot statements (owner, 2026-12-22).
+
+### US-86 — Recognize DKB's credit card statements
+
+**Planned 📋** — As the owner, I want DKB's credit card statements recognized and filed under the card's account, so the card's statements are in the app.
+
+**Notes:** 88 statements of the DKB Visa card, in two layouts of file name. They are statements of the card account, not bank documents (US-21) (owner, 2026-12-22).
+
+### US-87 — Recognize HypoVereinsbank's documents
+
+**Planned 📋** — As the owner, I want HypoVereinsbank's statements and documents recognized and filed, so my HypoVereinsbank archive is in the app.
+
+**Notes:** 131 PDFs, nearly all statements of the HVB Giro, older ones without IBAN (owner, 2026-12-22).
+
+### US-88 — Recognize 1822direkt's documents
+
+**Planned 📋** — As the owner, I want 1822direkt's statements and documents recognized and filed, so my 1822direkt archive is in the app.
+
+**Notes:** 129 PDFs: statements of the Tagesgeld account, notices of interest changes, changes of terms and letters (owner, 2026-12-22).
+
+### US-89 — Recognize the documents of the small senders
+
+**Planned 📋** — As the owner, I want the documents of BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot recognized and filed, so their archive is in the app too.
+
+**Notes:** About 110 PDFs together: BHW 30, Union Investment 22, Bank of Scotland 22, ATB 18, Storebrand 10, Postbank 7, Wüstenrot 3. One story for all seven, after the large senders, with at least one sample per sender (owner, 2026-12-22).
 
 ### US-81 — Import BHW statements
 

@@ -1,0 +1,20 @@
+Ertragsgutschrift
+ISIN (WKN) LU0000000001 (A00001)
+Wertpapierbezeichnung Beispiel Fonds
+Nominale 100,00 Stück
+Ertragsausschüttung per Stück 0,25 EUR
+Ex-Tag 03.01.2022
+Zahltag 05.01.2022
+Gesamtbetrag zu Ihren Gunsten EUR 25,00
+Abrechnungs-IBAN DE34 5001 0517 0987 6543 21
+Depotinhaber: Max Mustermann
+Direkt-Depot Nr.: 1234567890
+Datum: 05.01.2022
+Seite: 1 von 1
+Herrn
+Max Mustermann
+Musterstr. 1
+12345 Musterstadt
+ING-DiBa AG · 60628 Frankfurt am Main
+ING-DiBa AG · Theodor-Heuss-Allee 2 · 60486 Frankfurt am Main · Sitz: Frankfurt am Main · AG Frankfurt am Main HRB 7727
+Internet: www.ing.de · E-Mail: info@ing.de · BIC: INGDDEFFXXX · Mitglied im Einlagensicherungsfonds

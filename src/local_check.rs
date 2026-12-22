@@ -15,7 +15,7 @@ use my_money_types::{Kind, Outcome, Place};
 use crate::history::{Account, History, LAST_DAY};
 use crate::language::Language;
 use crate::ledger::Ledger;
-use crate::recognition::{self, Recognized};
+use crate::recognition;
 use crate::statements::file_one;
 
 /// What a check found: lines to look through, and the problems that make it
@@ -219,8 +219,8 @@ pub async fn documents(accounts: Vec<Account>, pdfs: &[PathBuf]) -> anyhow::Resu
                 continue;
             }
         };
-        match (&place, recognition::recognize(&bytes)) {
-            (_, Some(Recognized::Statement(_))) => {
+        match (&place, recognition::recognize_statement(&bytes)) {
+            (_, Some(_)) => {
                 statements += 1;
                 continue;
             }

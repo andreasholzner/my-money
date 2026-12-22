@@ -78,11 +78,13 @@ app = "https://my-money.fly.dev"
 kmymoney = "data/Penger.kmy"
 mapping  = "data/categories.toml"
 
-# The folders of the statements of DNB, N26 and DKB: every PDF in them and below is one.
-statements = ["~/Bank/DNB/Kontoutskrift", "~/Bank/N26/Kontoauszüge", "~/Bank/DKB/Kontoauszüge"]
+# The folders of the statements of the banks the app recognizes (DNB, N26, DKB, ING Diba): every
+# PDF in them and below is one.
+statements = ["~/Bank/DNB/Kontoutskrift", "~/Bank/N26/Kontoauszüge", "~/Bank/DKB/Kontoauszüge",
+              "~/Bank/ING Diba/Girokonto", "~/Bank/ING Diba/Extrakonto"]
 
 # The folders of all their documents, statements included. The statements' folders if left out.
-documents = ["~/Bank/DNB", "~/Bank/N26", "~/Bank/DKB"]
+documents = ["~/Bank/DNB", "~/Bank/N26", "~/Bank/DKB", "~/Bank/ING Diba"]
 ```
 
 A relative path is taken from the folder the file is in, `~/` from the home folder. A setting the
@@ -114,11 +116,13 @@ each account. It finds a problem in any statement that is not:
 Run it after a change to the recognizer or an importer, and after adding a missing account number
 in KMyMoney.
 
-**`check documents`** (US-21) prints a line for every PDF in the documents' folders that is not a
+**`check documents`** (US-21, US-79) prints a line for every PDF in the documents' folders that is not a
 statement the app recognized: filed, with its bank, account (or "the bank's own"), type and date;
 or "LEFT TO FILE", with what the app read of it if it names an account the ledger does not have.
 Look through the list for anything filed wrong. It finds a problem if a PDF is refused, or one is
-filed as a statement the app did not recognize.
+filed as a statement the app did not recognize. The PDFs are filed under the names of their files,
+as an upload would be: a bank document that prints no date of its own is dated by its file's name
+(US-79).
 
 **`check kmymoney`** (US-29) reads every statement in the statements' folders, of any year, with
 the app's recognizer and importers, and compares it per account with the KMyMoney file:
