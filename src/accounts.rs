@@ -393,9 +393,13 @@ async fn read_page(
     .fetch_all(ledger.pool())
     .await?;
 
+    let leg_ids: Vec<i64> = page.iter().map(|leg| leg.id).collect();
+    let may = crate::transfer::may_of_legs(ledger.pool(), &leg_ids).await?;
+
     let rows = page
         .into_iter()
         .map(|leg| {
+            let (status, may) = may.get(&leg.id).copied().unwrap_or_default();
             let splits_of = splits.iter().filter(|split| split.txn_id == leg.txn_id);
             let splits: Vec<SplitLine> = splits_of
                 .clone()
@@ -453,6 +457,8 @@ async fn read_page(
                 },
                 transfer,
                 imported: leg.imported,
+                status,
+                may,
                 statement_text: leg.statement_text.clone(),
                 splits,
                 facts: leg.facts(),

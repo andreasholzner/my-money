@@ -1180,10 +1180,16 @@ pub struct TransactionRow {
     /// whose other side is not matched yet: that account.
     #[serde(default)]
     pub transfer_to: Option<AccountName>,
-    /// Whether it was imported from a statement: it may then be joined
-    /// with another into a transfer, or its transfer undone (US-47).
+    /// Whether it was imported from a statement.
     #[serde(default)]
     pub imported: bool,
+    /// What it is as part of a transfer (ADR-0010).
+    #[serde(default)]
+    pub status: LegStatus,
+    /// What the owner may do with it, as the server says (ADR-0010): the
+    /// app offers nothing else.
+    #[serde(default)]
+    pub may: May,
     /// The details, shown when the row is tapped.
     pub statement_text: Option<String>,
     pub splits: Vec<SplitLine>,
@@ -2184,6 +2190,8 @@ mod tests {
             transfer: None,
             transfer_to: None,
             imported: false,
+            status: LegStatus::Plain,
+            may: May::default(),
             statement_text: statement_text.map(Into::into),
             splits: vec![],
             facts: Facts::default(),

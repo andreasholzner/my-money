@@ -256,8 +256,8 @@ async fn change(
 mod tests {
     use axum::http::StatusCode;
     use my_money_types::{
-        Categorized, PROPOSED_TRANSFERS_PATH, ProposedTransfers, REVIEW_PATH, Review,
-        THINGS_TO_DO_PATH, ThingToDo, ThingsToDo, TransactionPage, TransactionRow,
+        Categorized, LegStatus, May, PROPOSED_TRANSFERS_PATH, ProposedTransfers, REVIEW_PATH,
+        Review, THINGS_TO_DO_PATH, ThingToDo, ThingsToDo, TransactionPage, TransactionRow,
         TransferCandidates, category_path, not_transfer_path, transactions_path,
         transfer_candidates_path, transfer_path, transfer_to_path,
     };
@@ -474,12 +474,32 @@ mod tests {
         let into = row(&app, "DNB Sparekonto Pluss", 10_000_00).await;
         assert!(out.transfer.as_ref().unwrap().automatic);
         assert!(out.imported);
+        // The row says what it is and what the owner may do (ADR-0010).
+        assert_eq!(out.status, LegStatus::Matched);
+        assert_eq!(
+            out.may,
+            May {
+                undo: true,
+                ..May::default()
+            }
+        );
         let response = test_app::request(&app, "DELETE", &transfer_path(out.id), None).await;
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
         another_change(&app).await;
         assert_eq!(row(&app, "DNB brukskonto", -10_000_00).await.transfer, None);
         let into_now = row(&app, "DNB Sparekonto Pluss", 10_000_00).await;
         assert_eq!(into_now.transfer, None);
+        assert_eq!(into_now.status, LegStatus::NotTransfer);
+        assert_eq!(
+            into_now.may,
+            May {
+                category: true,
+                split: true,
+                payee: true,
+                join: true,
+                undo: false
+            }
+        );
         assert_eq!(into_now.date, "2025-01-19");
         let to_review = reviewed(&app).await;
         assert!(to_review.contains(&out.id) && to_review.contains(&into.id));
@@ -500,6 +520,8 @@ mod tests {
         let telenor = row(&app, "DNB brukskonto", -898_00).await;
         assert_eq!(telenor.transfer.as_ref().unwrap().row_id, into.id);
         assert!(!telenor.transfer.unwrap().automatic);
+        assert_eq!(telenor.status, LegStatus::Joined);
+        assert!(telenor.may.undo && !telenor.may.category);
         assert!(!reviewed(&app).await.contains(&into.id));
 
         // Undone: both legs income or spending again.

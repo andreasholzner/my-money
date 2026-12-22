@@ -539,6 +539,31 @@ pub(crate) fn may(leg: &LegFacts) -> May {
     }
 }
 
+/// The status of each of the legs `legs`, and what the owner may do with
+/// it.
+pub(crate) async fn may_of_legs(
+    pool: &sqlx::SqlitePool,
+    legs: &[i64],
+) -> anyhow::Result<HashMap<i64, (LegStatus, May)>> {
+    let rows: Vec<(i64, String, bool, bool, bool, i64, bool)> = sqlx::query_as(&format!(
+        "SELECT leg.id, {LEG_FACTS} FROM leg \
+         WHERE leg.id IN (SELECT value FROM json_each(?))"
+    ))
+    .bind(serde_json::to_string(legs)?)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, status, from_statement, opening, traded, parts, all)| {
+                let facts =
+                    LegFacts::from_row((status, from_statement, opening, traded, parts, all));
+                (id, (facts.status, may(&facts)))
+            },
+        )
+        .collect())
+}
+
 /// What the owner may do with the leg `leg`, if there is one.
 pub(crate) async fn may_of(tx: &mut SqliteConnection, leg: i64) -> sqlx::Result<Option<May>> {
     Ok(leg_facts(tx, leg).await?.as_ref().map(may))

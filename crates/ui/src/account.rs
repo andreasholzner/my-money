@@ -7,7 +7,7 @@
 use dioxus::prelude::*;
 use my_money_types::{
     AccountNumber, AccountSummary, Categorized, Facts, Guess, Language, Line, NumberProblem,
-    SplitLine, TransactionQuery, TransactionRow,
+    TransactionQuery, TransactionRow,
 };
 
 use crate::category::CategoryPicker;
@@ -64,13 +64,8 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     // one per letter.
     let mut generation = use_signal(|| 0_u32);
 
-    let mut load = move |from_start: bool| {
-        let before = if from_start {
-            None
-        } else {
-            rows.peek().last().map(|row| row.id)
-        };
-        let query = TransactionQuery {
+    let mut load = move |load: Load| {
+        let query = move |before: Option<i64>| TransactionQuery {
             before,
             at: match &*start.peek() {
                 Start::At(row) if before.is_none() => Some(*row),
@@ -83,23 +78,41 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
             search: Some(search.peek().trim().to_string()).filter(|s| !s.is_empty()),
             automatic: *automatic.peek(),
         };
+        let (mut before, shown) = match load {
+            Load::Start => (None, 0),
+            Load::More => (rows.peek().last().map(|row| row.id), 0),
+            Load::Again => (None, rows.peek().len()),
+        };
         let this = *generation.peek() + 1;
         generation.set(this);
         loading.set(true);
         spawn(async move {
-            let answer = api::transactions(id, &query).await;
-            if *generation.peek() != this {
-                return;
-            }
+            // Page after page, until as many rows as were shown are there
+            // again.
+            let mut loaded = Vec::new();
+            let answer = loop {
+                let answer = api::transactions(id, &query(before)).await;
+                if *generation.peek() != this {
+                    return;
+                }
+                match answer {
+                    Ok(page) if page.more && loaded.len() + page.rows.len() < shown => {
+                        before = page.rows.last().map(|row| row.id);
+                        loaded.extend(page.rows);
+                    }
+                    answer => break answer,
+                }
+            };
             loading.set(false);
             match answer {
                 Ok(page) => {
                     failed.set(false);
                     account.set(Some((page.account, page.years)));
-                    if from_start {
-                        rows.set(page.rows);
+                    loaded.extend(page.rows);
+                    if load == Load::More {
+                        rows.write().extend(loaded);
                     } else {
-                        rows.write().extend(page.rows);
+                        rows.set(loaded);
                     }
                     more.set(page.more);
                 }
@@ -112,7 +125,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
         start.read();
         search.read();
         automatic.read();
-        load(true);
+        load(Load::Start);
     });
 
     let mut jump = move |year: Option<i32>, month: Option<u32>| {
@@ -153,7 +166,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     done: move |saved: bool| {
                         editing_number.set(false);
                         if saved {
-                            load(true);
+                            load(Load::Again);
                         }
                     },
                 }
@@ -228,70 +241,26 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     ontoggle: move |id: i64| open.set(if open() == Some(id) { None } else { Some(id) }),
                     picking: picking() == Some(row.id),
                     onpick: move |id: Option<i64>| picking.set(id),
-                    // Set by the owner (US-41): this row alone changes; the
-                    // others' guesses follow on the next load.
-                    oncategory: {
-                        let currency = currency.clone();
-                        move |(id, (category_id, name)): (i64, (i64, String))| {
-                            picking.set(None);
-                            if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
-                                row.splits = vec![SplitLine {
-                                    category_id,
-                                    category: name.clone(),
-                                    amount: row.amount,
-                                    currency: currency.clone(),
-                                    note: None,
-                                }];
-                                row.category = Categorized::One { name };
-                                row.category_guess = None;
-                                row.category_from_kmymoney = false;
-                            }
-                        }
+                    // What the owner changed may change other rows too
+                    // (ADR-0010): those shown are loaded again.
+                    oncategory: move |_| {
+                        picking.set(None);
+                        load(Load::Again);
                     },
                     splitting: splitting() == Some(row.id),
                     onsplitting: move |id: Option<i64>| {
                         picking.set(None);
                         splitting.set(id);
                     },
-                    // Split or undone (US-42): this row alone changes.
-                    onsplit: {
-                        let currency = currency.clone();
-                        move |(id, split): (i64, Split)| {
-                            splitting.set(None);
-                            if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
-                                match split {
-                                    Split::Parts(parts) => {
-                                        row.category = Categorized::Split { parts: parts.len() };
-                                        row.splits = parts;
-                                    }
-                                    Split::Undone(category_id, name) => {
-                                        row.splits = vec![SplitLine {
-                                            category_id,
-                                            category: name.clone(),
-                                            amount: row.amount,
-                                            currency: currency.clone(),
-                                            note: None,
-                                        }];
-                                        row.category = Categorized::One { name };
-                                    }
-                                }
-                                row.category_guess = None;
-                                row.category_from_kmymoney = false;
-                            }
-                        }
+                    onsplit: move |_| {
+                        splitting.set(None);
+                        load(Load::Again);
                     },
-                    // Made, undone or set (US-47): more rows than this change.
                     onchanged: move |_| {
                         open.set(None);
-                        load(true);
+                        load(Load::Again);
                     },
-                    // Set by hand (US-36): this row alone changes.
-                    onpayee: move |(id, payee): (i64, String)| {
-                        if let Some(row) = rows.write().iter_mut().find(|row| row.id == id) {
-                            row.payee = Some(payee);
-                            row.payee_intermediary = false;
-                        }
-                    },
+                    onpayee: move |_| load(Load::Again),
                     row,
                 }
             }
@@ -308,10 +277,10 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                 class: "more",
                 onvisible: move |event| {
                     if event.is_intersecting().unwrap_or(false) && more() && !loading() {
-                        load(false);
+                        load(Load::More);
                     }
                 },
-                button { onclick: move |_| load(false), {texts.load_more} }
+                button { onclick: move |_| load(Load::More), {texts.load_more} }
             }
         }
     }
@@ -464,8 +433,8 @@ fn Row(
                 }
                 span { class: "amount", {language.format_decimal(row.amount, 2)} }
                 // The category is what sets it (US-41), on any transaction
-                // that may have one: not a transfer, nor a split (US-42).
-                if choosable(&row) {
+                // that may have one, as the server says.
+                if row.may.category {
                     button {
                         r#type: "button",
                         class: "category",
@@ -518,12 +487,6 @@ fn Row(
             }
         }
     }
-}
-
-/// Whether the owner may set the row's category (US-41): not a transfer's,
-/// which has none, nor a split's, changed as parts (US-42).
-fn choosable(row: &TransactionRow) -> bool {
-    row.transfer.is_none() && !matches!(row.category, Categorized::Split { .. })
 }
 
 /// A statement text of several lines on one line.
@@ -707,8 +670,8 @@ fn Details(
             if let Some((category, guess)) = details.guessed_category {
                 {guessed_category(category, guess, texts)}
             }
-            // Any transaction but a transfer may be split (US-42).
-            if !details.splits.is_empty() || row.transfer.is_none() {
+            // Split as the server says it may be (US-42).
+            if !details.splits.is_empty() || row.may.split {
                 dt { {texts.splits} }
                 dd {
                     if !details.splits.is_empty() {
@@ -727,7 +690,7 @@ fn Details(
                             }
                         }
                     }
-                    if row.transfer.is_none() {
+                    if row.may.split {
                         button {
                             r#type: "button",
                             class: "split",
@@ -744,11 +707,11 @@ fn Details(
                     span { class: "amount", {language.format_money(other.amount, &other.currency)} }
                 }
             }
-            // Imported: a transfer undone, or one made by hand (US-47).
-            if row.imported {
+            // A transfer undone, or one made by hand (US-47).
+            if row.may.undo || row.may.join {
                 dt { {texts.transfer} }
                 dd { class: "transfer-choice",
-                    if row.transfer.is_some() {
+                    if row.may.undo {
                         button {
                             r#type: "button",
                             class: "undo-transfer",
@@ -787,7 +750,7 @@ fn Details(
                 }
             }
             // A transfer has none (US-35).
-            if row.transfer.is_none() {
+            if row.may.payee {
                 dt { {texts.payee} }
                 dd { class: "payee-choice",
                     if choosing() {
@@ -910,4 +873,12 @@ fn JoinForm(row_id: i64, done: EventHandler<bool>) -> Element {
             }
         }
     }
+}
+
+/// Which rows to load: from the start, the next page, or those shown again.
+#[derive(Clone, Copy, PartialEq)]
+enum Load {
+    Start,
+    More,
+    Again,
 }

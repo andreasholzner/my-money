@@ -1,4 +1,4 @@
-// Starts the server on a fresh ledger, fills it, and logs in as the owner
+// Starts the server on a fresh ledger, fills it, starts it again, and logs in as the owner
 // does the first time: password, then the second factor's setup.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -22,25 +22,13 @@ export default async function globalSetup() {
   fs.mkdirSync(RUN_DIR, { recursive: true });
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "my-money-e2e-"));
   fs.writeFileSync(DATA_DIR_FILE, dataDir);
-  const server = spawn(path.join(REPO, "target/debug/my-money"), [], {
-    env: {
-      ...process.env,
-      MY_MONEY_DATA_DIR: dataDir,
-      MY_MONEY_BIND_ADDR: `127.0.0.1:${PORT}`,
-      MY_MONEY_PASSWORD: PASSWORD,
-      MY_MONEY_SPA_DIR: path.join(REPO, "target/dx/my-money-ui/release/web/public"),
-      // Never the real GitHub: nothing listens on the discard port, so the
-      // deployed version compares as unknown and adds no line (US-78).
-      MY_MONEY_GITHUB_API: "http://127.0.0.1:9",
-    },
-    stdio: ["ignore", "inherit", "inherit"],
-    detached: true,
-  });
-  server.unref();
-  fs.writeFileSync(PID_FILE, String(server.pid));
-  await serverAnswers();
-
+  // Started once to make the ledger, filled, and started again: starting
+  // brings what the app derives in step with the history filled in, as
+  // each change does (ADR-0010).
+  await stop(start(dataDir));
   fill(path.join(dataDir, "ledger.db"));
+  fs.writeFileSync(PID_FILE, String(start(dataDir)));
+  await serverAnswers();
 
   const session = await logIn();
   fs.writeFileSync(
@@ -61,6 +49,41 @@ export default async function globalSetup() {
       origins: [],
     }),
   );
+}
+
+// Starts the server on the ledger in `dataDir`, and gives its process id.
+function start(dataDir: string): number {
+  const server = spawn(path.join(REPO, "target/debug/my-money"), [], {
+    env: {
+      ...process.env,
+      MY_MONEY_DATA_DIR: dataDir,
+      MY_MONEY_BIND_ADDR: `127.0.0.1:${PORT}`,
+      MY_MONEY_PASSWORD: PASSWORD,
+      MY_MONEY_SPA_DIR: path.join(REPO, "target/dx/my-money-ui/release/web/public"),
+      // Never the real GitHub: nothing listens on the discard port, so the
+      // deployed version compares as unknown and adds no line (US-78).
+      MY_MONEY_GITHUB_API: "http://127.0.0.1:9",
+    },
+    stdio: ["ignore", "inherit", "inherit"],
+    detached: true,
+  });
+  server.unref();
+  return server.pid!;
+}
+
+// Stops the server `pid` once it answers, and waits until it is gone.
+async function stop(pid: number) {
+  await serverAnswers();
+  process.kill(pid, "SIGTERM");
+  for (let i = 0; i < 100; i++) {
+    try {
+      process.kill(pid, 0);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } catch {
+      return;
+    }
+  }
+  throw new Error("the server did not stop");
 }
 
 async function serverAnswers() {
