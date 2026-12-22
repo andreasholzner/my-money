@@ -699,4 +699,136 @@ mod tests {
         .await;
         assert_eq!(category(&app, -472_91).await, (one("Strom"), AUTOMATIC));
     }
+
+    /// The order of the categorization's passes (ADR-0011), each for its
+    /// reason: what the owner set takes effect in the change that brings a
+    /// leg, not only in the next.
+    mod order {
+        use axum::http::StatusCode;
+        use my_money_types::{
+            AccountNumber, TransactionPage, TransactionRow, account_number_path, transactions_path,
+            transfer_to_path,
+        };
+
+        use crate::history::History;
+        use crate::test_app::{self, App, sample};
+
+        /// The payee going out on the current account (10,000 kroner) and
+        /// on the savings account (3,120.45).
+        const BETWEEN_OWN: &str = "Overføring Mellom Egne Konti";
+
+        async fn app() -> App {
+            let mut accounts = test_app::accounts();
+            accounts.push(test_app::account(
+                "DNB Sparekonto",
+                "DNB",
+                Some("1234.60.33334"),
+            ));
+            test_app::app(&History {
+                accounts,
+                ..History::default()
+            })
+            .await
+        }
+
+        async fn account_id(app: &App, name: &str) -> i64 {
+            sqlx::query_scalar("SELECT id FROM account WHERE name = ?")
+                .bind(name)
+                .fetch_one(app.ledger.pool())
+                .await
+                .unwrap()
+        }
+
+        async fn row(app: &App, name: &str, amount: i64) -> TransactionRow {
+            let id = account_id(app, name).await;
+            let page: TransactionPage = test_app::get_json(app, &transactions_path(id)).await;
+            page.rows
+                .into_iter()
+                .find(|row| row.amount == amount)
+                .expect("a row of the amount")
+        }
+
+        /// The owner sets the row `row_id` to be a transfer to the account
+        /// `to` (US-47), which the payee's next ones in its direction follow.
+        async fn set_transfer_to(app: &App, row_id: i64, to: &str) {
+            let account_id = account_id(app, to).await;
+            let response = test_app::request(
+                app,
+                "PUT",
+                &transfer_to_path(row_id),
+                Some(&serde_json::json!({ "account_id": account_id })),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        }
+
+        fn transfer_to(row: &TransactionRow) -> Option<&str> {
+            row.transfer_to
+                .as_ref()
+                .map(|account| account.name.as_str())
+        }
+
+        #[tokio::test]
+        async fn a_leg_of_a_payee_the_owner_set_to_be_a_transfer_is_one_as_soon_as_it_is_imported()
+        {
+            let app = app().await;
+            test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+            let out = row(&app, "DNB brukskonto", -10_000_00).await;
+            assert_eq!(out.payee.as_deref(), Some(BETWEEN_OWN));
+            set_transfer_to(&app, out.id, "Bargeld").await;
+
+            // A leg of the payee in the same direction comes: its payee is
+            // derived before the transfers are matched, so it is one at once.
+            test_app::upload(&app, &[("sparekonto.pdf", &sample("dnb-sparekonto"))]).await;
+            let next = row(&app, "DNB Sparekonto", -3_120_45).await;
+            assert_eq!(next.payee.as_deref(), Some(BETWEEN_OWN));
+            assert_eq!(transfer_to(&next), Some("Bargeld"));
+        }
+
+        #[tokio::test]
+        async fn a_leg_left_alone_of_a_transfer_the_owner_joined_is_a_transfer_by_its_payee_at_once()
+         {
+            let app = app().await;
+            test_app::upload(
+                &app,
+                &[
+                    ("januar.pdf", &sample("dnb-current")),
+                    ("sparekonto.pdf", &sample("dnb-sparekonto")),
+                ],
+            )
+            .await;
+            let out = row(&app, "DNB brukskonto", -10_000_00).await;
+            let into = row(&app, "DNB Sparekonto", 170_000_00).await;
+            test_app::join(&app, out.amount, into.amount).await;
+            // The payee's legs going out are transfers to the cash: the
+            // joined one has no payee, so stays as it is.
+            let savings_out = row(&app, "DNB Sparekonto", -3_120_45).await;
+            set_transfer_to(&app, savings_out.id, "Bargeld").await;
+            assert_eq!(
+                transfer_to(&row(&app, "DNB brukskonto", -10_000_00).await),
+                None
+            );
+
+            // The savings account's statement leaves the ledger: the leg
+            // left alone gets its payee back before it is matched, so its
+            // payee makes it a transfer to the cash in the same change.
+            let savings = account_id(&app, "DNB Sparekonto").await;
+            let number = AccountNumber {
+                number: Some("1234.60.00000".into()),
+                iban: None,
+            };
+            let response = test_app::request(
+                &app,
+                "PUT",
+                &account_number_path(savings),
+                Some(&serde_json::to_value(number).unwrap()),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+            let out = row(&app, "DNB brukskonto", -10_000_00).await;
+            assert_eq!(out.transfer, None);
+            assert_eq!(out.payee.as_deref(), Some(BETWEEN_OWN));
+            assert_eq!(transfer_to(&out), Some("Bargeld"));
+        }
+    }
 }
