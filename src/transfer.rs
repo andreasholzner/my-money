@@ -284,6 +284,8 @@ async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         .execute(&mut *tx)
         .await?;
     }
+    // A transfer that would need an amount no statement says (US-80).
+    derived::refuse(tx).await?;
     Ok(())
 }
 
@@ -732,7 +734,8 @@ async fn reject(tx: &mut SqliteConnection, leg: i64) -> sqlx::Result<Result<(), 
 
 /// Sets the leg `leg` to be a transfer to or from the owner's account
 /// `account`, in place of a category (US-47): it is matched only to a leg
-/// there. Remembered for its payee, unless an intermediary, in its
+/// there. Refused for an account without imported statements in another
+/// currency, on a day its statements are not imported (US-80). Remembered for its payee, unless an intermediary, in its
 /// direction: their next transactions are such transfers too.
 async fn set_transfer_to(
     tx: &mut SqliteConnection,
@@ -752,6 +755,17 @@ async fn set_transfer_to(
         return Ok(Err(NotChanged::NoSuchAccount));
     }
     if !own.may.join || own.amount == 0 {
+        return Ok(Err(NotChanged::NotPossible));
+    }
+    let refused: bool = sqlx::query_scalar(&format!(
+        "SELECT {} FROM leg JOIN txn ON txn.id = leg.txn_id WHERE leg.id = ?2",
+        derived::refused("?1")
+    ))
+    .bind(account)
+    .bind(leg)
+    .fetch_one(&mut *tx)
+    .await?;
+    if refused {
         return Ok(Err(NotChanged::NotPossible));
     }
     crate::split::drop_parts(tx, &[own.txn_id]).await?;

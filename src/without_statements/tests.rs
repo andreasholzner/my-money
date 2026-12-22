@@ -265,7 +265,7 @@ async fn derived_legs_give_way_to_the_accounts_own_statements_from_their_period_
 }
 
 #[tokio::test]
-async fn a_transfer_between_currencies_to_such_an_account_stays_open() {
+async fn a_transfer_between_currencies_to_such_an_account_is_refused_and_to_review() {
     let mut accounts = test_app::accounts();
     accounts.push(Account {
         iban: Some(SPACE_IBAN.into()),
@@ -276,7 +276,27 @@ async fn a_transfer_between_currencies_to_such_an_account_stays_open() {
     mark(&app, "N26 Space", true, None).await;
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
 
+    // By its IBAN, it would go to the space: it is income instead.
     assert!(page(&app, "N26 Space").await.rows.is_empty());
+    assert!(open(&app).await.transfers.is_empty());
+    let into = row(&app, "N26 Konto", 1_500_00).await;
+    assert_eq!((into.transfer_to, into.status), (None, LegStatus::Plain));
+    assert!(reviewed(&app).await.contains(&into.id));
+
+    // Nor can the owner set one.
+    let erika = row(&app, "N26 Konto", -250_00).await;
+    let response = test_app::request(
+        &app,
+        "PUT",
+        &transfer_to_path(erika.id),
+        Some(&serde_json::json!({ "account_id": account_id(&app, "N26 Space").await })),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(row(&app, "N26 Konto", -250_00).await.transfer_to, None);
+
+    // Unmarked, the IBAN makes it an open transfer again.
+    mark(&app, "N26 Space", false, None).await;
     assert_eq!(open(&app).await.transfers.len(), 1);
 }
 

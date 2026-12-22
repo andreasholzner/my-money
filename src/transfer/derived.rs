@@ -3,30 +3,65 @@
 //! other leg's statement, as soon as the app knows the transfer's other
 //! account: by the other party's IBAN, by what the owner set for its payee,
 //! or by the owner setting it (US-47, US-48). Such a transfer is never
-//! open. Worked out anew at each change, as matching is: a derived leg
+//! open: one in another currency is refused, and is income or spending. Worked out anew at each change, as matching is: a derived leg
 //! gives way once what it follows from no longer holds, as when the
 //! account's own statements are imported from its day on.
 
 use sqlx::SqliteConnection;
 
-/// Whether the leg `leg` of `txn`, read from a statement, books its other
-/// leg on the account it is a transfer to (`leg.transfer_to`): that
-/// account's statements are not imported, at least not for the day of the
-/// leg, which is before the period of the first statement imported there;
-/// it is no depot, and of the same currency, as the other leg's amount is
-/// known only so.
-/// An account's first statement starting from nothing (no period start)
-/// covers all its days: none of its legs is then derived.
-const DERIVES: &str = "leg.amount <> 0 AND EXISTS ( \
+/// Whether the leg `leg` of `txn`, read from a statement, would be a
+/// transfer to the account `to` (an SQL expression) on a day its
+/// statements are not imported: it is marked so, no depot, and the day is
+/// before the period of the first statement imported there in full. An
+/// account's first statement starting from nothing (no period start)
+/// covers all its days. `same` is `=` for an account of the leg's own
+/// currency, `<>` for one of another.
+fn without_statements_on_its_day(to: &str, same: &str) -> String {
+    format!(
+        "leg.amount <> 0 AND EXISTS ( \
     SELECT 1 FROM account AS other JOIN account AS own ON own.id = leg.account_id \
-    WHERE other.id = leg.transfer_to AND other.without_statements AND NOT other.depot \
-      AND other.currency = own.currency \
+    WHERE other.id = {to} AND other.without_statements AND NOT other.depot \
+      AND other.currency {same} own.currency \
       AND coalesce(leg.date, txn.date) < coalesce( \
           (SELECT min(coalesce(document.period_start, '')) \
            FROM statement_import JOIN document ON document.id = statement_import.document_id \
            WHERE statement_import.account_id = other.id \
              AND statement_import.currency IS NOT NULL), \
-          '9999-12-31'))";
+          '9999-12-31'))"
+    )
+}
+
+/// Whether the leg `leg` of `txn` books its other leg on the account it is
+/// a transfer to (`leg.transfer_to`): one without imported statements on
+/// its day, in the same currency, as the other leg's amount is known only
+/// so.
+fn derives() -> String {
+    without_statements_on_its_day("leg.transfer_to", "=")
+}
+
+/// Whether the leg `leg` of `txn` may not be a transfer to the account
+/// `to` (an SQL expression): one without imported statements on its day,
+/// in another currency, whose amount there no statement says (US-80). It
+/// is income or spending.
+pub(super) fn refused(to: &str) -> String {
+    without_statements_on_its_day(to, "<>")
+}
+
+/// Takes the account away from every leg that may not be a transfer to it
+/// ([`refused`]), whoever set it: it is income or spending, to review.
+pub(super) async fn refuse(tx: &mut SqliteConnection) -> sqlx::Result<()> {
+    sqlx::query(&format!(
+        "UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0, \
+                        status = CASE WHEN status = 'open' THEN 'plain' ELSE status END \
+         WHERE id IN (SELECT leg.id FROM leg JOIN txn ON txn.id = leg.txn_id \
+                      WHERE leg.source = 'statement' AND leg.status IN ('plain', 'open') \
+                        AND {})",
+        refused("leg.transfer_to")
+    ))
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
 
 /// A transaction, a row `txn`, holding a derived leg: a transfer settled
 /// by it, matched to nothing else.
@@ -48,7 +83,8 @@ pub(super) async fn give_way(tx: &mut SqliteConnection) -> sqlx::Result<bool> {
                 OR NOT EXISTS (SELECT 1 FROM leg JOIN txn ON txn.id = leg.txn_id \
                                WHERE leg.txn_id = d.txn_id AND leg.source = 'statement' \
                                  AND leg.status = 'matched' \
-                                 AND leg.transfer_to = d.account_id AND {DERIVES}))"
+                                 AND leg.transfer_to = d.account_id AND {}))",
+        derives()
     ))
     .fetch_all(&mut *tx)
     .await?;
@@ -67,8 +103,9 @@ pub(super) async fn book(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     let open: Vec<(i64, i64, i64, i64)> = sqlx::query_as(&format!(
         "SELECT leg.id, leg.txn_id, leg.transfer_to, leg.amount \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
-         WHERE leg.source = 'statement' AND leg.status = 'open' AND {DERIVES} \
-           AND (SELECT count(*) FROM leg AS each WHERE each.txn_id = leg.txn_id) = 1"
+         WHERE leg.source = 'statement' AND leg.status = 'open' AND {} \
+           AND (SELECT count(*) FROM leg AS each WHERE each.txn_id = leg.txn_id) = 1",
+        derives()
     ))
     .fetch_all(&mut *tx)
     .await?;
