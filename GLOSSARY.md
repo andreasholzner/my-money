@@ -24,6 +24,12 @@ _German_: Buchung
 _Norwegian_: transaksjon
 _Avoid_: Statement, booking, entry, Umsatz
 
+**Leg**:
+What one transaction does to one of the owner's accounts: its amount in that account's currency, and, when imported, the line of that account's statement it was read from. A transaction has one leg, or two when it is a transfer. Not a part of a transaction in one category, which is a split.
+_German_: Kontobewegung
+_Norwegian_: kontobevegelse
+_Avoid_: Side, posting, split, line
+
 **Cutover**:
 The switch from KMyMoney to statement import: transactions up to 31.12.2024 are taken over from KMyMoney as they are, transactions from 1.1.2025 come from imported statements.
 _German_: Umstellung
