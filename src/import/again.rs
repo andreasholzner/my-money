@@ -372,14 +372,14 @@ async fn imported_legs(
                 leg.exchange_rate, leg.card_fee, leg.archive_reference \
          FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
               LEFT JOIN payee ON payee.id = txn.payee_id \
-         WHERE leg.document_id IS NOT NULL",
+         WHERE leg.source = 'statement'",
     )
     .fetch_all(ledger.pool())
     .await?;
     let names = crate::category::names(ledger, language).await?;
     let splits: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT split.txn_id, split.category_id FROM split \
-         WHERE split.txn_id IN (SELECT txn_id FROM leg WHERE document_id IS NOT NULL) \
+         WHERE split.txn_id IN (SELECT txn_id FROM leg WHERE source = 'statement') \
            AND (split.origin IS NULL OR split.origin NOT IN (?, ?)) \
          ORDER BY split.id",
     )
@@ -608,11 +608,11 @@ mod tests {
         run(&app, "DELETE FROM leg WHERE amount = -29500").await;
         run(&app, &format!(
             "INSERT INTO txn (id, date) VALUES (9001, '2025-01-15'); \
-             INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id) \
-             SELECT 9001, account_id, -100, 'Sum', document_id FROM leg WHERE document_id = {january} LIMIT 1; \
+             INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id, source) \
+             SELECT 9001, account_id, -100, 'Sum', document_id, source FROM leg WHERE document_id = {january} LIMIT 1; \
              INSERT INTO txn (id, date) VALUES (9003, '2025-01-15'); \
-             INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id) \
-             SELECT 9003, account_id, -200, 'Rest', document_id FROM leg WHERE document_id = {january} LIMIT 1"
+             INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id, source) \
+             SELECT 9003, account_id, -200, 'Rest', document_id, source FROM leg WHERE document_id = {january} LIMIT 1"
         )).await;
         // The payees derived for them, as for every imported transaction
         // (US-35).

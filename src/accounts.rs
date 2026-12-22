@@ -340,7 +340,7 @@ async fn read_page(
                           AND statement_import.difference <> 0) AS possibly_changing, \
                 EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
                           AND split.origin = ?) AS automatic, \
-                leg.document_id IS NOT NULL AS imported, leg.transfer_to, \
+                leg.source = 'statement' AS imported, leg.transfer_to, \
                 (SELECT name FROM account AS other WHERE other.id = leg.transfer_to) \
                   AS transfer_to_name, \
                 sum(leg.amount) OVER (ORDER BY coalesce(leg.date, txn.date), txn.id, leg.id) \

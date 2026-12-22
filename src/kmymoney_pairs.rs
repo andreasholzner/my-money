@@ -167,7 +167,7 @@ async fn take_in(tx: &mut SqliteConnection, pairs: &Pairs) -> sqlx::Result<Resul
         let candidates: Vec<(i64, i64)> = sqlx::query_as(
             "SELECT leg.id, leg.txn_id FROM leg JOIN txn ON txn.id = leg.txn_id \
              WHERE leg.account_id = ? AND coalesce(leg.date, txn.date) = ? AND leg.amount = ? \
-               AND leg.statement_text = ? AND leg.document_id IS NOT NULL \
+               AND leg.statement_text = ? AND leg.source = 'statement' \
              ORDER BY leg.id",
         )
         .bind(account)

@@ -68,7 +68,7 @@ pub(crate) async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
          FROM leg JOIN txn ON txn.id = leg.txn_id \
               JOIN account ON account.id = leg.account_id \
               JOIN payee ON payee.id = txn.payee_id \
-         WHERE leg.document_id IS NOT NULL AND payee.intermediary = 0 \
+         WHERE leg.source = 'statement' AND payee.intermediary = 0 \
            AND leg.transfer_to IS NULL \
            AND NOT EXISTS (SELECT 1 FROM transfer_proposal \
                            WHERE leg.id IN (transfer_proposal.out_leg_id, \
@@ -199,7 +199,7 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
         "SELECT pair.payee, pair.date, pair.amount, pair.category_id FROM kmymoney_pair AS pair \
          WHERE pair.payee IS NOT NULL AND pair.category_id IS NOT NULL AND pair.date > ? \
            AND NOT EXISTS (SELECT 1 FROM leg JOIN txn ON txn.id = leg.txn_id \
-                           WHERE leg.document_id IS NOT NULL \
+                           WHERE leg.source = 'statement' \
                              AND leg.account_id = pair.account_id \
                              AND coalesce(leg.date, txn.date) = pair.date \
                              AND leg.amount = pair.amount \

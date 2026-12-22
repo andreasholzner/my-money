@@ -661,8 +661,8 @@ async fn add(
                 "INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id, \
                                   date_of_use, value_date, other_party, kind, bank_category, \
                                   iban, bic, reference, original_amount, original_currency, \
-                                  exchange_rate, card_fee, archive_reference) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                                  exchange_rate, card_fee, archive_reference, source) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'statement')"
             }
         };
         sqlx::query(query)

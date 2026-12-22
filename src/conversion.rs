@@ -300,7 +300,8 @@ async fn write(
         .await?;
         for leg in &transaction.legs {
             sqlx::query(
-                "INSERT INTO leg (txn_id, account_id, amount, statement_text) VALUES (?, ?, ?, ?)",
+                "INSERT INTO leg (txn_id, account_id, amount, statement_text, source) \
+                 VALUES (?, ?, ?, ?, 'history')",
             )
             .bind(txn)
             .bind(accounts[leg.account])

@@ -236,12 +236,14 @@ pub async fn make(
             .bind(day)
             .fetch_one(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO leg (txn_id, account_id, amount) VALUES (?, ?, ?)")
-            .bind(txn)
-            .bind(account)
-            .bind(amount)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO leg (txn_id, account_id, amount, source) VALUES (?, ?, ?, 'opening')",
+        )
+        .bind(txn)
+        .bind(account)
+        .bind(amount)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(Ok(account))

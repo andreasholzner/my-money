@@ -143,7 +143,7 @@ async fn candidates_of(ledger: &Ledger, row_id: i64) -> anyhow::Result<Option<Ve
     let Some(row) = legs(&mut tx, &[row_id]).await?.remove(&row_id) else {
         return Ok(None);
     };
-    let alone = "leg.document_id IS NOT NULL \
+    let alone = "leg.source = 'statement' \
         AND NOT EXISTS (SELECT 1 FROM leg AS other \
                         WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
         AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id)";

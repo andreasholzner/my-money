@@ -35,7 +35,7 @@ export function fill(dbPath: string) {
     db.prepare("INSERT INTO txn (id, date, payee_id) VALUES (?, ?, ?)").run(txn, date, payee);
     for (const [account, amount, text] of legs) {
       db.prepare(
-        "INSERT INTO leg (txn_id, account_id, amount, statement_text) VALUES (?, ?, ?, ?)",
+        "INSERT INTO leg (txn_id, account_id, amount, statement_text, source) VALUES (?, ?, ?, ?, 'history')",
       ).run(txn, account, amount, text);
     }
     for (const [category, amount, currency] of splits) {

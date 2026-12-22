@@ -111,7 +111,7 @@ pub(crate) async fn match_transfers(
 /// The imported legs open to matching (see [`match_transfers`]), as a
 /// condition on `leg` and `txn`, `?1` and `?2` binding the origins of a
 /// guessed category.
-const OPEN: &str = "leg.document_id IS NOT NULL AND leg.not_transfer = 0 \
+const OPEN: &str = "leg.source = 'statement' AND leg.not_transfer = 0 \
     AND (txn.transfer IS NOT NULL \
          OR NOT EXISTS (SELECT 1 FROM leg AS other \
                         WHERE other.txn_id = leg.txn_id AND other.id <> leg.id)) \
@@ -433,7 +433,7 @@ struct OwnLeg {
 
 async fn own_leg(tx: &mut SqliteConnection, leg: i64) -> sqlx::Result<Option<OwnLeg>> {
     sqlx::query_as(
-        "SELECT leg.txn_id, leg.account_id, leg.amount, leg.document_id IS NOT NULL AS imported, \
+        "SELECT leg.txn_id, leg.account_id, leg.amount, leg.source = 'statement' AS imported, \
                 (SELECT count(*) FROM leg AS other WHERE other.txn_id = leg.txn_id) AS legs, \
                 EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id) AS traded \
          FROM leg WHERE leg.id = ?",
@@ -501,7 +501,7 @@ pub(crate) async fn undo(
     let (undoable,): (bool,) = sqlx::query_as(
         "SELECT (txn.transfer IS NOT NULL OR txn.transfer_by_owner = 1) \
                 AND NOT EXISTS (SELECT 1 FROM leg WHERE leg.txn_id = txn.id \
-                                AND leg.document_id IS NULL) \
+                                AND leg.source <> 'statement') \
          FROM txn WHERE id = ?",
     )
     .bind(own.txn_id)
