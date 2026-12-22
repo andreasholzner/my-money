@@ -634,16 +634,24 @@ mod tests {
             "UPDATE txn SET payee_id = 9002, payee_derived = 0 WHERE id = 9001",
         )
         .await;
-        // A category the app came to itself, proposed (US-39) or
-        // automatic (US-38), on the line that is none: nothing the owner
+        // A category the app came to itself, proposed (US-39) on the line
+        // that is none, automatic (US-38) on the other: nothing the owner
         // set either.
         run(
             &app,
-            "INSERT INTO category (id, name_de, name_no) VALUES (9001, 'Reisen', 'Reise'); \
-             INSERT INTO split (txn_id, category_id, amount, currency, origin) \
-             VALUES (9003, 9001, -100, 'NOK', 'proposed'), (9003, 9001, -100, 'NOK', 'automatic')",
+            "INSERT INTO category (id, name_de, name_no) VALUES (9001, 'Reisen', 'Reise')",
         )
         .await;
+        let mut tx = app.ledger.pool().begin().await.unwrap();
+        for (txn, guess) in [
+            (9003, my_money_types::Guess::Proposed),
+            (9001, my_money_types::Guess::Automatic),
+        ] {
+            crate::split::guess(&mut tx, txn, Some((9001, guess)))
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
         read_by(&app, &sample("dnb-current"), "dnb-1").await;
         // N26's read again too, unchanged.
         read_by(&app, &sample("n26"), "n26-0").await;

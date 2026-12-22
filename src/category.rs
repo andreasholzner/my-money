@@ -440,16 +440,22 @@ mod tests {
         let payment = row(&app, -898_00).await;
         let telefon = category_id(&app, "Telefon").await;
         // As the check against KMyMoney takes one over (US-29).
-        sqlx::query(
-            "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
-             SELECT txn_id, ?, amount, 'NOK', ? FROM leg WHERE id = ?",
-        )
-        .bind(telefon)
-        .bind(crate::split::KMYMONEY_ORIGIN)
-        .bind(payment.id)
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
+        app.ledger
+            .change(async |ledger| {
+                let mut tx = ledger.pool().begin().await?;
+                let txn: i64 = sqlx::query_scalar("SELECT txn_id FROM leg WHERE id = ?")
+                    .bind(payment.id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                let parts = [(telefon, -898_00, "NOK".to_string())];
+                crate::split::take_over(&mut tx, txn, &parts)
+                    .await?
+                    .expect("no category of the owner's");
+                tx.commit().await?;
+                Ok(())
+            })
+            .await
+            .unwrap();
         assert!(row(&app, -898_00).await.category_from_kmymoney);
 
         let strom = category_id(&app, "Strom").await;

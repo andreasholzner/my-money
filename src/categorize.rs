@@ -493,30 +493,17 @@ mod tests {
         .await;
 
         // The owner changes an earlier transaction's category, and sets one
-        // on an imported transaction, as the controls to do so will (US-41).
-        sqlx::query(
-            "UPDATE split SET category_id = (SELECT id FROM category WHERE name_de = 'Telefon') \
-             WHERE amount = -41000",
-        )
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-        sqlx::query(
-            "DELETE FROM split WHERE txn_id = (SELECT txn_id FROM leg \
-                                               WHERE amount = -89800 AND document_id IS NOT NULL)",
-        )
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO split (txn_id, category_id, amount, currency) \
-             SELECT txn_id, (SELECT id FROM category WHERE name_de = 'Lebensmittel'), -89800, 'NOK' \
-             FROM leg WHERE amount = -89800 AND document_id IS NOT NULL",
-        )
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-        app.ledger.change(async |_| Ok(())).await.unwrap();
+        // on an imported transaction (US-41).
+        let leg = async |amount: i64, source: &str| -> i64 {
+            sqlx::query_scalar("SELECT id FROM leg WHERE amount = ? AND source = ?")
+                .bind(amount)
+                .bind(source)
+                .fetch_one(app.ledger.pool())
+                .await
+                .unwrap()
+        };
+        test_app::set_category(&app, leg(-410_00, "history").await, "Telefon").await;
+        test_app::set_category(&app, leg(-898_00, "statement").await, "Lebensmittel").await;
 
         assert_eq!(category(&app, -472_91).await.1, PROPOSED);
         assert_eq!(category(&app, -898_00).await, (one("Lebensmittel"), None));

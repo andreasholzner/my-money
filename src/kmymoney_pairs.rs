@@ -331,15 +331,12 @@ mod tests {
     #[tokio::test]
     async fn a_category_the_owner_set_stays_and_sending_again_takes_over_only_once() {
         let (app, key) = app().await;
-        // The owner's own category, as the controls to set one will (US-41).
-        sqlx::query(
-            "INSERT INTO split (txn_id, category_id, amount, currency) \
-             SELECT leg.txn_id, (SELECT id FROM category WHERE name_de = 'Gehalt'), -43_00, 'NOK' \
-             FROM leg WHERE leg.amount = -4300",
-        )
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
+        // The owner's own category (US-41).
+        let leg: i64 = sqlx::query_scalar("SELECT id FROM leg WHERE amount = -4300")
+            .fetch_one(app.ledger.pool())
+            .await
+            .unwrap();
+        test_app::set_category(&app, leg, "Gehalt").await;
         let pairs = || {
             vec![
                 pair(-43_00, Some("Lebensmittel"), true),

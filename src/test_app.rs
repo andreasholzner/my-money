@@ -299,6 +299,19 @@ pub async fn send_pairs(app: &App, pairs: Vec<crate::kmymoney_pairs::Pair>) {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
+/// Gives the transaction of the leg `leg` the category of the German name
+/// `name_de`, as the owner does (US-41), which must succeed.
+pub async fn set_category(app: &App, leg: i64, name_de: &str) {
+    let category: i64 = sqlx::query_scalar("SELECT id FROM category WHERE name_de = ?")
+        .bind(name_de)
+        .fetch_one(app.ledger.pool())
+        .await
+        .unwrap();
+    let body = serde_json::json!({ "category_id": category });
+    let response = request(app, "PUT", &my_money_types::category_path(leg), Some(&body)).await;
+    assert_eq!(response.status(), StatusCode::OK, "categorizing {leg}");
+}
+
 /// Joins the imported legs of the amounts `a` and `b` into one transfer, as
 /// the owner does (US-47), which must succeed.
 pub async fn join(app: &App, a: i64, b: i64) {

@@ -258,14 +258,7 @@ mod tests {
             .execute(app.ledger.pool())
             .await
             .unwrap();
-        sqlx::query(
-            "INSERT INTO split (txn_id, category_id, amount, currency) \
-             SELECT txn_id, (SELECT max(id) FROM category), amount, 'NOK' FROM leg WHERE id = ?",
-        )
-        .bind(salary.id)
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
+        crate::test_app::set_category(&app, salary.id, "Gehalt").await;
         let categorized = transactions(&app, "DNB brukskonto")
             .await
             .rows

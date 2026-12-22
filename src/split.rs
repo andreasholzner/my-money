@@ -26,7 +26,7 @@ const AUTOMATIC_ORIGIN: &str = "automatic";
 const PROPOSED_ORIGIN: &str = "proposed";
 /// A part's `origin` when its category was taken over from KMyMoney (US-29).
 /// A part without one is the owner's, or the history's.
-pub(crate) const KMYMONEY_ORIGIN: &str = "kmymoney";
+const KMYMONEY_ORIGIN: &str = "kmymoney";
 
 /// The SQL for a part, a row `split`, that is not the app's guess: the
 /// owner's, the history's or KMyMoney's.
@@ -642,12 +642,7 @@ mod tests {
             .into_iter()
             .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
             .filter(|path| path != &src.join("split.rs"))
-            .filter(|path| {
-                let code = std::fs::read_to_string(path).unwrap();
-                // Tests still set up parts by SQL (ADR-0012, step 5).
-                let code = code.split("#[cfg(test)]").next().unwrap();
-                writes.is_match(code)
-            })
+            .filter(|path| writes.is_match(&std::fs::read_to_string(path).unwrap()))
             .collect();
         assert!(writers.is_empty(), "{writers:?} write split");
     }
