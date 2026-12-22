@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-47–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-48–US-49, US-83, US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -87,7 +87,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-44](#us-44--match-transfers-in-one-currency)             | ✅    | Match transfers in one currency             | [Transfers](#transfers)           |
 | [US-45](#us-45--exchange-rates-on-demand)                    | ✅    | Exchange rates on demand                    | [Transfers](#transfers)           |
 | [US-46](#us-46--match-transfers-between-currencies)          | ✅    | Match transfers between currencies          | [Transfers](#transfers)           |
-| [US-47](#us-47--review-proposed-transfers)                   | 🚧    | Review proposed transfers                   | [Transfers](#transfers)           |
+| [US-47](#us-47--review-proposed-transfers)                   | ✅    | Review proposed transfers                   | [Transfers](#transfers)           |
 | [US-48](#us-48--open-transfers)                              | 📋    | Open transfers                              | [Transfers](#transfers)           |
 | [US-49](#us-49--record-the-exchange-cost)                    | 📋    | Record the exchange cost                    | [Transfers](#transfers)           |
 | [US-50](#us-50--spending-by-category)                        | 📋    | Spending by category                        | [Looking back](#looking-back)     |
@@ -796,7 +796,7 @@ Decisions taken while building it, for the owner to confirm (2026-12-21): the di
 
 ### US-47 — Review proposed transfers
 
-**In progress 🚧** — As the owner, I want to confirm or reject a proposed transfer when the match is ambiguous, so wrong matches are not made silently.
+**Done ✅** — As the owner, I want to confirm or reject a proposed transfer when the match is ambiguous, so wrong matches are not made silently.
 
 **Acceptance criteria:**
 - A list of the proposed transfers shows each leg with its candidates; one is confirmed, or all are rejected. A rejected leg goes to the review list as income or spending (US-40).
