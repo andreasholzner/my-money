@@ -94,6 +94,7 @@ pub(crate) async fn match_transfers(
             .execute(&mut *tx)
             .await?;
     }
+    settle_status(tx).await?;
 
     sqlx::query("DELETE FROM exchange_rate_missing")
         .execute(&mut *tx)
@@ -105,6 +106,70 @@ pub(crate) async fn match_transfers(
             .execute(&mut *tx)
             .await?;
     }
+    #[cfg(debug_assertions)]
+    status_agrees_with_flags(tx).await?;
+    Ok(())
+}
+
+/// A leg's status once its transfer to another account is set to `to` (an
+/// expression), as a value for `leg.status` in the update that sets it:
+/// a leg matched or proposed stays so, one in a transfer the owner made or
+/// said to be none has none.
+fn status_with_transfer_to(to: &str) -> String {
+    format!(
+        "CASE WHEN status IN ('plain', 'open') \
+              THEN CASE WHEN {to} IS NULL THEN 'plain' ELSE 'open' END \
+              ELSE status END"
+    )
+}
+
+/// Sets the status of the legs neither in a transfer nor said to be none
+/// anew from what matching leaves: proposed, an open transfer, a leg of the
+/// history's transfers, or else plain.
+async fn settle_status(tx: &mut SqliteConnection) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE leg SET status = CASE \
+             WHEN EXISTS (SELECT 1 FROM transfer_proposal \
+                          WHERE leg.id IN (out_leg_id, in_leg_id)) THEN 'proposed' \
+             WHEN transfer_to IS NOT NULL THEN 'open' \
+             WHEN source = 'history' \
+                  AND EXISTS (SELECT 1 FROM leg AS other \
+                              WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
+                  THEN 'history' \
+             ELSE 'plain' END \
+         WHERE status IN ('plain', 'open', 'proposed', 'history')",
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// While the status is set next to the flags it replaces (ADR-0010, step
+/// 2): fails where the two disagree.
+#[cfg(debug_assertions)]
+async fn status_agrees_with_flags(tx: &mut SqliteConnection) -> anyhow::Result<()> {
+    let disagreeing: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT leg.id, leg.status, CASE \
+             WHEN leg.not_transfer = 1 THEN 'not_transfer' \
+             WHEN txn.transfer_by_owner = 1 THEN 'joined' \
+             WHEN txn.transfer IS NOT NULL THEN 'matched' \
+             WHEN EXISTS (SELECT 1 FROM transfer_proposal \
+                          WHERE leg.id IN (out_leg_id, in_leg_id)) THEN 'proposed' \
+             WHEN leg.transfer_to IS NOT NULL THEN 'open' \
+             WHEN leg.source = 'history' \
+                  AND EXISTS (SELECT 1 FROM leg AS other \
+                              WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
+                  THEN 'history' \
+             ELSE 'plain' END AS flagged \
+         FROM leg JOIN txn ON txn.id = leg.txn_id \
+         WHERE leg.status <> flagged",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    anyhow::ensure!(
+        disagreeing.is_empty(),
+        "status and flags disagree (leg, status, flags): {disagreeing:?}"
+    );
     Ok(())
 }
 
@@ -213,17 +278,22 @@ async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     .await?;
     for leg in before {
         if !derived.contains_key(&leg) {
-            sqlx::query("UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0 WHERE id = ?")
-                .bind(leg)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(&format!(
+                "UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0, status = {} \
+                 WHERE id = ?",
+                status_with_transfer_to("NULL")
+            ))
+            .bind(leg)
+            .execute(&mut *tx)
+            .await?;
         }
     }
     for (leg, to) in derived {
-        sqlx::query(
-            "UPDATE leg SET transfer_to = ?1, transfer_to_derived = ?1 IS NOT NULL \
+        sqlx::query(&format!(
+            "UPDATE leg SET transfer_to = ?1, transfer_to_derived = ?1 IS NOT NULL, status = {} \
              WHERE id = ?2 AND transfer_to IS NOT ?1",
-        )
+            status_with_transfer_to("?1")
+        ))
         .bind(to)
         .bind(leg)
         .execute(&mut *tx)
@@ -350,6 +420,11 @@ async fn join(tx: &mut SqliteConnection, out: i64, into: i64) -> sqlx::Result<()
     .bind(out)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("UPDATE leg SET status = 'matched' WHERE id IN (?, ?)")
+        .bind(out)
+        .bind(into)
+        .execute(&mut *tx)
+        .await?;
     Ok(())
 }
 
@@ -377,6 +452,17 @@ pub(crate) async fn leave_transfer(tx: &mut SqliteConnection, leg: i64) -> sqlx:
 /// date of its own becomes a transaction of its own again, of that date,
 /// and what is left is a transaction like any other.
 async fn take_apart(tx: &mut SqliteConnection, txn: i64) -> sqlx::Result<()> {
+    // Each leg as it was before the transfer: one the owner said is none
+    // stays so, the others are open to matching again.
+    sqlx::query(
+        "UPDATE leg SET status = CASE \
+             WHEN status = 'not_transfer' THEN status \
+             WHEN transfer_to IS NOT NULL THEN 'open' ELSE 'plain' END \
+         WHERE txn_id = ?",
+    )
+    .bind(txn)
+    .execute(&mut *tx)
+    .await?;
     let own: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, date FROM leg WHERE txn_id = ? AND date IS NOT NULL")
             .bind(txn)
@@ -478,7 +564,8 @@ pub(crate) async fn join_by_owner(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "UPDATE leg SET not_transfer = 0, transfer_to = NULL, transfer_to_derived = 0 \
+        "UPDATE leg SET not_transfer = 0, transfer_to = NULL, transfer_to_derived = 0, \
+                        status = 'joined' \
          WHERE id IN (?, ?)",
     )
     .bind(out)
@@ -511,7 +598,8 @@ pub(crate) async fn undo(
         return Ok(Err(NotChanged::NotPossible));
     }
     sqlx::query(
-        "UPDATE leg SET not_transfer = 1, transfer_to = NULL, transfer_to_derived = 0 \
+        "UPDATE leg SET not_transfer = 1, transfer_to = NULL, transfer_to_derived = 0, \
+                        status = 'not_transfer' \
          WHERE txn_id = ?",
     )
     .bind(own.txn_id)
@@ -540,7 +628,9 @@ pub(crate) async fn reject(
         return Ok(Err(NotChanged::NotPossible));
     }
     sqlx::query(
-        "UPDATE leg SET not_transfer = 1, transfer_to = NULL, transfer_to_derived = 0 WHERE id = ?",
+        "UPDATE leg SET not_transfer = 1, transfer_to = NULL, transfer_to_derived = 0, \
+                        status = 'not_transfer' \
+         WHERE id = ?",
     )
     .bind(leg)
     .execute(&mut *tx)
@@ -577,7 +667,9 @@ pub(crate) async fn set_transfer_to(
         .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "UPDATE leg SET not_transfer = 0, transfer_to = ?, transfer_to_derived = 0 WHERE id = ?",
+        "UPDATE leg SET not_transfer = 0, transfer_to = ?, transfer_to_derived = 0, \
+                        status = CASE WHEN status = 'proposed' THEN status ELSE 'open' END \
+         WHERE id = ?",
     )
     .bind(account)
     .bind(leg)
@@ -613,19 +705,23 @@ pub(crate) async fn categorized_by_owner(tx: &mut SqliteConnection, leg: i64) ->
     // derived of that account and direction is worked out anew once it is
     // a transaction of its own.
     if let Some((out, account)) = forgotten {
-        sqlx::query(
-            "UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0 \
+        sqlx::query(&format!(
+            "UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0, status = {} \
              WHERE transfer_to_derived = 1 AND transfer_to = ? AND (amount < 0) = ?",
-        )
+            status_with_transfer_to("NULL")
+        ))
         .bind(account)
         .bind(out)
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query("UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0 WHERE id = ?")
-        .bind(leg)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(&format!(
+        "UPDATE leg SET transfer_to = NULL, transfer_to_derived = 0, status = {} WHERE id = ?",
+        status_with_transfer_to("NULL")
+    ))
+    .bind(leg)
+    .execute(&mut *tx)
+    .await?;
     Ok(())
 }
 
