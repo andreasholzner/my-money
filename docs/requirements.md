@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-80, US-79 and US-63, then US-9 and US-10                                                    | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-79 and US-63, then US-9 and US-10                                                           | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -120,7 +120,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-77](#us-77--reload-into-a-new-deployment)                | ✅    | Reload into a new deployment                | [Platform](#platform)             |
 | [US-78](#us-78--remind-of-commits-not-deployed)              | ✅    | Remind of commits not deployed              | [Platform](#platform)             |
 | [US-79](#us-79--recognize-documents-of-all-banks)            | 📋    | Recognize documents of all banks            | [Statements](#statements)         |
-| [US-80](#us-80--accounts-without-imported-statements)        | 🚧    | Accounts without imported statements        | [Transfers](#transfers)           |
+| [US-80](#us-80--accounts-without-imported-statements)        | ✅    | Accounts without imported statements        | [Transfers](#transfers)           |
 | [US-81](#us-81--import-bhw-statements)                       | ⏳    | Import BHW statements                       | [Statements](#statements)         |
 | [US-82](#us-82--import-minveo-statements)                    | 📋    | Import Minveo statements                    | [Securities](#securities)         |
 | [US-83](#us-83--generic-payees)                              | ✅    | Generic payees                              | [Categorizing](#categorizing)     |
@@ -837,7 +837,7 @@ De-scoped (owner, 2026-12-22): a transfer between currencies keeps the rate the 
 
 ### US-80 — Accounts without imported statements
 
-**In progress 🚧** — As the owner, I want transfers to an account whose statements are not imported booked on that account too, so its balance stays right without statements.
+**Done ✅** — As the owner, I want transfers to an account whose statements are not imported booked on that account too, so its balance stays right without statements.
 
 **Acceptance criteria:**
 - An account can be marked "no statements imported" on its page.
