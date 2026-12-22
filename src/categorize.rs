@@ -16,9 +16,7 @@ use sqlx::SqliteConnection;
 
 use crate::ledger::Changing;
 use crate::payee::key;
-use crate::split::{
-    AUTOMATIC_ORIGIN, By, GUESSED, NOT_GUESSED, ONLY_GUESSED, PROPOSED_ORIGIN, origin,
-};
+use crate::split::{By, GUESSED, NOT_GUESSED, ONLY_GUESSED};
 use crate::transfer::IN_TRANSFER;
 
 /// How many earlier transactions in one direction a payee needs, at least, all of one
@@ -79,10 +77,9 @@ async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     // Transactions read from a statement, neither in a transfer nor a
     // trade, nor an open or proposed transfer, with a payee that is no
     // intermediary, and none but a guessed category if any.
-    let uncategorized: Vec<(i64, i64, String, i64)> = sqlx::query_as(&format!(
-        "SELECT leg.txn_id, leg.amount, account.currency, txn.payee_id \
+    let uncategorized: Vec<(i64, i64, i64)> = sqlx::query_as(&format!(
+        "SELECT leg.txn_id, leg.amount, txn.payee_id \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
-              JOIN account ON account.id = leg.account_id \
               JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.source = 'statement' AND payee.intermediary = 0 \
            AND leg.status IN ('plain', 'not_transfer') \
@@ -105,7 +102,7 @@ async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     })
     .collect();
 
-    for (txn_id, amount, currency, payee) in uncategorized {
+    for (txn_id, amount, payee) in uncategorized {
         let guess = (amount != 0)
             .then(|| earlier.get(&(payee, amount < 0)))
             .flatten()
@@ -114,37 +111,13 @@ async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         if had == guess {
             continue;
         }
-        forget(tx, txn_id).await?;
-        if let Some((category, guess)) = guess {
-            sqlx::query(
-                "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
-                 VALUES (?, ?, ?, ?, ?)",
-            )
-            .bind(txn_id)
-            .bind(category)
-            .bind(amount)
-            .bind(&currency)
-            .bind(origin(guess))
-            .execute(&mut *tx)
-            .await?;
-        }
+        crate::split::guess(tx, txn_id, guess).await?;
     }
     // Those left are no longer open to it: categorized otherwise, or no
     // longer of a payee that may have one.
     for txn_id in guessed.into_keys() {
-        forget(tx, txn_id).await?;
+        crate::split::guess(tx, txn_id, None).await?;
     }
-    Ok(())
-}
-
-/// Takes away the category guessed for a transaction.
-async fn forget(tx: &mut SqliteConnection, txn_id: i64) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM split WHERE txn_id = ? AND origin IN (?, ?)")
-        .bind(txn_id)
-        .bind(AUTOMATIC_ORIGIN)
-        .bind(PROPOSED_ORIGIN)
-        .execute(&mut *tx)
-        .await?;
     Ok(())
 }
 

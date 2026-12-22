@@ -81,7 +81,7 @@ impl By {
 }
 
 /// The `origin` of a part the app guessed so.
-pub(crate) fn origin(guess: Guess) -> &'static str {
+fn origin(guess: Guess) -> &'static str {
     match guess {
         Guess::Automatic => AUTOMATIC_ORIGIN,
         Guess::Proposed => PROPOSED_ORIGIN,
@@ -331,6 +331,86 @@ pub(crate) async fn owner_confirms(
     Ok(())
 }
 
+/// The app's guess for the transaction `txn_id`, of one leg: the category
+/// set automatically (US-38) or proposed (US-39), `None` to forget the one
+/// it had. In place of any guess it had, never in place of the owner's or
+/// KMyMoney's parts.
+pub(crate) async fn guess(
+    tx: &mut sqlx::SqliteConnection,
+    txn_id: i64,
+    guess: Option<(i64, Guess)>,
+) -> sqlx::Result<()> {
+    sqlx::query(&format!("DELETE FROM split WHERE txn_id = ? AND {GUESSED}"))
+        .bind(txn_id)
+        .execute(&mut *tx)
+        .await?;
+    let Some((category, guess)) = guess else {
+        return Ok(());
+    };
+    sqlx::query(
+        "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
+         SELECT leg.txn_id, ?, leg.amount, account.currency, ? \
+         FROM leg JOIN account ON account.id = leg.account_id \
+         WHERE leg.txn_id = ? \
+           AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = leg.txn_id) \
+         ORDER BY leg.id LIMIT 1",
+    )
+    .bind(category)
+    .bind(origin(guess))
+    .bind(txn_id)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// The owner made the parts: they stay.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ByOwner;
+
+/// KMyMoney's `parts` (category, amount, currency) taken over for the
+/// transaction `txn_id` (US-29), in place of those taken over before and of
+/// the app's guess. The owner's parts stay. No parts leave any guess.
+pub(crate) async fn take_over(
+    tx: &mut sqlx::SqliteConnection,
+    txn_id: i64,
+    parts: &[(i64, i64, String)],
+) -> sqlx::Result<Result<(), ByOwner>> {
+    let by_owner: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM split WHERE txn_id = ? AND origin IS NULL)",
+    )
+    .bind(txn_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if by_owner {
+        return Ok(Err(ByOwner));
+    }
+    let replaced = if parts.is_empty() {
+        "split.origin = 'kmymoney'"
+    } else {
+        "split.origin IS NOT NULL"
+    };
+    sqlx::query(&format!(
+        "DELETE FROM split WHERE txn_id = ? AND {replaced}"
+    ))
+    .bind(txn_id)
+    .execute(&mut *tx)
+    .await?;
+    for (category, amount, currency) in parts {
+        sqlx::query(
+            "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(txn_id)
+        .bind(category)
+        .bind(amount)
+        .bind(currency)
+        .bind(KMYMONEY_ORIGIN)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(Ok(()))
+}
+
 /// The owner's `parts` for the transaction `txn_id` of the leg `leg`, in
 /// place of any it had: it is no transfer any more (ADR-0010), and its
 /// payee's transactions are no such transfers by it (US-47).
@@ -453,6 +533,82 @@ mod tests {
             .fetch_one(app.ledger.pool())
             .await
             .unwrap()
+    }
+
+    /// The parts of the transaction `txn`, as seen inside `tx`: category,
+    /// amount and who made them.
+    async fn parts_of(tx: &mut sqlx::SqliteConnection, txn: i64) -> Vec<(i64, i64, super::By)> {
+        let parts: Vec<(i64, i64, Option<String>)> = sqlx::query_as(
+            "SELECT category_id, amount, origin FROM split WHERE txn_id = ? ORDER BY id",
+        )
+        .bind(txn)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        parts
+            .into_iter()
+            .map(|(category, amount, origin)| (category, amount, super::By::of(origin.as_deref())))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn kmymoneys_parts_replace_a_guess_at_once_and_a_guess_replaces_no_others() {
+        use super::By;
+        let app = app().await;
+        let leg = row(&app, -100_00).await.id;
+        let [strom, telefon, lebensmittel] = [
+            category_id(&app, "Strom").await,
+            category_id(&app, "Telefon").await,
+            category_id(&app, "Lebensmittel").await,
+        ];
+        // Without the categorization, which a change would end with: each
+        // operation leaves the parts adding up to the amount by itself.
+        let mut tx = app.ledger.pool().begin().await.unwrap();
+        let txn: i64 = sqlx::query_scalar("SELECT txn_id FROM leg WHERE id = ?")
+            .bind(leg)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        super::guess(&mut tx, txn, Some((strom, Guess::Proposed)))
+            .await
+            .unwrap();
+        assert_eq!(
+            parts_of(&mut tx, txn).await,
+            [(strom, -100_00, By::App(Guess::Proposed))]
+        );
+
+        let kmymoney = [
+            (telefon, -60_00, "NOK".to_string()),
+            (lebensmittel, -40_00, "NOK".to_string()),
+        ];
+        assert_eq!(
+            super::take_over(&mut tx, txn, &kmymoney).await.unwrap(),
+            Ok(())
+        );
+        let taken_over = [
+            (telefon, -60_00, By::KMyMoney),
+            (lebensmittel, -40_00, By::KMyMoney),
+        ];
+        assert_eq!(parts_of(&mut tx, txn).await, taken_over);
+
+        // KMyMoney's beat the app's guess.
+        super::guess(&mut tx, txn, Some((strom, Guess::Automatic)))
+            .await
+            .unwrap();
+        super::guess(&mut tx, txn, None).await.unwrap();
+        assert_eq!(parts_of(&mut tx, txn).await, taken_over);
+
+        // The owner's beat both.
+        super::owner_sets(&mut tx, leg, strom).await.unwrap();
+        let owners = [(strom, -100_00, By::Owner)];
+        assert_eq!(
+            super::take_over(&mut tx, txn, &kmymoney).await.unwrap(),
+            Err(super::ByOwner)
+        );
+        super::guess(&mut tx, txn, Some((telefon, Guess::Automatic)))
+            .await
+            .unwrap();
+        assert_eq!(parts_of(&mut tx, txn).await, owners);
     }
 
     fn part(category_id: i64, amount: i64, note: Option<&str>) -> PartChoice {

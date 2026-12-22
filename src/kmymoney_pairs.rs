@@ -18,7 +18,6 @@ use sqlx::SqliteConnection;
 
 use crate::history::category_names;
 use crate::ledger::Ledger;
-use crate::split::KMYMONEY_ORIGIN;
 
 /// Where the check command sends the pairs. The API key opens it, as the
 /// command runs without a login.
@@ -182,38 +181,26 @@ async fn take_in(tx: &mut SqliteConnection, pairs: &Pairs) -> sqlx::Result<Resul
         // (US-44) is taken apart, and the category goes to this leg alone.
         let txn = crate::transfer::leave_transfer(tx, leg).await?;
         used.insert(txn);
-        // A category the owner set, or a transfer the owner made or set
-        // (US-47), stays.
-        let set_by_the_owner: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM split WHERE txn_id = ?1 AND origin IS NULL) \
-                 OR EXISTS (SELECT 1 FROM leg WHERE txn_id = ?1 AND status = 'joined') \
-                 OR EXISTS (SELECT 1 FROM leg WHERE txn_id = ?1 \
-                            AND transfer_to IS NOT NULL AND transfer_to_derived = 0)",
-        )
-        .bind(txn)
-        .fetch_one(&mut *tx)
-        .await?;
-        if set_by_the_owner {
+        // A transfer the owner made or set (US-47), or a category the
+        // owner set, stays.
+        if crate::transfer::set_by_owner(tx, txn).await? {
             taken.set_by_the_owner += 1;
             continue;
         }
-        sqlx::query("DELETE FROM split WHERE txn_id = ? AND origin = ?")
-            .bind(txn)
-            .bind(KMYMONEY_ORIGIN)
-            .execute(&mut *tx)
-            .await?;
-        for split in &pair.splits {
-            sqlx::query(
-                "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
-                 VALUES (?, ?, ?, ?, ?)",
-            )
-            .bind(txn)
-            .bind(categories[&split.category])
-            .bind(split.amount)
-            .bind(&split.currency)
-            .bind(KMYMONEY_ORIGIN)
-            .execute(&mut *tx)
-            .await?;
+        let parts: Vec<(i64, i64, String)> = pair
+            .splits
+            .iter()
+            .map(|split| {
+                (
+                    categories[&split.category],
+                    split.amount,
+                    split.currency.clone(),
+                )
+            })
+            .collect();
+        if crate::split::take_over(tx, txn, &parts).await?.is_err() {
+            taken.set_by_the_owner += 1;
+            continue;
         }
         if !pair.splits.is_empty() {
             taken.taken_over += 1;

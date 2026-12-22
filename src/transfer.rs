@@ -403,6 +403,19 @@ async fn join(tx: &mut SqliteConnection, out: i64, into: i64) -> sqlx::Result<()
     Ok(())
 }
 
+/// Whether the owner made the transaction `txn` a transfer, or set a leg
+/// of it to be one to another account (US-47).
+pub(crate) async fn set_by_owner(tx: &mut SqliteConnection, txn: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM leg WHERE txn_id = ?1 AND status = 'joined') \
+             OR EXISTS (SELECT 1 FROM leg WHERE txn_id = ?1 \
+                        AND transfer_to IS NOT NULL AND transfer_to_derived = 0)",
+    )
+    .bind(txn)
+    .fetch_one(&mut *tx)
+    .await
+}
+
 /// Takes the transfer the app matched that the leg `leg` is in apart, if it
 /// is in one, and gives the leg's transaction then.
 pub(crate) async fn leave_transfer(tx: &mut SqliteConnection, leg: i64) -> sqlx::Result<i64> {
