@@ -383,7 +383,7 @@ async fn read_page(
     .await?;
     let others: Vec<OtherLeg> = sqlx::query_as(
         "SELECT leg.txn_id, leg.id, leg.account_id, account.name AS account_name, leg.amount, \
-                account.currency, txn.transfer IS NOT NULL AS automatic \
+                account.currency, leg.status = 'matched' AS automatic \
          FROM leg JOIN account ON account.id = leg.account_id JOIN txn ON txn.id = leg.txn_id \
          WHERE leg.txn_id IN (SELECT value FROM json_each(?)) AND leg.account_id <> ? \
          ORDER BY leg.id",

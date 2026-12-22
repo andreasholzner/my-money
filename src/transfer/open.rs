@@ -14,7 +14,7 @@ use my_money_types::{AccountName, OpenTransfer, OpenTransfers};
 use time::{Date, Duration, OffsetDateTime};
 
 use crate::ledger::Ledger;
-use crate::transfer_review::legs;
+use crate::transfer::review::legs;
 
 /// How long ago an open transfer may have been booked before the things to
 /// do count it: by then the other account's statement should be in.

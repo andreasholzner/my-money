@@ -118,27 +118,27 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(my_money_types::REVIEW_PATH, get(crate::review::list))
         .route(
             my_money_types::PROPOSED_TRANSFERS_PATH,
-            get(crate::transfer_review::list),
+            get(crate::transfer::review::list),
         )
         .route(
             my_money_types::OPEN_TRANSFERS_PATH,
-            get(crate::open_transfer::list),
+            get(crate::transfer::open::list),
         )
         .route(
             my_money_types::TRANSFER_ROUTE,
-            post(crate::transfer_review::join).delete(crate::transfer_review::undo),
+            post(crate::transfer::review::join).delete(crate::transfer::review::undo),
         )
         .route(
             my_money_types::NOT_TRANSFER_ROUTE,
-            post(crate::transfer_review::reject),
+            post(crate::transfer::review::reject),
         )
         .route(
             my_money_types::TRANSFER_TO_ROUTE,
-            put(crate::transfer_review::set_to),
+            put(crate::transfer::review::set_to),
         )
         .route(
             my_money_types::TRANSFER_CANDIDATES_ROUTE,
-            get(crate::transfer_review::candidates),
+            get(crate::transfer::review::candidates),
         )
         .route(
             my_money_types::REVIEW_CONFIRMED_PATH,
