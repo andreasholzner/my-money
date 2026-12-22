@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fill } from "./ledger";
+import { startNorgesBank } from "./norges-bank";
 import {
   BASE_URL,
   DATA_DIR_FILE,
@@ -25,9 +26,10 @@ export default async function globalSetup() {
   // Started once to make the ledger, filled, and started again: starting
   // brings what the app derives in step with the history filled in, as
   // each change does (ADR-0010).
-  await stop(start(dataDir));
+  const norgesBank = await startNorgesBank();
+  await stop(start(dataDir, norgesBank));
   fill(path.join(dataDir, "ledger.db"));
-  fs.writeFileSync(PID_FILE, String(start(dataDir)));
+  fs.writeFileSync(PID_FILE, String(start(dataDir, norgesBank)));
   await serverAnswers();
 
   const session = await logIn();
@@ -51,8 +53,9 @@ export default async function globalSetup() {
   );
 }
 
-// Starts the server on the ledger in `dataDir`, and gives its process id.
-function start(dataDir: string): number {
+// Starts the server on the ledger in `dataDir`, asking `norgesBank` for
+// exchange rates, and gives its process id.
+function start(dataDir: string, norgesBank: string): number {
   const server = spawn(path.join(REPO, "target/debug/my-money"), [], {
     env: {
       ...process.env,
@@ -63,6 +66,8 @@ function start(dataDir: string): number {
       // Never the real GitHub: nothing listens on the discard port, so the
       // deployed version compares as unknown and adds no line (US-78).
       MY_MONEY_GITHUB_API: "http://127.0.0.1:9",
+      // Never the real Norges Bank either, but one answering as it does.
+      MY_MONEY_NORGES_BANK_API: norgesBank,
     },
     stdio: ["ignore", "inherit", "inherit"],
     detached: true,
