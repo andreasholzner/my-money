@@ -258,7 +258,7 @@ mod tests {
     use my_money_types::{
         Categorized, LegStatus, May, PROPOSED_TRANSFERS_PATH, ProposedTransfers, REVIEW_PATH,
         Review, THINGS_TO_DO_PATH, ThingToDo, ThingsToDo, TransactionPage, TransactionRow,
-        TransferCandidates, category_path, not_transfer_path, transactions_path,
+        TransferCandidates, category_path, not_transfer_path, split_path, transactions_path,
         transfer_candidates_path, transfer_path, transfer_to_path,
     };
 
@@ -674,6 +674,67 @@ mod tests {
         assert_eq!(first.transfer_to, None);
         assert_eq!(
             first.category,
+            Categorized::One {
+                name: "Sparen".into()
+            }
+        );
+        assert!(
+            row(&app, "DNB brukskonto", -400_00)
+                .await
+                .transfer_to
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_split_the_owner_undoes_ends_a_transfer_remembered_for_the_payee() {
+        let app = app().await;
+        // Backstube's payment is Blaa Rock Cafe's too: two of one payee.
+        test_app::upload(
+            &app,
+            &[(
+                "januar.pdf",
+                &changed_all(
+                    "dnb-current",
+                    &[("Backstube Storgata Tromso", "Blaa Rock Cafe AS        ")],
+                ),
+            )],
+        )
+        .await;
+        let first = row(&app, "DNB brukskonto", -100_00).await;
+        let second = row(&app, "DNB brukskonto", -400_00).await;
+        let sparen: i64 = sqlx::query_scalar("SELECT id FROM category")
+            .fetch_one(app.ledger.pool())
+            .await
+            .unwrap();
+        let parts = serde_json::json!({ "parts": [
+            { "category_id": sparen, "amount": -60_00, "note": null },
+            { "category_id": sparen, "amount": -40_00, "note": null },
+        ] });
+        let response = test_app::request(&app, "PUT", &split_path(first.id), Some(&parts)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        // The owner sets the payee's other one to be a transfer: the payee's
+        // are such transfers, but for the one split.
+        assert_eq!(
+            set_transfer_to(&app, second.id, "DNB Sparekonto Pluss").await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(row(&app, "DNB brukskonto", -100_00).await.transfer_to, None);
+        let remembered = async || -> i64 {
+            sqlx::query_scalar("SELECT count(*) FROM payee_transfer")
+                .fetch_one(app.ledger.pool())
+                .await
+                .unwrap()
+        };
+        assert_eq!(remembered().await, 1);
+
+        // Undoing the split is the owner choosing a category, as setting
+        // one is: the payee's are no transfers by it any more.
+        let response = test_app::request(&app, "DELETE", &split_path(first.id), None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(remembered().await, 0);
+        assert_eq!(
+            row(&app, "DNB brukskonto", -100_00).await.category,
             Categorized::One {
                 name: "Sparen".into()
             }

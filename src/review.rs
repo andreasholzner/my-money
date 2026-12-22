@@ -15,7 +15,7 @@ use my_money_types::{AccountName, Proposal, Review, ReviewConfirmation, ReviewGr
 
 use crate::language::Language;
 use crate::ledger::Ledger;
-use crate::split::{NOT_GUESSED, ONLY_PROPOSED, PROPOSED, PROPOSED_ORIGIN};
+use crate::split::{NOT_GUESSED, ONLY_PROPOSED, PROPOSED};
 use crate::transfer::IN_TRANSFER;
 
 /// GET [`my_money_types::REVIEW_PATH`], in the device's language.
@@ -207,17 +207,7 @@ pub async fn confirm(
         .change(async |ledger| {
             let mut tx = ledger.pool().begin().await?;
             for row in &confirmation.rows {
-                crate::transfer::categorized_by_owner(&mut tx, *row).await?;
-                sqlx::query(
-                    "UPDATE split SET origin = NULL \
-                     WHERE origin = ? AND category_id = ? \
-                       AND txn_id = (SELECT txn_id FROM leg WHERE id = ?)",
-                )
-                .bind(PROPOSED_ORIGIN)
-                .bind(confirmation.category_id)
-                .bind(row)
-                .execute(&mut *tx)
-                .await?;
+                crate::split::owner_confirms(&mut tx, *row, confirmation.category_id).await?;
             }
             tx.commit().await?;
             Ok(())

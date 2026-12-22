@@ -234,24 +234,7 @@ async fn set(
     if stored.iter().any(|(_, amount, _, _)| *amount == 0) {
         return Ok(Err(NotSplit::Parts));
     }
-    crate::transfer::categorized_by_owner(&mut tx, row_id).await?;
-    sqlx::query("DELETE FROM split WHERE txn_id = ?")
-        .bind(txn_id)
-        .execute(&mut *tx)
-        .await?;
-    for (category, amount, currency, note) in &stored {
-        sqlx::query(
-            "INSERT INTO split (txn_id, category_id, amount, currency, origin, note) \
-             VALUES (?, ?, ?, ?, NULL, ?)",
-        )
-        .bind(txn_id)
-        .bind(category)
-        .bind(amount)
-        .bind(currency)
-        .bind(note)
-        .execute(&mut *tx)
-        .await?;
-    }
+    owners(&mut tx, row_id, txn_id, &stored).await?;
     tx.commit().await?;
     Ok(Ok(stored))
 }
@@ -305,22 +288,77 @@ async fn undo_split(ledger: &Changing<'_>, row_id: i64) -> anyhow::Result<Result
     let [first, _, ..] = parts.as_slice() else {
         return Ok(Err(NotSplit::Whole));
     };
+    owners(&mut tx, row_id, txn_id, &[(*first, amount, currency, None)]).await?;
+    tx.commit().await?;
+    Ok(Ok(*first))
+}
+
+/// The owner set the category `category` for the whole transaction of the
+/// leg `leg` (US-41), in place of any category or split it had.
+pub(crate) async fn owner_sets(
+    tx: &mut sqlx::SqliteConnection,
+    leg: i64,
+    category: i64,
+) -> sqlx::Result<()> {
+    let (txn_id, amount, currency): (i64, i64, String) = sqlx::query_as(
+        "SELECT leg.txn_id, leg.amount, account.currency \
+         FROM leg JOIN account ON account.id = leg.account_id WHERE leg.id = ?",
+    )
+    .bind(leg)
+    .fetch_one(&mut *tx)
+    .await?;
+    owners(tx, leg, txn_id, &[(category, amount, currency, None)]).await
+}
+
+/// The owner confirmed the category `category` proposed for the
+/// transaction of the leg `leg` (US-39): it becomes the owner's, if it is
+/// still the one proposed.
+pub(crate) async fn owner_confirms(
+    tx: &mut sqlx::SqliteConnection,
+    leg: i64,
+    category: i64,
+) -> sqlx::Result<()> {
+    crate::transfer::categorized_by_owner(tx, leg).await?;
+    sqlx::query(&format!(
+        "UPDATE split SET origin = NULL \
+         WHERE {PROPOSED} AND category_id = ? \
+           AND txn_id = (SELECT txn_id FROM leg WHERE id = ?)"
+    ))
+    .bind(category)
+    .bind(leg)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// The owner's `parts` for the transaction `txn_id` of the leg `leg`, in
+/// place of any it had: it is no transfer any more (ADR-0010), and its
+/// payee's transactions are no such transfers by it (US-47).
+async fn owners(
+    tx: &mut sqlx::SqliteConnection,
+    leg: i64,
+    txn_id: i64,
+    parts: &[Part],
+) -> sqlx::Result<()> {
+    crate::transfer::categorized_by_owner(tx, leg).await?;
     sqlx::query("DELETE FROM split WHERE txn_id = ?")
         .bind(txn_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
-         VALUES (?, ?, ?, ?, NULL)",
-    )
-    .bind(txn_id)
-    .bind(first)
-    .bind(amount)
-    .bind(&currency)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Ok(*first))
+    for (category, amount, currency, note) in parts {
+        sqlx::query(
+            "INSERT INTO split (txn_id, category_id, amount, currency, origin, note) \
+             VALUES (?, ?, ?, ?, NULL, ?)",
+        )
+        .bind(txn_id)
+        .bind(category)
+        .bind(amount)
+        .bind(currency)
+        .bind(note)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }
 
 /// Has the last part of the transaction of the row `row_id`, its one

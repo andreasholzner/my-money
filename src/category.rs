@@ -195,16 +195,13 @@ async fn set(
     category_id: i64,
 ) -> anyhow::Result<Result<(), NotSet>> {
     let mut tx = ledger.pool().begin().await?;
-    let Some((txn_id, amount, currency)) = sqlx::query_as::<_, (i64, i64, String)>(
-        "SELECT leg.txn_id, leg.amount, account.currency \
-         FROM leg JOIN account ON account.id = leg.account_id WHERE leg.id = ?",
-    )
-    .bind(row_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    else {
+    let leg: Option<i64> = sqlx::query_scalar("SELECT id FROM leg WHERE id = ?")
+        .bind(row_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if leg.is_none() {
         return Ok(Err(NotSet::NoSuchRow));
-    };
+    }
     let category: Option<i64> = sqlx::query_scalar("SELECT id FROM category WHERE id = ?")
         .bind(category_id)
         .fetch_optional(&mut *tx)
@@ -222,21 +219,7 @@ async fn set(
             NotSet::Transfer
         }));
     }
-    crate::transfer::categorized_by_owner(&mut tx, row_id).await?;
-    sqlx::query("DELETE FROM split WHERE txn_id = ?")
-        .bind(txn_id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "INSERT INTO split (txn_id, category_id, amount, currency, origin) \
-         VALUES (?, ?, ?, ?, NULL)",
-    )
-    .bind(txn_id)
-    .bind(category_id)
-    .bind(amount)
-    .bind(&currency)
-    .execute(&mut *tx)
-    .await?;
+    crate::split::owner_sets(&mut tx, row_id, category_id).await?;
     tx.commit().await?;
     Ok(Ok(()))
 }
