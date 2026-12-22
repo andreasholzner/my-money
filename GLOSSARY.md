@@ -79,7 +79,7 @@ _Norwegian_: tolkning
 _Avoid_: Annotation, metadata, user data
 
 **Category**:
-The kind of income or expense a transaction is assigned to, used for looking back at spending. One set of categories serves all currencies; each category has a German and a Norwegian name, and is at the top or under another, to any depth. The user can create, rename, move, merge and delete categories. An interpretation, set automatically, proposed for the user to confirm, or set by the user; one set automatically or proposed is the app's guess, marked as such until the user changes or confirms it.
+The kind of income or expense a transaction is assigned to, used for looking back at spending. One set of categories serves all currencies; each category has a German and a Norwegian name, and is at the top or under another, to any depth. The user can create, rename, move, merge and delete categories. An interpretation, set automatically, proposed for the user to confirm, or set by the user; one set automatically or proposed is the app's guess, marked as such until the user changes or confirms it. For January–March 2025 a category may also be taken over from KMyMoney, marked as such. The user's category beats KMyMoney's, and KMyMoney's beats the app's guess. A transaction split into parts has a category for each part, and the parts always add up to its amount.
 _German_: Kategorie
 _Norwegian_: kategori
 _Avoid_: Characterization, classification
