@@ -109,7 +109,7 @@ _Norwegian_: avstemming
 _Avoid_: Verification, matching, balance check
 
 **Payee**:
-The other party of a transaction (shop, employer, person), as a clean name derived from the statement text: one shop is one payee whatever branch or card appears in the text, and a payment through an intermediary (Vipps, PayPal) has the party behind it as payee. The user can rename and merge payees. The main clue for assigning a category automatically.
+The other party of a transaction (shop, employer, person), as a clean name derived from the statement text: one shop is one payee whatever branch or card appears in the text, and a payment through an intermediary (Vipps, PayPal) has the party behind it as payee. The user can rename and merge payees, all but generic ones. The main clue for assigning a category automatically.
 _German_: Empfänger
 _Norwegian_: mottaker
 _Avoid_: Merchant, counterparty, recipient
@@ -119,6 +119,12 @@ A payment service between the user and the party paid, Vipps or PayPal. Where th
 _German_: Vermittler
 _Norwegian_: mellomledd
 _Avoid_: Payment provider, middleman
+
+**Generic payee**:
+A payee standing for many parties, such as KMyMoney's "Supermarked" for every grocery shop, marked as such by the user. What KMyMoney's payees teach for it is not learned: an imported transaction gets the payee its own statement text leads to, while the history keeps the generic payee. Never merged.
+_German_: Sammelempfänger
+_Norwegian_: samlemottaker
+_Avoid_: Catch-all payee, placeholder payee
 
 **Statement text**:
 The description of a transaction exactly as printed on the statement, kept unchanged next to the payee derived from it.

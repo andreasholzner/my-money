@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-83, US-80, US-79 and US-63, then US-9 and US-10                                             | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-80, US-79 and US-63, then US-9 and US-10                                                    | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -123,7 +123,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-80](#us-80--accounts-without-imported-statements)        | 📋    | Accounts without imported statements        | [Transfers](#transfers)           |
 | [US-81](#us-81--import-bhw-statements)                       | ⏳    | Import BHW statements                       | [Statements](#statements)         |
 | [US-82](#us-82--import-minveo-statements)                    | 📋    | Import Minveo statements                    | [Securities](#securities)         |
-| [US-83](#us-83--generic-payees)                              | 📋    | Generic payees                              | [Categorizing](#categorizing)     |
+| [US-83](#us-83--generic-payees)                              | ✅    | Generic payees                              | [Categorizing](#categorizing)     |
 
 ### Maintaining this file
 
@@ -741,7 +741,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-83 — Generic payees
 
-**Planned 📋** — As the owner, I want to mark a payee such as "Supermarked" as generic, so the shops KMyMoney lumped under it get payees of their own again.
+**Done ✅** — As the owner, I want to mark a payee such as "Supermarked" as generic, so the shops KMyMoney lumped under it get payees of their own again.
 
 **Acceptance criteria:**
 - On the payee screen (US-37), a payee can be marked as generic, and the mark taken back.
@@ -751,6 +751,8 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - A generic payee is never merged into another, nor another into it.
 
 **Notes:** KMyMoney's pairs (US-29) map the texts of many shops to one generic payee: renaming or merging it moves all of them at once, and setting a payee by hand teaches nothing, so only a mark that stops the pairs from teaching splits it up. Editing the pairs themselves means fixing KMyMoney's payees and sending them again (owner, 2026-12-21).
+
+Decisions taken while building it, for the owner to confirm (2026-12-22): a pair naming the generic payee by a name it had, or one merged into it, teaches nothing either. A generic payee stays on the payee screen without transactions, so its mark is kept, as one renamed is; converting again (US-13) drops the mark, as it drops what was renamed. An intermediary (US-36) is never marked, as its pairs teach nothing anyway. KMyMoney's pairs naming it, by any of its names, still count for its categories (US-38, US-39), as its history does. Taking the mark back gives it back the imported transactions its pairs led to, but not one whose payee the owner set by hand meanwhile.
 
 ## Transfers
 

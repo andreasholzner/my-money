@@ -1,6 +1,7 @@
 //! The payees (US-37): each with its number of transactions, to rename, or
 //! to merge into another, which remains with the transactions and the
-//! statement texts that led to both. Found by typing part of the name.
+//! statement texts that led to both; or to mark as generic (US-83). Found by
+//! typing part of the name.
 
 use dioxus::prelude::*;
 use my_money_types::{PayeeSummary, payee_key as key};
@@ -54,7 +55,7 @@ pub fn PayeesScreen() -> Element {
                 let others: Vec<String> = list
                     .payees
                     .iter()
-                    .filter(|payee| !payee.intermediary)
+                    .filter(|payee| payee.mergeable())
                     .map(|payee| payee.name.clone())
                     .collect();
                 rsx! {
@@ -68,6 +69,9 @@ pub fn PayeesScreen() -> Element {
                             li { key: "{payee.id}",
                                 div { class: "summary",
                                     span { class: "name", {payee.name.clone()} }
+                                    if payee.generic {
+                                        span { class: "generic", title: texts.generic_explained, {texts.generic} }
+                                    }
                                     span { class: "count", {(texts.payee_transactions)(payee.transactions)} }
                                 }
                                 match doing() {
@@ -87,8 +91,9 @@ pub fn PayeesScreen() -> Element {
                                                 },
                                                 {texts.rename}
                                             }
-                                            // Its transactions are another party's each (US-36).
-                                            if !payee.intermediary {
+                                            // Its transactions are another party's each (US-36),
+                                            // and the names a generic one had lead nothing to it (US-83).
+                                            if payee.mergeable() {
                                                 button {
                                                     r#type: "button",
                                                     onclick: {
@@ -98,6 +103,9 @@ pub fn PayeesScreen() -> Element {
                                                     {texts.merge}
                                                 }
                                             }
+                                            if !payee.intermediary {
+                                                GenericButton { payee: payee.clone(), done }
+                                            }
                                         }
                                     },
                                 }
@@ -106,6 +114,30 @@ pub fn PayeesScreen() -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Marks `payee` as generic, or takes the mark back (US-83); `done` tells
+/// whether it was changed.
+#[component]
+fn GenericButton(payee: PayeeSummary, done: EventHandler<bool>) -> Element {
+    let (_, texts) = use_language();
+    let mut failed = use_signal(|| false);
+    let generic = payee.generic;
+    let id = payee.id;
+    let toggle = move |_| async move {
+        match api::mark_generic(id, !generic).await {
+            Ok(()) => done.call(true),
+            Err(_) => failed.set(true),
+        }
+    };
+    rsx! {
+        button { r#type: "button", title: texts.generic_explained, onclick: toggle,
+            if generic { {texts.unmark_generic} } else { {texts.mark_generic} }
+        }
+        if failed() {
+            p { role: "alert", {texts.not_saved} }
         }
     }
 }
@@ -163,7 +195,7 @@ fn MergeForm(payee: PayeeSummary, payees: Vec<PayeeSummary>, done: EventHandler<
             let typed = key(&name());
             let Some(into) = payees
                 .iter()
-                .find(|other| other.id != id && !other.intermediary && key(&other.name) == typed)
+                .find(|other| other.id != id && other.mergeable() && key(&other.name) == typed)
             else {
                 problem.set(Some(texts.no_such_payee));
                 return;

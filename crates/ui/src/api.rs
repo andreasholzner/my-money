@@ -9,15 +9,16 @@ use my_money_types::{
     Check, DEVICE_PATH, Device, FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements,
     MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem,
     OPEN_TRANSFERS_PATH, OVERVIEW_PATH, OpenTransfers, Overview, PAYEE_LIST_PATH, PAYEES_PATH,
-    PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice, PayeeList, PayeeMerge, PayeeName, Payees,
-    ProposedTransfers, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review,
-    ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet,
-    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
-    TransactionPage, TransactionQuery, TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD,
-    Upload, Version, accepted_path, account_number_path, category_merge_path, category_path,
-    category_tree_path, dismiss_path, document_path, filing_path, not_transfer_path,
-    payee_merge_path, payee_name_path, payee_path, split_path, transactions_path,
-    transfer_candidates_path, transfer_path, transfer_to_path,
+    PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice, PayeeGeneric, PayeeList, PayeeMerge,
+    PayeeName, Payees, ProposedTransfers, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH,
+    ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine,
+    SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery,
+    ToFile, ToReadAgain, TransactionPage, TransactionQuery, TransferCandidates, TransferJoin,
+    TransferTo, UPLOAD_FIELD, Upload, Version, accepted_path, account_number_path,
+    category_merge_path, category_path, category_tree_path, dismiss_path, document_path,
+    filing_path, not_transfer_path, payee_generic_path, payee_merge_path, payee_name_path,
+    payee_path, split_path, transactions_path, transfer_candidates_path, transfer_path,
+    transfer_to_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -201,6 +202,17 @@ pub async fn rename_payee(id: i64, name: &str) -> Result<String, NotRenamed> {
 pub async fn merge_payee(id: i64, into: i64) -> Result<(), Failed> {
     let response = Request::post(&payee_merge_path(id))
         .json(&PayeeMerge { into })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Marks the payee `id` as generic, or takes the mark back (US-83).
+pub async fn mark_generic(id: i64, generic: bool) -> Result<(), Failed> {
+    let response = Request::put(&payee_generic_path(id))
+        .json(&PayeeGeneric { generic })
         .map_err(|_| Failed)?
         .send()
         .await

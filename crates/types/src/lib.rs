@@ -198,12 +198,28 @@ pub fn payee_name_path(payee_id: i64) -> String {
 
 /// Where a payee is merged into another (US-37): a `POST` of a
 /// [`PayeeMerge`]; `404` if either payee is not there, `422` if they are
-/// the same or either is an intermediary.
+/// the same or either is an intermediary or generic.
 pub const PAYEE_MERGE_ROUTE: &str = "/api/payees/{payee_id}/merge";
 
 /// [`PAYEE_MERGE_ROUTE`] for one payee.
 pub fn payee_merge_path(payee_id: i64) -> String {
     PAYEE_MERGE_ROUTE.replace("{payee_id}", &payee_id.to_string())
+}
+
+/// Where a payee is marked as generic, or the mark taken back (US-83): a
+/// `PUT` of a [`PayeeGeneric`]; `404` if there is no such payee, `422` if
+/// it is an intermediary.
+pub const PAYEE_GENERIC_ROUTE: &str = "/api/payees/{payee_id}/generic";
+
+/// [`PAYEE_GENERIC_ROUTE`] for one payee.
+pub fn payee_generic_path(payee_id: i64) -> String {
+    PAYEE_GENERIC_ROUTE.replace("{payee_id}", &payee_id.to_string())
+}
+
+/// Whether a payee is generic (US-83).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PayeeGeneric {
+    pub generic: bool,
 }
 
 /// The key two payees' names are the same by, as the server tells them
@@ -230,6 +246,17 @@ pub struct PayeeSummary {
     /// Vipps or PayPal, the statement text naming no party behind it
     /// (US-36): never merged.
     pub intermediary: bool,
+    /// Generic, such as KMyMoney's "Supermarked" (US-83): KMyMoney's pairs
+    /// naming it teach nothing, and it is never merged.
+    pub generic: bool,
+}
+
+impl PayeeSummary {
+    /// Whether it may be merged into another, or another into it: neither
+    /// an intermediary (US-36) nor generic (US-83).
+    pub fn mergeable(&self) -> bool {
+        !self.intermediary && !self.generic
+    }
 }
 
 /// A payee's new name.

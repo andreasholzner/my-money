@@ -96,6 +96,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(my_money_types::PAYEE_NAME_ROUTE, put(crate::payee::rename))
         .route(my_money_types::PAYEE_MERGE_ROUTE, post(crate::payee::merge))
         .route(
+            my_money_types::PAYEE_GENERIC_ROUTE,
+            put(crate::payee::mark_generic),
+        )
+        .route(
             my_money_types::CATEGORY_ROUTE,
             get(crate::category::choices).put(crate::category::choose),
         )

@@ -88,6 +88,12 @@ pub struct Texts {
     pub merge_into: &'static str,
     pub payee_name_taken: &'static str,
     pub no_such_payee: &'static str,
+    /// A generic payee (US-83): its mark, what it means, and marking one or
+    /// taking the mark back.
+    pub generic: &'static str,
+    pub generic_explained: &'static str,
+    pub mark_generic: &'static str,
+    pub unmark_generic: &'static str,
     /// The category screen (US-43), in the menu: the tree, each category's
     /// form with both names and where it is, merging and deleting.
     pub categories: &'static str,
@@ -481,6 +487,10 @@ const GERMAN: Texts = Texts {
     merge_into: "Zusammenführen mit",
     payee_name_taken: "Einen Empfänger dieses Namens gibt es schon; führe die beiden zusammen.",
     no_such_payee: "Einen Empfänger dieses Namens gibt es nicht.",
+    generic: "Sammelempfänger",
+    generic_explained: "Ein Sammelempfänger wie „Supermarked“ fasst viele Geschäfte zusammen: Was KMyMoney für ihn lernte, gilt nicht, und importierte Buchungen erhalten den Empfänger aus ihrem Buchungstext. Die Buchungen aus KMyMoney behalten ihn. Ein Sammelempfänger wird nicht zusammengeführt.",
+    mark_generic: "Als Sammelempfänger markieren",
+    unmark_generic: "Kein Sammelempfänger",
     categories: "Kategorien",
     categories_explained: "Jede Kategorie hat einen deutschen und einen norwegischen Namen und steht ganz oben oder unter einer anderen, beliebig tief. Verschoben nimmt sie ihre Unterkategorien mit. Zusammenführen legt eine Kategorie in eine andere: Ihre Buchungen, auch die aus KMyMoney, und was daraus für die Empfänger gelernt wurde, gehören dann der verbleibenden.",
     no_categories: "Keine Kategorien.",
@@ -834,6 +844,10 @@ const NORWEGIAN: Texts = Texts {
     merge_into: "Slå sammen med",
     payee_name_taken: "Det finnes allerede en mottaker med dette navnet; slå dem sammen.",
     no_such_payee: "Det finnes ingen mottaker med dette navnet.",
+    generic: "samlemottaker",
+    generic_explained: "En samlemottaker som «Supermarked» samler mange butikker: det KMyMoney lærte for den, gjelder ikke, og importerte transaksjoner får mottakeren fra transaksjonsteksten sin. Transaksjonene fra KMyMoney beholder den. En samlemottaker slås ikke sammen.",
+    mark_generic: "Merk som samlemottaker",
+    unmark_generic: "Ikke samlemottaker",
     categories: "Kategorier",
     categories_explained: "Hver kategori har et tysk og et norsk navn og står øverst eller under en annen, så dypt som ønsket. En kategori som flyttes, tar med seg underkategoriene sine. Å slå sammen legger en kategori inn i en annen: transaksjonene, også dem fra KMyMoney, og det som er lært av dem for mottakerne, hører da til den som blir igjen.",
     no_categories: "Ingen kategorier.",

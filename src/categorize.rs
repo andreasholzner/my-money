@@ -208,7 +208,8 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
 mod tests {
     use axum::http::StatusCode;
     use my_money_types::{
-        Categorized, Guess, TransactionPage, TransactionRow, payee_path, transactions_path,
+        Categorized, Guess, PayeeList, TransactionPage, TransactionRow, payee_generic_path,
+        payee_name_path, payee_path, transactions_path,
     };
 
     use crate::kmymoney_pairs::{Pair, PairSplit};
@@ -769,5 +770,62 @@ mod tests {
             assert_eq!(out.payee.as_deref(), Some(BETWEEN_OWN));
             assert_eq!(transfer_to(&out), Some("Bargeld"));
         }
+    }
+
+    #[tokio::test]
+    async fn kmymoneys_pairs_naming_a_generic_payee_by_its_name_before_still_count_for_it() {
+        let app = app(vec![earlier(
+            "2024-12-02",
+            "Supermarked",
+            -333_00,
+            &[LEBENSMITTEL],
+        )])
+        .await;
+        let list: PayeeList = test_app::get_json(&app, my_money_types::PAYEE_LIST_PATH).await;
+        let supermarked = list
+            .payees
+            .iter()
+            .find(|payee| payee.name == "Supermarked")
+            .unwrap()
+            .id;
+        for (path, body) in [
+            (
+                payee_name_path(supermarked),
+                serde_json::json!({ "name": "Butikk" }),
+            ),
+            (
+                payee_generic_path(supermarked),
+                serde_json::json!({ "generic": true }),
+            ),
+            (
+                payee_path(imported(&app, -209_70).await.id),
+                serde_json::json!({ "name": "Butikk" }),
+            ),
+        ] {
+            let response = test_app::request(&app, "PUT", &path, Some(&body)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        assert_eq!(
+            category(&app, -209_70).await,
+            (one("Lebensmittel"), PROPOSED)
+        );
+
+        // Of February, whose statement is not imported, by the name before.
+        test_app::send_pairs(
+            &app,
+            vec![pair(
+                "2025-02-28",
+                -150_00,
+                "Varekjøp\nBeispiel Butikk",
+                "Supermarked",
+                "Lebensmittel",
+            )],
+        )
+        .await;
+
+        assert_eq!(
+            category(&app, -209_70).await,
+            (one("Lebensmittel"), AUTOMATIC)
+        );
     }
 }

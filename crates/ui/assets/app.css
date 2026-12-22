@@ -166,6 +166,8 @@ body:has(.transactions) { max-width: 80rem; }
 .payees .summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
 .payees .name { overflow-wrap: anywhere; }
 .payees .count { color: #666; font-size: 0.9em; }
+/* A generic payee (US-83). */
+.payees .generic { color: #888; font-size: 0.8em; }
 .payees .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
 .payees .actions button { padding: 0.25rem 0.75rem; min-height: 2.25rem; }
 /* The category tree (US-43): each category indented by its depth, its

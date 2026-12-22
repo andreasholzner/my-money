@@ -3,7 +3,7 @@
 //! of what tells one branch, card or day from another, and what is left
 //! names the other party.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use axum::{
@@ -12,7 +12,9 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{PayeeChoice, PayeeList, PayeeMerge, PayeeName, PayeeSummary, Payees};
+use my_money_types::{
+    PayeeChoice, PayeeGeneric, PayeeList, PayeeMerge, PayeeName, PayeeSummary, Payees,
+};
 use regex::Regex;
 use sqlx::SqliteConnection;
 
@@ -123,9 +125,44 @@ pub fn party(bank: Bank, statement_text: &str) -> Party {
 /// their case and the spaces between their words.
 pub use my_money_types::payee_key as key;
 
+/// The keys of the names of the generic payees (US-83), their own and
+/// those they had or that were merged into them: KMyMoney's pairs naming
+/// one teach nothing.
+async fn generic_names(tx: &mut SqliteConnection) -> sqlx::Result<HashSet<String>> {
+    let mut names: HashSet<String> =
+        sqlx::query_scalar::<_, String>("SELECT name FROM payee WHERE generic = 1")
+            .fetch_all(&mut *tx)
+            .await?
+            .iter()
+            .map(|name| key(name))
+            .collect();
+    names.extend(
+        sqlx::query_scalar::<_, String>(
+            "SELECT former.key FROM payee_former_name AS former \
+             JOIN payee ON payee.id = former.payee_id WHERE payee.generic = 1",
+        )
+        .fetch_all(&mut *tx)
+        .await?,
+    );
+    Ok(names)
+}
+
 /// The payee each name leads to, by its key: its own name, and a name it
 /// had or one merged into it (US-37).
 pub(crate) async fn by_key(tx: &mut SqliteConnection) -> sqlx::Result<HashMap<String, i64>> {
+    leading(tx, "1").await
+}
+
+/// As [`by_key`], for deriving a payee: a generic payee (US-83) is led to
+/// by its own name alone, not by the names it had or that were merged into
+/// it.
+async fn deriving_by_key(tx: &mut SqliteConnection) -> sqlx::Result<HashMap<String, i64>> {
+    leading(tx, "payee.generic = 0").await
+}
+
+/// The payee each name leads to, its former names only where the condition
+/// `formers` holds of the payee.
+async fn leading(tx: &mut SqliteConnection, formers: &str) -> sqlx::Result<HashMap<String, i64>> {
     let mut payees: HashMap<String, i64> = HashMap::new();
     for (id, name) in sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM payee ORDER BY id")
         .fetch_all(&mut *tx)
@@ -133,10 +170,12 @@ pub(crate) async fn by_key(tx: &mut SqliteConnection) -> sqlx::Result<HashMap<St
     {
         payees.entry(key(&name)).or_insert(id);
     }
-    for (former, id) in
-        sqlx::query_as::<_, (String, i64)>("SELECT key, payee_id FROM payee_former_name")
-            .fetch_all(&mut *tx)
-            .await?
+    for (former, id) in sqlx::query_as::<_, (String, i64)>(&format!(
+        "SELECT former.key, former.payee_id FROM payee_former_name AS former \
+         JOIN payee ON payee.id = former.payee_id WHERE {formers}",
+    ))
+    .fetch_all(&mut *tx)
+    .await?
     {
         payees.insert(former, id);
     }
@@ -159,7 +198,8 @@ struct Deriving {
 /// ledger. A transaction with legs on two of the owner's accounts, a
 /// transfer, gets none.
 pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
-    let mut payees = by_key(tx).await?;
+    let mut payees = deriving_by_key(tx).await?;
+    let generic = generic_names(tx).await?;
     // What KMyMoney's pairs teach: by the key of their cleaned text, the
     // payee of the latest.
     let mut taught: HashMap<String, String> = HashMap::new();
@@ -173,7 +213,8 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         // A text naming no party behind an intermediary teaches nothing:
         // whom KMyMoney had as its payee is not in the text. Nor does the
         // intermediary as KMyMoney's payee: the party behind it is.
-        if Intermediary::named(&payee).is_some() {
+        // Nor does a generic payee (US-83): it lumps many parties together.
+        if Intermediary::named(&payee).is_some() || generic.contains(&key(&payee)) {
             continue;
         }
         if let Some(Party::Named(named)) =
@@ -241,10 +282,12 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     // another for it: the ledger keeps no payee of no transaction, unless
     // the owner renamed it or merged another into it (US-37), or set its
     // transactions to be transfers (US-47): its own become transfers and
-    // have no payee.
+    // have no payee; or marked it as generic (US-83), which would otherwise
+    // be taught again.
     sqlx::query(
         "DELETE FROM payee \
-         WHERE NOT EXISTS (SELECT 1 FROM txn WHERE txn.payee_id = payee.id) \
+         WHERE generic = 0 \
+           AND NOT EXISTS (SELECT 1 FROM txn WHERE txn.payee_id = payee.id) \
            AND NOT EXISTS (SELECT 1 FROM payee_former_name AS former \
                            WHERE former.payee_id = payee.id) \
            AND NOT EXISTS (SELECT 1 FROM payee_transfer WHERE payee_id = payee.id)",
@@ -357,9 +400,10 @@ pub async fn set(
 /// The payees with their number of transactions, for the payee screen
 /// (US-37).
 pub async fn with_transactions(State(ledger): State<Ledger>) -> Response {
-    match sqlx::query_as::<_, (i64, String, i64, bool)>(
+    match sqlx::query_as::<_, (i64, String, i64, bool, bool)>(
         "SELECT payee.id, payee.name, \
-                (SELECT count(*) FROM txn WHERE txn.payee_id = payee.id), payee.intermediary \
+                (SELECT count(*) FROM txn WHERE txn.payee_id = payee.id), payee.intermediary, \
+                payee.generic \
          FROM payee",
     )
     .fetch_all(ledger.pool())
@@ -368,12 +412,15 @@ pub async fn with_transactions(State(ledger): State<Ledger>) -> Response {
         Ok(rows) => {
             let mut payees: Vec<PayeeSummary> = rows
                 .into_iter()
-                .map(|(id, name, transactions, intermediary)| PayeeSummary {
-                    id,
-                    name,
-                    transactions: transactions as u64,
-                    intermediary,
-                })
+                .map(
+                    |(id, name, transactions, intermediary, generic)| PayeeSummary {
+                        id,
+                        name,
+                        transactions: transactions as u64,
+                        intermediary,
+                        generic,
+                    },
+                )
                 .collect();
             payees.sort_by_key(|payee| payee.name.to_lowercase());
             Json(PayeeList { payees }).into_response()
@@ -442,6 +489,9 @@ pub enum NotChanged {
     /// Vipps or PayPal naming no party behind it (US-36) is never merged:
     /// its transactions are another party's each.
     Intermediary,
+    /// A generic payee (US-83) is never merged, nor another into it: the
+    /// names it had lead nothing to it.
+    Generic,
 }
 
 /// Gives the payee `payee_id` the name `name`, trimmed, and keeps its name
@@ -513,13 +563,17 @@ async fn merge_payee(
 ) -> anyhow::Result<Result<(), NotChanged>> {
     let mut tx = ledger.pool().begin().await?;
     let payee = async |tx: &mut SqliteConnection, id: i64| {
-        sqlx::query_as::<_, (String, bool)>("SELECT name, intermediary FROM payee WHERE id = ?")
-            .bind(id)
-            .fetch_optional(tx)
-            .await
+        sqlx::query_as::<_, (String, bool, bool)>(
+            "SELECT name, intermediary, generic FROM payee WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(tx)
+        .await
     };
-    let (Some((merged, merged_intermediary)), Some((_, into_intermediary))) =
-        (payee(&mut tx, payee_id).await?, payee(&mut tx, into).await?)
+    let (
+        Some((merged, merged_intermediary, merged_generic)),
+        Some((_, into_intermediary, into_generic)),
+    ) = (payee(&mut tx, payee_id).await?, payee(&mut tx, into).await?)
     else {
         return Ok(Err(NotChanged::NoSuchPayee));
     };
@@ -528,6 +582,9 @@ async fn merge_payee(
     }
     if merged_intermediary || into_intermediary {
         return Ok(Err(NotChanged::Intermediary));
+    }
+    if merged_generic || into_generic {
+        return Ok(Err(NotChanged::Generic));
     }
     for statement in [
         "UPDATE txn SET payee_id = ?1 WHERE payee_id = ?2",
@@ -555,6 +612,56 @@ async fn merge_payee(
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM payee WHERE id = ?")
+        .bind(payee_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Ok(()))
+}
+
+/// Marks the payee `payee_id` as generic, or takes the mark back (US-83).
+pub async fn mark_generic(
+    State(ledger): State<Ledger>,
+    Path(payee_id): Path<i64>,
+    Json(marked): Json<PayeeGeneric>,
+) -> Response {
+    match ledger
+        .change(async |ledger| set_generic(ledger, payee_id, marked.generic).await)
+        .await
+    {
+        Ok(Ok(())) => Json(marked).into_response(),
+        Ok(Err(NotChanged::NoSuchPayee)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(_)) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+        Err(error) => {
+            tracing::error!("Marking the payee {payee_id} as generic failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Marks the payee `payee_id` as generic, or takes the mark back. An
+/// intermediary (US-36) is never marked, as it teaches nothing anyway. Its imported transactions get
+/// the payee their text leads to when the categorization is brought in
+/// step, at the end of the change.
+async fn set_generic(
+    ledger: &Changing<'_>,
+    payee_id: i64,
+    generic: bool,
+) -> anyhow::Result<Result<(), NotChanged>> {
+    let mut tx = ledger.pool().begin().await?;
+    let Some(intermediary) =
+        sqlx::query_scalar::<_, bool>("SELECT intermediary FROM payee WHERE id = ?")
+            .bind(payee_id)
+            .fetch_optional(&mut *tx)
+            .await?
+    else {
+        return Ok(Err(NotChanged::NoSuchPayee));
+    };
+    if intermediary {
+        return Ok(Err(NotChanged::Intermediary));
+    }
+    sqlx::query("UPDATE payee SET generic = ? WHERE id = ?")
+        .bind(generic)
         .bind(payee_id)
         .execute(&mut *tx)
         .await?;
@@ -826,9 +933,9 @@ mod tests {
 #[allow(clippy::inconsistent_digit_grouping)]
 mod in_the_app {
     use my_money_types::{
-        PAYEE_LIST_PATH, PAYEES_PATH, PayeeChoice, PayeeList, PayeeMerge, PayeeName, Payees,
-        TransactionPage, TransactionRow, payee_merge_path, payee_name_path, payee_path,
-        transactions_path,
+        PAYEE_LIST_PATH, PAYEES_PATH, PayeeChoice, PayeeGeneric, PayeeList, PayeeMerge, PayeeName,
+        Payees, TransactionPage, TransactionRow, payee_generic_path, payee_merge_path,
+        payee_name_path, payee_path, transactions_path,
     };
 
     use axum::body::Body;
@@ -1525,6 +1632,203 @@ mod in_the_app {
         assert_eq!(
             payee(&app, "DNB brukskonto", -898_00).await.as_deref(),
             Some("Telenor")
+        );
+    }
+
+    /// Marks the payee `id` as generic, or takes the mark back: how it was
+    /// answered.
+    async fn mark_generic(app: &App, id: i64, generic: bool) -> StatusCode {
+        test_app::request(
+            app,
+            "PUT",
+            &payee_generic_path(id),
+            Some(&serde_json::to_value(PayeeGeneric { generic }).unwrap()),
+        )
+        .await
+        .status()
+    }
+
+    /// Whether the payee screen lists the payee `name` as generic.
+    async fn generic(app: &App, name: &str) -> bool {
+        let list: PayeeList = test_app::get_json(app, PAYEE_LIST_PATH).await;
+        list.payees
+            .into_iter()
+            .find(|payee| payee.name == name)
+            .expect("the payee listed")
+            .generic
+    }
+
+    /// KMyMoney's pair of the Jula purchase's text, of 2024, with the
+    /// payee `payee`.
+    fn jula_pair(payee: &str) -> Pair {
+        pair(
+            "2024-11-20",
+            -150_00,
+            "Varekjøp\nKl. 10.02 Versjon 2 Aut. 111111\nJula Tromsø AS Karlsøyvegen Tromsø",
+            payee,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_payee_is_marked_as_generic_and_the_mark_taken_back() {
+        let app = app_with_history().await;
+        let supermarked = payee_id(&app, "Supermarked").await;
+        assert!(!generic(&app, "Supermarked").await);
+
+        assert_eq!(mark_generic(&app, supermarked, true).await, StatusCode::OK);
+        assert!(generic(&app, "Supermarked").await);
+
+        assert_eq!(mark_generic(&app, supermarked, false).await, StatusCode::OK);
+        assert!(!generic(&app, "Supermarked").await);
+
+        assert_eq!(
+            mark_generic(&app, 999_999, true).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn kmymoneys_generic_payee_teaches_nothing_and_the_history_keeps_it() {
+        let app = app_with_history().await;
+        send_pairs(&app, vec![jula_pair("Supermarked")]).await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -209_70).await.as_deref(),
+            Some("Supermarked")
+        );
+
+        let supermarked = payee_id(&app, "Supermarked").await;
+        assert_eq!(mark_generic(&app, supermarked, true).await, StatusCode::OK);
+
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -209_70).await.as_deref(),
+            Some("Jula Tromsø AS")
+        );
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -333_00).await.as_deref(),
+            Some("Supermarked")
+        );
+
+        // Taken back, the pair teaches again.
+        assert_eq!(mark_generic(&app, supermarked, false).await, StatusCode::OK);
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -209_70).await.as_deref(),
+            Some("Supermarked")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_generic_payee_stays_without_transactions_so_the_pairs_keep_teaching_nothing() {
+        let app = app().await;
+        send_pairs(&app, vec![jula_pair("Supermarked")]).await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+        let supermarked = payee_id(&app, "Supermarked").await;
+
+        assert_eq!(mark_generic(&app, supermarked, true).await, StatusCode::OK);
+        // Statements imported since: derived anew.
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -209_70).await.as_deref(),
+            Some("Jula Tromsø AS")
+        );
+        assert!(listed(&app).await.contains(&("Supermarked".into(), 0)));
+        assert!(generic(&app, "Supermarked").await);
+    }
+
+    #[tokio::test]
+    async fn a_generic_payee_leads_nothing_to_itself_by_its_former_names() {
+        let app = app_with_history().await;
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+        // Merged into it while it was not generic, then renamed.
+        let jula = payee_id(&app, "Jula Tromsø AS").await;
+        let supermarked = payee_id(&app, "Supermarked").await;
+        assert_eq!(merge(&app, jula, supermarked).await, StatusCode::OK);
+        assert_eq!(rename(&app, supermarked, "Butikk").await.0, StatusCode::OK);
+        // KMyMoney's pair names it by its name before.
+        send_pairs(
+            &app,
+            vec![pair(
+                "2024-11-04",
+                -899_00,
+                "Giro nr. 112\nTelenor Norge AS Mobil\nAvtalegiro",
+                "Supermarked",
+            )],
+        )
+        .await;
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -209_70).await.as_deref(),
+            Some("Butikk")
+        );
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -898_00).await.as_deref(),
+            Some("Butikk")
+        );
+
+        assert_eq!(mark_generic(&app, supermarked, true).await, StatusCode::OK);
+
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -209_70).await.as_deref(),
+            Some("Jula Tromsø AS")
+        );
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -898_00).await.as_deref(),
+            Some("Telenor Norge AS")
+        );
+        // The history's transaction keeps it, by its new name.
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -333_00).await.as_deref(),
+            Some("Butikk")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_generic_payee_is_never_merged_nor_an_intermediary_marked() {
+        let app = app_with_history().await;
+        test_app::upload(
+            &app,
+            &[(
+                "januar.pdf",
+                &test_app::changed("dnb-current", "Vipps:troms Billett", "Vipps              "),
+            )],
+        )
+        .await;
+        let supermarked = payee_id(&app, "Supermarked").await;
+        let telenor = payee_id(&app, "Telenor").await;
+        let vipps = payee_id(&app, "Vipps").await;
+        assert_eq!(mark_generic(&app, supermarked, true).await, StatusCode::OK);
+
+        assert_eq!(
+            merge(&app, supermarked, telenor).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            merge(&app, telenor, supermarked).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            mark_generic(&app, vipps, true).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let listed = listed(&app).await;
+        assert!(listed.contains(&("Supermarked".into(), 1)));
+        assert!(listed.contains(&("Telenor".into(), 1)));
+        assert!(!generic(&app, "Vipps").await);
+    }
+
+    #[tokio::test]
+    async fn a_statement_imported_after_marking_gets_the_payees_of_its_texts() {
+        let app = app_with_history().await;
+        send_pairs(&app, vec![jula_pair("Supermarked")]).await;
+        let supermarked = payee_id(&app, "Supermarked").await;
+        assert_eq!(mark_generic(&app, supermarked, true).await, StatusCode::OK);
+
+        test_app::upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+
+        assert_eq!(
+            payee(&app, "DNB brukskonto", -209_70).await.as_deref(),
+            Some("Jula Tromsø AS")
         );
     }
 }

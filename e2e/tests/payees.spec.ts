@@ -1,7 +1,7 @@
 // US-37: the payee screen, from the menu, lists the payees with their number
 // of transactions; one is renamed, history included, and merged into
-// another, also at phone width. Runs last with the payees (US-36), as it
-// changes them.
+// another, also at phone width; one is marked as generic (US-83) and the
+// mark taken back. Runs last with the payees (US-36), as it changes them.
 import { expect, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
 
@@ -50,4 +50,20 @@ test("a payee from KMyMoney is renamed and merged into another", async ({ page }
   await page.getByLabel("Empfänger suchen").fill("rema");
   const rema = page.locator(payees).filter({ has: page.getByText("Rema 1000", { exact: true }) });
   await expect(rema.locator(".count")).toHaveText("121 Buchungen");
+});
+
+test("a payee is marked as generic, then no longer merged, and the mark taken back", async ({ page }) => {
+  await page.goto("/payees");
+  await page.getByLabel("Empfänger suchen").fill("arbeitgeber");
+  const payee = page.locator(payees).filter({ hasText: "Arbeitgeber AS" });
+  await expect(payee.locator(".generic")).toHaveCount(0);
+
+  await payee.getByRole("button", { name: "Als Sammelempfänger markieren" }).click();
+  await expect(payee.locator(".generic")).toHaveText("Sammelempfänger");
+  await expect(payee.getByRole("button", { name: "Zusammenführen" })).toHaveCount(0);
+
+  await payee.getByRole("button", { name: "Kein Sammelempfänger" }).click();
+  await expect(payee.locator(".generic")).toHaveCount(0);
+  await expect(payee.getByRole("button", { name: "Zusammenführen" })).toBeVisible();
+  await expect(payee.getByRole("button", { name: "Als Sammelempfänger markieren" })).toBeVisible();
 });
