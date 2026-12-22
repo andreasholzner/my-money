@@ -24,11 +24,7 @@ const OLD_AFTER: Duration = Duration::days(14);
 /// set to be transfers to another account (by the owner, by their payee,
 /// or by the other party's IBAN), a transaction of their own, not
 /// proposed with a leg there.
-const OPEN_TRANSFER: &str = "leg.source = 'statement' AND leg.transfer_to IS NOT NULL \
-    AND NOT EXISTS (SELECT 1 FROM leg AS other \
-                    WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
-    AND NOT EXISTS (SELECT 1 FROM transfer_proposal \
-                    WHERE leg.id IN (transfer_proposal.out_leg_id, transfer_proposal.in_leg_id))";
+const OPEN_TRANSFER: &str = "leg.status = 'open'";
 
 /// GET [`my_money_types::OPEN_TRANSFERS_PATH`].
 pub async fn list(State(ledger): State<Ledger>) -> Response {

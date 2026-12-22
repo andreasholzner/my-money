@@ -14,6 +14,7 @@ use my_money_types::{CategorySet, SplitLine, SplitParts, SplitSet};
 
 use crate::language::Language;
 use crate::ledger::{Changing, Ledger};
+use crate::transfer::IN_TRANSFER;
 
 /// PUT [`my_money_types::SPLIT_ROUTE`]: splits the transaction of the row
 /// `row_id` into `parts`, in place of any category or split it had.
@@ -63,7 +64,7 @@ enum NotSplit {
     NoSuchRow,
     NoSuchCategory,
     /// A transfer between the owner's accounts has no category, nor a
-    /// trade of a security.
+    /// trade of a security, nor an account's opening balance (ADR-0010).
     Transfer,
     /// Fewer than two parts, or a part of nothing.
     Parts,
@@ -92,20 +93,20 @@ async fn splittable(
     tx: &mut sqlx::SqliteConnection,
     row_id: i64,
 ) -> anyhow::Result<Result<(i64, i64, String), NotSplit>> {
-    let Some((txn_id, amount, currency, legs, trades)) =
-        sqlx::query_as::<_, (i64, i64, String, i64, i64)>(
-            "SELECT leg.txn_id, leg.amount, account.currency, \
-                    (SELECT count(*) FROM leg AS other WHERE other.txn_id = leg.txn_id), \
-                    (SELECT count(*) FROM trade WHERE trade.txn_id = leg.txn_id) \
-             FROM leg JOIN account ON account.id = leg.account_id WHERE leg.id = ?",
-        )
-        .bind(row_id)
-        .fetch_optional(&mut *tx)
-        .await?
+    let Some((txn_id, amount, currency)) = sqlx::query_as::<_, (i64, i64, String)>(
+        "SELECT leg.txn_id, leg.amount, account.currency \
+         FROM leg JOIN account ON account.id = leg.account_id WHERE leg.id = ?",
+    )
+    .bind(row_id)
+    .fetch_optional(&mut *tx)
+    .await?
     else {
         return Ok(Err(NotSplit::NoSuchRow));
     };
-    if legs > 1 || trades > 0 {
+    if !crate::transfer::may_of(tx, row_id)
+        .await?
+        .is_some_and(|may| may.split)
+    {
         return Ok(Err(NotSplit::Transfer));
     }
     Ok(Ok((txn_id, amount, currency)))
@@ -259,15 +260,16 @@ pub(crate) async fn hold_what_is_left(
     tx: &mut sqlx::SqliteConnection,
     row_id: i64,
 ) -> sqlx::Result<()> {
-    sqlx::query(
+    sqlx::query(&format!(
         "UPDATE split SET amount = amount + \
            (SELECT leg.amount FROM leg WHERE leg.id = ?1) - \
            (SELECT sum(other.amount) FROM split AS other WHERE other.txn_id = split.txn_id) \
          WHERE id = (SELECT max(last.id) FROM split AS last \
                      WHERE last.txn_id = (SELECT txn_id FROM leg WHERE id = ?1)) \
-           AND (SELECT count(*) FROM leg \
-                WHERE leg.txn_id = (SELECT txn_id FROM leg WHERE id = ?1)) = 1",
-    )
+           AND NOT EXISTS (SELECT 1 FROM leg \
+                           WHERE leg.txn_id = (SELECT txn_id FROM leg WHERE id = ?1) \
+                             AND leg.status IN {IN_TRANSFER})",
+    ))
     .bind(row_id)
     .execute(&mut *tx)
     .await?;
@@ -487,15 +489,9 @@ mod tests {
         );
         assert_eq!(row(&app, -472_91).await.category, Categorized::None);
 
-        // The money in, made a transfer from cash.
-        sqlx::query(
-            "UPDATE leg SET txn_id = (SELECT txn_id FROM leg WHERE amount = 1150000), \
-                            account_id = (SELECT id FROM account WHERE name = 'Bargeld') \
-             WHERE amount = -47291",
-        )
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
+        // The money in, joined into a transfer from the savings account.
+        test_app::upload(&app, &[("sparing.pdf", &sample("dnb-savings"))]).await;
+        test_app::join(&app, 11_500_00, -1_250_000_00).await;
         let transfer = row(&app, 11_500_00).await;
         assert_eq!(
             refused(

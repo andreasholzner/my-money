@@ -18,6 +18,7 @@ use sqlx::SqliteConnection;
 
 use crate::ledger::{Changing, Ledger};
 use crate::recognition::Bank;
+use crate::transfer::IN_TRANSFER;
 
 /// The statement text as printed by `bank`, cleaned of card numbers, dates
 /// and times, terminal and branch numbers and prefixes such as "Visa" or
@@ -181,14 +182,13 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
             taught.insert(key(&named), payee);
         }
     }
-    let deriving: Vec<Deriving> = sqlx::query_as(
+    let deriving: Vec<Deriving> = sqlx::query_as(&format!(
         "SELECT leg.txn_id, document.bank, leg.statement_text, txn.payee_id \
          FROM leg JOIN txn ON txn.id = leg.txn_id JOIN document ON document.id = leg.document_id \
          WHERE (txn.payee_derived = 1 OR txn.payee_id IS NULL) \
-           AND NOT EXISTS (SELECT 1 FROM leg AS other \
-                           WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
+           AND leg.status NOT IN {IN_TRANSFER} \
          ORDER BY txn.date, leg.id",
-    )
+    ))
     .fetch_all(&mut *tx)
     .await?;
     for transaction in deriving {
@@ -229,10 +229,12 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
                 .await?;
         }
     }
-    sqlx::query(
+    sqlx::query(&format!(
         "UPDATE txn SET payee_id = NULL, payee_derived = 0 \
-         WHERE payee_derived = 1 AND (SELECT count(*) FROM leg WHERE leg.txn_id = txn.id) > 1",
-    )
+         WHERE payee_derived = 1 \
+           AND EXISTS (SELECT 1 FROM leg WHERE leg.txn_id = txn.id \
+                       AND leg.status IN {IN_TRANSFER})",
+    ))
     .execute(&mut *tx)
     .await?;
     // Such as a payee made of a cleaned text before KMyMoney's pairs taught
@@ -311,20 +313,20 @@ pub async fn set(
 ) -> anyhow::Result<Result<String, NotSet>> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut tx = ledger.pool().begin().await?;
-    let Some((txn_id, legs)) = sqlx::query_as::<_, (i64, i64)>(
-        "SELECT txn_id, (SELECT count(*) FROM leg AS other WHERE other.txn_id = leg.txn_id) \
-         FROM leg WHERE id = ?",
-    )
-    .bind(row_id)
-    .fetch_optional(&mut *tx)
-    .await?
+    let Some(txn_id) = sqlx::query_scalar::<_, i64>("SELECT txn_id FROM leg WHERE id = ?")
+        .bind(row_id)
+        .fetch_optional(&mut *tx)
+        .await?
     else {
         return Ok(Err(NotSet::NoSuchRow));
     };
     if name.is_empty() {
         return Ok(Err(NotSet::NoName));
     }
-    if legs > 1 {
+    if !crate::transfer::may_of(&mut tx, row_id)
+        .await?
+        .is_some_and(|may| may.payee)
+    {
         return Ok(Err(NotSet::Transfer));
     }
     let existing = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM payee ORDER BY id")
@@ -996,15 +998,8 @@ mod in_the_app {
         .await;
 
         // The savings account's transfer out joined with the current
-        // account's transfer in, as matching a transfer will (US-44).
-        sqlx::query(
-            "UPDATE leg SET txn_id = (SELECT txn_id FROM leg WHERE amount = 1150000) \
-             WHERE amount = -12000000",
-        )
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-        app.ledger.change(async |_| Ok(())).await.unwrap();
+        // account's transfer in (US-47).
+        test_app::join(&app, 11_500_00, -120_000_00).await;
 
         assert_eq!(payee(&app, "DNB brukskonto", 11_500_00).await, None);
         assert_eq!(payee(&app, "DNB Sparekonto", -120_000_00).await, None);
@@ -1176,13 +1171,7 @@ mod in_the_app {
             (StatusCode::NOT_FOUND, None)
         );
 
-        sqlx::query(
-            "UPDATE leg SET txn_id = (SELECT txn_id FROM leg WHERE amount = 1150000) \
-             WHERE amount = -12000000",
-        )
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
+        test_app::join(&app, 11_500_00, -120_000_00).await;
         let transfer = row(&app, "DNB brukskonto", 11_500_00).await;
         assert_eq!(
             set_payee(&app, transfer.id, "Kari").await,

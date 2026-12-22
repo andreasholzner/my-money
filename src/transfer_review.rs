@@ -143,16 +143,15 @@ async fn candidates_of(ledger: &Ledger, row_id: i64) -> anyhow::Result<Option<Ve
     let Some(row) = legs(&mut tx, &[row_id]).await?.remove(&row_id) else {
         return Ok(None);
     };
-    let alone = "leg.source = 'statement' \
-        AND NOT EXISTS (SELECT 1 FROM leg AS other \
-                        WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
-        AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id)";
-    let joinable: bool = sqlx::query_scalar(&format!(
-        "SELECT EXISTS (SELECT 1 FROM leg WHERE leg.id = ? AND {alone})"
-    ))
-    .bind(row_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    // Those the owner may join, as transfer::may says.
+    let alone = format!(
+        "leg.source = 'statement' AND leg.status NOT IN {} \
+         AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id)",
+        crate::transfer::IN_TRANSFER
+    );
+    let joinable = crate::transfer::may_of(&mut tx, row_id)
+        .await?
+        .is_some_and(|may| may.join);
     if !joinable || row.amount == 0 {
         return Ok(Some(Vec::new()));
     }

@@ -8,6 +8,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sqlx::SqliteConnection;
 
+use my_money_types::{LegStatus, May};
+
 use crate::exchange_rate::{NoRate, Rate};
 use crate::ledger::Ledger;
 
@@ -176,10 +178,8 @@ async fn status_agrees_with_flags(tx: &mut SqliteConnection) -> anyhow::Result<(
 /// The imported legs open to matching (see [`match_transfers`]), as a
 /// condition on `leg` and `txn`, `?1` and `?2` binding the origins of a
 /// guessed category.
-const OPEN: &str = "leg.source = 'statement' AND leg.not_transfer = 0 \
-    AND (txn.transfer IS NOT NULL \
-         OR NOT EXISTS (SELECT 1 FROM leg AS other \
-                        WHERE other.txn_id = leg.txn_id AND other.id <> leg.id)) \
+const OPEN: &str = "leg.source = 'statement' \
+    AND leg.status IN ('plain', 'open', 'proposed', 'matched') \
     AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
     AND ((leg.transfer_to IS NOT NULL AND leg.transfer_to_derived = 0) \
          OR ((txn.payee_derived = 1 OR txn.payee_id IS NULL) \
@@ -245,7 +245,7 @@ async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     }
     let open: Vec<Open> = sqlx::query_as(&format!(
         "SELECT leg.id, leg.account_id, leg.amount, txn.payee_id, leg.iban, leg.transfer_to, \
-                txn.transfer IS NOT NULL AS matched \
+                leg.status = 'matched' AS matched \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
          WHERE {OPEN} AND (leg.transfer_to IS NULL OR leg.transfer_to_derived = 1)"
     ))
@@ -493,6 +493,89 @@ async fn take_apart(tx: &mut SqliteConnection, txn: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// The statuses of a leg in a transaction with another, a transfer, as a
+/// list for SQL's `IN`: see [`LegStatus::in_transfer`].
+pub(crate) const IN_TRANSFER: &str = "('history', 'matched', 'joined')";
+
+/// What says what the owner may do with a leg ([`may`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegFacts {
+    pub status: LegStatus,
+    /// Read from a statement.
+    pub from_statement: bool,
+    /// An account's opening balance.
+    pub opening: bool,
+    /// A leg of a trade in a depot.
+    pub traded: bool,
+    /// Into how many parts its transaction is split.
+    pub parts: i64,
+    /// Every leg of its transaction read from a statement.
+    pub all_from_statements: bool,
+}
+
+/// The columns of [`LegFacts`] of the leg `leg`, in their order.
+pub(crate) const LEG_FACTS: &str = "leg.status, leg.source = 'statement', \
+    leg.source = 'opening', \
+    EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id), \
+    (SELECT count(*) FROM split WHERE split.txn_id = leg.txn_id), \
+    NOT EXISTS (SELECT 1 FROM leg AS other \
+                WHERE other.txn_id = leg.txn_id AND other.source <> 'statement')";
+
+/// The row of [`LEG_FACTS`] as [`LegFacts`].
+pub(crate) type LegFactsRow = (String, bool, bool, bool, i64, bool);
+
+impl LegFacts {
+    pub(crate) fn from_row(
+        (status, from_statement, opening, traded, parts, all_from_statements): LegFactsRow,
+    ) -> LegFacts {
+        LegFacts {
+            status: LegStatus::parse(&status).expect("the ledger checks the status"),
+            from_statement,
+            opening,
+            traded,
+            parts,
+            all_from_statements,
+        }
+    }
+}
+
+/// The facts of the leg `leg`, if there is one.
+pub(crate) async fn leg_facts(
+    tx: &mut SqliteConnection,
+    leg: i64,
+) -> sqlx::Result<Option<LegFacts>> {
+    let row: Option<LegFactsRow> =
+        sqlx::query_as(&format!("SELECT {LEG_FACTS} FROM leg WHERE leg.id = ?"))
+            .bind(leg)
+            .fetch_optional(&mut *tx)
+            .await?;
+    Ok(row.map(LegFacts::from_row))
+}
+
+/// What the owner may do with a leg (ADR-0010). A leg in a transfer has no
+/// category, payee or parts of its own; nor has a leg of a trade, which
+/// says what it is, nor an account's opening balance, any category or
+/// parts. A category is set on a transaction not split, a split one is
+/// changed as parts. Only legs read from a statement are joined into
+/// transfers, and only a transfer of such legs is undone.
+pub(crate) fn may(leg: &LegFacts) -> May {
+    let alone = !leg.status.in_transfer();
+    let categorized = alone && !leg.traded && !leg.opening;
+    May {
+        category: categorized && leg.parts <= 1,
+        split: categorized,
+        payee: alone,
+        join: alone && leg.from_statement && !leg.traded,
+        undo: matches!(leg.status, LegStatus::Matched | LegStatus::Joined)
+            && leg.all_from_statements,
+    }
+}
+
+/// What the owner may do with the leg `leg`, if there is one.
+pub(crate) async fn may_of(tx: &mut SqliteConnection, leg: i64) -> sqlx::Result<Option<May>> {
+    Ok(leg_facts(tx, leg).await?.as_ref().map(may))
+}
+
 /// Why the owner's change to a transfer was not made (US-47).
 #[derive(Debug, PartialEq, Eq)]
 pub enum NotChanged {
@@ -507,32 +590,31 @@ pub enum NotChanged {
 }
 
 /// A leg as the owner's changes to transfers need it.
-#[derive(sqlx::FromRow)]
 struct OwnLeg {
     txn_id: i64,
     account_id: i64,
     amount: i64,
-    imported: bool,
-    legs: i64,
-    traded: bool,
+    status: LegStatus,
+    may: May,
 }
 
 async fn own_leg(tx: &mut SqliteConnection, leg: i64) -> sqlx::Result<Option<OwnLeg>> {
-    sqlx::query_as(
-        "SELECT leg.txn_id, leg.account_id, leg.amount, leg.source = 'statement' AS imported, \
-                (SELECT count(*) FROM leg AS other WHERE other.txn_id = leg.txn_id) AS legs, \
-                EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id) AS traded \
-         FROM leg WHERE leg.id = ?",
-    )
-    .bind(leg)
-    .fetch_optional(&mut *tx)
-    .await
-}
-
-/// Whether a leg may become part of a transfer by the owner: imported, and
-/// a transaction of its own.
-fn joinable(leg: &OwnLeg) -> bool {
-    leg.imported && leg.legs == 1 && !leg.traded
+    let Some((txn_id, account_id, amount)): Option<(i64, i64, i64)> =
+        sqlx::query_as("SELECT txn_id, account_id, amount FROM leg WHERE id = ?")
+            .bind(leg)
+            .fetch_optional(&mut *tx)
+            .await?
+    else {
+        return Ok(None);
+    };
+    let facts = leg_facts(tx, leg).await?.expect("the leg is there");
+    Ok(Some(OwnLeg {
+        txn_id,
+        account_id,
+        amount,
+        status: facts.status,
+        may: may(&facts),
+    }))
 }
 
 /// Joins the legs `a` and `b` into one transfer, as the owner confirmed a
@@ -547,8 +629,8 @@ pub(crate) async fn join_by_owner(
     let (Some(leg_a), Some(leg_b)) = (own_leg(tx, a).await?, own_leg(tx, b).await?) else {
         return Ok(Err(NotChanged::NoSuchRow));
     };
-    if !joinable(&leg_a)
-        || !joinable(&leg_b)
+    if !leg_a.may.join
+        || !leg_b.may.join
         || leg_a.account_id == leg_b.account_id
         || (leg_a.amount < 0) == (leg_b.amount < 0)
     {
@@ -585,16 +667,7 @@ pub(crate) async fn undo(
     let Some(own) = own_leg(tx, leg).await? else {
         return Ok(Err(NotChanged::NoSuchRow));
     };
-    let (undoable,): (bool,) = sqlx::query_as(
-        "SELECT (txn.transfer IS NOT NULL OR txn.transfer_by_owner = 1) \
-                AND NOT EXISTS (SELECT 1 FROM leg WHERE leg.txn_id = txn.id \
-                                AND leg.source <> 'statement') \
-         FROM txn WHERE id = ?",
-    )
-    .bind(own.txn_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !undoable || own.legs < 2 {
+    if !own.may.undo {
         return Ok(Err(NotChanged::NotPossible));
     }
     sqlx::query(
@@ -618,13 +691,7 @@ pub(crate) async fn reject(
     let Some(own) = own_leg(tx, leg).await? else {
         return Ok(Err(NotChanged::NoSuchRow));
     };
-    let proposed: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM transfer_proposal WHERE ?1 IN (out_leg_id, in_leg_id))",
-    )
-    .bind(leg)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !joinable(&own) || !proposed {
+    if !own.may.join || own.status != LegStatus::Proposed {
         return Ok(Err(NotChanged::NotPossible));
     }
     sqlx::query(
@@ -659,7 +726,7 @@ pub(crate) async fn set_transfer_to(
     if !exists || account == own.account_id {
         return Ok(Err(NotChanged::NoSuchAccount));
     }
-    if !joinable(&own) || own.amount == 0 {
+    if !own.may.join || own.amount == 0 {
         return Ok(Err(NotChanged::NotPossible));
     }
     sqlx::query("DELETE FROM split WHERE txn_id = ?")
@@ -959,6 +1026,110 @@ fn date(day: &str) -> Option<time::Date> {
 // Amounts in øre, written as whole kroner and hundredths: 1_234_50.
 #[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
+    mod may {
+        use my_money_types::{LegStatus, May};
+
+        use super::super::{LegFacts, may};
+
+        /// An imported leg of its own, neither split nor traded.
+        fn plain() -> LegFacts {
+            LegFacts {
+                status: LegStatus::Plain,
+                from_statement: true,
+                opening: false,
+                traded: false,
+                parts: 0,
+                all_from_statements: true,
+            }
+        }
+
+        #[test]
+        fn a_leg_of_its_own_from_a_statement_may_have_anything_but_an_undo() {
+            for status in [
+                LegStatus::Plain,
+                LegStatus::Open,
+                LegStatus::Proposed,
+                LegStatus::NotTransfer,
+            ] {
+                assert_eq!(
+                    may(&LegFacts { status, ..plain() }),
+                    May {
+                        category: true,
+                        split: true,
+                        payee: true,
+                        join: true,
+                        undo: false
+                    },
+                    "{status:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_leg_in_a_transfer_has_nothing_of_its_own_and_only_one_of_statements_is_undone() {
+            let nothing = May::default();
+            for status in [LegStatus::Matched, LegStatus::Joined] {
+                assert_eq!(
+                    may(&LegFacts { status, ..plain() }),
+                    May {
+                        undo: true,
+                        ..nothing
+                    }
+                );
+            }
+            let history = LegFacts {
+                status: LegStatus::History,
+                from_statement: false,
+                all_from_statements: false,
+                ..plain()
+            };
+            assert_eq!(may(&history), nothing);
+        }
+
+        #[test]
+        fn a_trade_and_an_opening_balance_get_no_category_and_no_parts() {
+            let traded = may(&LegFacts {
+                traded: true,
+                ..plain()
+            });
+            assert_eq!(
+                (traded.category, traded.split, traded.join, traded.payee),
+                (false, false, false, true)
+            );
+            let opening = may(&LegFacts {
+                opening: true,
+                from_statement: false,
+                ..plain()
+            });
+            assert_eq!(
+                (opening.category, opening.split, opening.join, opening.payee),
+                (false, false, false, true)
+            );
+        }
+
+        #[test]
+        fn a_split_leg_is_changed_as_parts_not_given_a_category() {
+            let split = may(&LegFacts {
+                parts: 2,
+                ..plain()
+            });
+            assert_eq!((split.category, split.split), (false, true));
+        }
+
+        #[test]
+        fn a_leg_of_the_history_of_its_own_is_categorized_but_never_joined() {
+            let history = may(&LegFacts {
+                from_statement: false,
+                all_from_statements: false,
+                ..plain()
+            });
+            assert_eq!(
+                (history.category, history.split, history.join),
+                (true, true, false)
+            );
+        }
+    }
+
     use super::*;
 
     fn leg(id: i64, account: i64, date: &str, amount: i64) -> Leg {

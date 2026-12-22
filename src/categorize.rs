@@ -13,6 +13,7 @@ use sqlx::SqliteConnection;
 
 use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
 use crate::payee::key;
+use crate::transfer::IN_TRANSFER;
 
 /// A split's `origin` when its category was set automatically.
 pub const AUTOMATIC_ORIGIN: &str = "automatic";
@@ -61,7 +62,8 @@ type Earlier = HashMap<(i64, Out), Vec<Dated>>;
 pub(crate) async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     let earlier = earlier(tx).await?;
 
-    // Imported transactions of one leg with a payee that is no
+    // Transactions read from a statement, neither in a transfer nor a
+    // trade, nor an open or proposed transfer, with a payee that is no
     // intermediary, and none but a guessed category if any.
     let uncategorized: Vec<(i64, i64, String, i64)> = sqlx::query_as(
         "SELECT leg.txn_id, leg.amount, account.currency, txn.payee_id \
@@ -69,12 +71,8 @@ pub(crate) async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
               JOIN account ON account.id = leg.account_id \
               JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.source = 'statement' AND payee.intermediary = 0 \
-           AND leg.transfer_to IS NULL \
-           AND NOT EXISTS (SELECT 1 FROM transfer_proposal \
-                           WHERE leg.id IN (transfer_proposal.out_leg_id, \
-                                            transfer_proposal.in_leg_id)) \
-           AND NOT EXISTS (SELECT 1 FROM leg AS other \
-                           WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
+           AND leg.status IN ('plain', 'not_transfer') \
+           AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
            AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
                            AND (split.origin IS NULL OR split.origin NOT IN (?, ?)))",
     )
@@ -168,16 +166,15 @@ async fn earlier(tx: &mut SqliteConnection) -> sqlx::Result<Earlier> {
     let mut earlier = Earlier::new();
     // The history and what is categorized since, other than guessed:
     // transactions of one leg, a transfer having no category.
-    let categorized: Vec<(i64, String, i64, i64, i64)> = sqlx::query_as(
+    let categorized: Vec<(i64, String, i64, i64, i64)> = sqlx::query_as(&format!(
         "SELECT txn.payee_id, txn.date, leg.amount, min(split.category_id), \
                 count(DISTINCT split.category_id) \
          FROM txn JOIN leg ON leg.txn_id = txn.id JOIN split ON split.txn_id = txn.id \
          WHERE txn.payee_id IS NOT NULL \
            AND (split.origin IS NULL OR split.origin = ?) \
-           AND NOT EXISTS (SELECT 1 FROM leg AS other \
-                           WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
+           AND leg.status NOT IN {IN_TRANSFER} \
          GROUP BY txn.id",
-    )
+    ))
     .bind(KMYMONEY_ORIGIN)
     .fetch_all(&mut *tx)
     .await?;

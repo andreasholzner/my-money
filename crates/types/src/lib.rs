@@ -1287,6 +1287,86 @@ pub enum Guess {
     Proposed,
 }
 
+/// What a leg is as part of a transfer (ADR-0010).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LegStatus {
+    /// Income or spending, nothing said of it.
+    #[default]
+    Plain,
+    /// A leg of a transfer taken over from KMyMoney.
+    History,
+    /// A leg of a transfer the app matched.
+    Matched,
+    /// A leg of a transfer the owner confirmed or joined.
+    Joined,
+    /// A leg of a proposed transfer, for the owner to confirm or reject.
+    Proposed,
+    /// An open transfer: one to another of the owner's accounts, whose
+    /// other leg is not matched yet.
+    Open,
+    /// One the owner said is no transfer.
+    NotTransfer,
+}
+
+impl LegStatus {
+    pub const ALL: [LegStatus; 7] = [
+        LegStatus::Plain,
+        LegStatus::History,
+        LegStatus::Matched,
+        LegStatus::Joined,
+        LegStatus::Proposed,
+        LegStatus::Open,
+        LegStatus::NotTransfer,
+    ];
+
+    /// As the ledger stores it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LegStatus::Plain => "plain",
+            LegStatus::History => "history",
+            LegStatus::Matched => "matched",
+            LegStatus::Joined => "joined",
+            LegStatus::Proposed => "proposed",
+            LegStatus::Open => "open",
+            LegStatus::NotTransfer => "not_transfer",
+        }
+    }
+
+    /// The status the ledger stores as `stored`.
+    pub fn parse(stored: &str) -> Option<LegStatus> {
+        LegStatus::ALL
+            .into_iter()
+            .find(|status| status.as_str() == stored)
+    }
+
+    /// Whether the leg is in a transaction with another: a transfer, with
+    /// no category, payee or parts of its own.
+    pub fn in_transfer(self) -> bool {
+        matches!(
+            self,
+            LegStatus::History | LegStatus::Matched | LegStatus::Joined
+        )
+    }
+}
+
+/// What the owner may do with a row (ADR-0010), as the server says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct May {
+    /// Set its category, one in place of any other (US-41): not on a
+    /// split, changed as parts.
+    pub category: bool,
+    /// Split it into parts (US-42).
+    pub split: bool,
+    /// Set its payee (US-36).
+    pub payee: bool,
+    /// Join it with another into a transfer, or set it to be one to
+    /// another account (US-47).
+    pub join: bool,
+    /// Undo the transfer it is in (US-47).
+    pub undo: bool,
+}
+
 /// What a transaction's details show that its line does not (US-73): a tap
 /// opens them only if there is something.
 #[derive(Clone, Debug, PartialEq)]

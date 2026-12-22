@@ -181,7 +181,8 @@ pub async fn choose(
 enum NotSet {
     NoSuchRow,
     NoSuchCategory,
-    /// A transfer between the owner's accounts has no category.
+    /// A transfer between the owner's accounts has no category, nor a
+    /// trade of a security, nor an account's opening balance (ADR-0010).
     Transfer,
     /// Split into parts, which are changed as parts (US-42).
     Split,
@@ -196,9 +197,8 @@ async fn set(
     category_id: i64,
 ) -> anyhow::Result<Result<(), NotSet>> {
     let mut tx = ledger.pool().begin().await?;
-    let Some((txn_id, amount, currency, legs)) = sqlx::query_as::<_, (i64, i64, String, i64)>(
-        "SELECT leg.txn_id, leg.amount, account.currency, \
-                (SELECT count(*) FROM leg AS other WHERE other.txn_id = leg.txn_id) \
+    let Some((txn_id, amount, currency)) = sqlx::query_as::<_, (i64, i64, String)>(
+        "SELECT leg.txn_id, leg.amount, account.currency \
          FROM leg JOIN account ON account.id = leg.account_id WHERE leg.id = ?",
     )
     .bind(row_id)
@@ -214,15 +214,15 @@ async fn set(
     if category.is_none() {
         return Ok(Err(NotSet::NoSuchCategory));
     }
-    if legs > 1 {
-        return Ok(Err(NotSet::Transfer));
-    }
-    let parts: i64 = sqlx::query_scalar("SELECT count(*) FROM split WHERE txn_id = ?")
-        .bind(txn_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if parts > 1 {
-        return Ok(Err(NotSet::Split));
+    let may = crate::transfer::may_of(&mut tx, row_id)
+        .await?
+        .unwrap_or_default();
+    if !may.category {
+        return Ok(Err(if may.split {
+            NotSet::Split
+        } else {
+            NotSet::Transfer
+        }));
     }
     crate::transfer::categorized_by_owner(&mut tx, row_id).await?;
     sqlx::query("DELETE FROM split WHERE txn_id = ?")
@@ -481,6 +481,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_accounts_opening_balance_gets_no_category_and_is_not_to_review() {
+        let app = app(Vec::new()).await;
+        let strom = category_id(&app, "Strom").await;
+        app.ledger
+            .change(async |ledger| {
+                let new = crate::account_number::NewAccount {
+                    name: "DNB Brukskonto 2",
+                    bank: Some("DNB"),
+                    currency: "NOK",
+                    number: None,
+                    iban: None,
+                    opening: Some(("2025-03-01", 500_00)),
+                };
+                Ok(crate::account_number::make(ledger, new).await?.unwrap())
+            })
+            .await
+            .unwrap();
+        let opening: i64 = sqlx::query_scalar("SELECT id FROM leg WHERE amount = 50000")
+            .fetch_one(app.ledger.pool())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            set(&app, opening, strom).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let review: my_money_types::Review =
+            test_app::get_json(&app, my_money_types::REVIEW_PATH).await;
+        assert!(
+            review
+                .groups
+                .iter()
+                .flat_map(|group| &group.rows)
+                .all(|row| row.id != opening),
+            "{review:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn no_category_is_set_on_a_transfer_a_split_or_what_is_not_there() {
         let app = app(vec![earlier(
             "2024-11-30",
@@ -498,15 +537,9 @@ mod tests {
         );
         assert_eq!(row(&app, -99_00).await.splits.len(), 2);
 
-        // The money in, made a transfer from cash.
-        sqlx::query(
-            "UPDATE leg SET txn_id = (SELECT txn_id FROM leg WHERE amount = 1150000), \
-                            account_id = (SELECT id FROM account WHERE name = 'Bargeld') \
-             WHERE amount = -47291",
-        )
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
+        // The money in, joined into a transfer from the savings account.
+        test_app::upload(&app, &[("sparing.pdf", &sample("dnb-savings"))]).await;
+        test_app::join(&app, 11_500_00, -1_250_000_00).await;
         let transfer = row(&app, 11_500_00).await;
         assert_eq!(
             set(&app, transfer.id, strom).await.0,

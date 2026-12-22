@@ -298,3 +298,23 @@ pub async fn send_pairs(app: &App, pairs: Vec<crate::kmymoney_pairs::Pair>) {
     let response = send(&app.router, request).await;
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+/// Joins the imported legs of the amounts `a` and `b` into one transfer, as
+/// the owner does (US-47), which must succeed.
+pub async fn join(app: &App, a: i64, b: i64) {
+    let leg = async |amount: i64| -> i64 {
+        sqlx::query_scalar("SELECT id FROM leg WHERE amount = ? AND source = 'statement'")
+            .bind(amount)
+            .fetch_one(app.ledger.pool())
+            .await
+            .unwrap()
+    };
+    let (a, b) = (leg(a).await, leg(b).await);
+    let other = serde_json::json!({ "other": b });
+    let response = request(app, "POST", &my_money_types::transfer_path(a), Some(&other)).await;
+    assert_eq!(
+        response.status(),
+        StatusCode::NO_CONTENT,
+        "joining {a} and {b}"
+    );
+}
