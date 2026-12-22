@@ -376,16 +376,13 @@ async fn join(tx: &mut SqliteConnection, out: i64, into: i64) -> sqlx::Result<()
     .bind(into)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM split WHERE txn_id = ?")
-        .bind(txn)
-        .execute(&mut *tx)
+    let transfer: i64 = sqlx::query_scalar("SELECT txn_id FROM leg WHERE id = ?")
+        .bind(out)
+        .fetch_one(&mut *tx)
         .await?;
+    crate::split::drop_parts(tx, &[txn, transfer]).await?;
     sqlx::query("DELETE FROM txn WHERE id = ?")
         .bind(txn)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM split WHERE txn_id = (SELECT txn_id FROM leg WHERE id = ?)")
-        .bind(out)
         .execute(&mut *tx)
         .await?;
     sqlx::query(
@@ -720,10 +717,7 @@ async fn set_transfer_to(
     if !own.may.join || own.amount == 0 {
         return Ok(Err(NotChanged::NotPossible));
     }
-    sqlx::query("DELETE FROM split WHERE txn_id = ?")
-        .bind(own.txn_id)
-        .execute(&mut *tx)
-        .await?;
+    crate::split::drop_parts(tx, &[own.txn_id]).await?;
     sqlx::query(
         "UPDATE leg SET transfer_to = ?, transfer_to_derived = 0, \
                         status = CASE WHEN status = 'proposed' THEN status ELSE 'open' END \

@@ -21,9 +21,9 @@ use crate::ledger::{Changing, Ledger};
 use crate::transfer::IN_TRANSFER;
 
 /// A part's `origin` when the app set its category automatically (US-38).
-pub(crate) const AUTOMATIC_ORIGIN: &str = "automatic";
+const AUTOMATIC_ORIGIN: &str = "automatic";
 /// A part's `origin` when the app only proposes its category (US-39).
-pub(crate) const PROPOSED_ORIGIN: &str = "proposed";
+const PROPOSED_ORIGIN: &str = "proposed";
 /// A part's `origin` when its category was taken over from KMyMoney (US-29).
 /// A part without one is the owner's, or the history's.
 pub(crate) const KMYMONEY_ORIGIN: &str = "kmymoney";
@@ -411,6 +411,73 @@ pub(crate) async fn take_over(
     Ok(Ok(()))
 }
 
+/// The `parts` (category, amount, currency) of the transaction `txn_id` of
+/// the history (US-13), as converted from KMyMoney: as the owner's.
+pub(crate) async fn of_history(
+    tx: &mut sqlx::SqliteConnection,
+    txn_id: i64,
+    parts: &[(i64, i64, String)],
+) -> sqlx::Result<()> {
+    for (category, amount, currency) in parts {
+        sqlx::query(
+            "INSERT INTO split (txn_id, category_id, amount, currency) VALUES (?, ?, ?, ?)",
+        )
+        .bind(txn_id)
+        .bind(category)
+        .bind(amount)
+        .bind(currency)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Takes away every part of the ledger, for converting the history anew.
+pub(crate) async fn clear(tx: &mut sqlx::SqliteConnection) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM split").execute(&mut *tx).await?;
+    Ok(())
+}
+
+/// Takes away the parts of the transactions `txns`, whoever made them:
+/// for a transaction that goes, or becomes a transfer, which has none.
+pub(crate) async fn drop_parts(tx: &mut sqlx::SqliteConnection, txns: &[i64]) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM split WHERE txn_id IN (SELECT value FROM json_each(?))")
+        .bind(serde_json::to_string(txns).expect("ids serialize"))
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// The category `from` merged into `into` (US-43): its parts are in
+/// `into`, whoever made them.
+pub(crate) async fn category_merged(
+    tx: &mut sqlx::SqliteConnection,
+    from: i64,
+    into: i64,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE split SET category_id = ? WHERE category_id = ?")
+        .bind(into)
+        .bind(from)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// The category `category` deleted (US-43): a transaction with a part in
+/// it is left without a category, all of its parts gone, a split's too.
+pub(crate) async fn category_deleted(
+    tx: &mut sqlx::SqliteConnection,
+    category: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM split WHERE txn_id IN (SELECT txn_id FROM split WHERE category_id = ?)",
+    )
+    .bind(category)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
 /// The owner's `parts` for the transaction `txn_id` of the leg `leg`, in
 /// place of any it had: it is no transfer any more (ADR-0010), and its
 /// payee's transactions are no such transfers by it (US-47).
@@ -549,6 +616,40 @@ mod tests {
             .into_iter()
             .map(|(category, amount, origin)| (category, amount, super::By::of(origin.as_deref())))
             .collect()
+    }
+
+    /// The files under `dir`, its folders' too.
+    fn sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .flat_map(|entry| {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path)
+                } else {
+                    vec![path]
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_module_but_this_one_writes_parts() {
+        let writes =
+            regex::Regex::new(r"(?i)(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+split\b").unwrap();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let writers: Vec<_> = sources(&src)
+            .into_iter()
+            .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+            .filter(|path| path != &src.join("split.rs"))
+            .filter(|path| {
+                let code = std::fs::read_to_string(path).unwrap();
+                // Tests still set up parts by SQL (ADR-0012, step 5).
+                let code = code.split("#[cfg(test)]").next().unwrap();
+                writes.is_match(code)
+            })
+            .collect();
+        assert!(writers.is_empty(), "{writers:?} write split");
     }
 
     #[tokio::test]

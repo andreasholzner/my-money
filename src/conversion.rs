@@ -185,13 +185,13 @@ async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<i64> {
     let next_account: i64 = sqlx::query_scalar("SELECT ifnull(max(id), 0) + 1 FROM account")
         .fetch_one(&mut *tx)
         .await?;
+    crate::split::clear(tx).await?;
     for table in [
         "kmymoney_pair",
         "statement_import",
         "transfer_proposal",
         "payee_transfer",
         "trade",
-        "split",
         "leg",
         "txn",
         "payee_former_name",
@@ -310,17 +310,18 @@ async fn write(
             .execute(&mut *tx)
             .await?;
         }
-        for split in &transaction.splits {
-            sqlx::query(
-                "INSERT INTO split (txn_id, category_id, amount, currency) VALUES (?, ?, ?, ?)",
-            )
-            .bind(txn)
-            .bind(categories[split.category])
-            .bind(split.amount)
-            .bind(&split.currency)
-            .execute(&mut *tx)
-            .await?;
-        }
+        let parts: Vec<(i64, i64, String)> = transaction
+            .splits
+            .iter()
+            .map(|split| {
+                (
+                    categories[split.category],
+                    split.amount,
+                    split.currency.clone(),
+                )
+            })
+            .collect();
+        crate::split::of_history(tx, txn, &parts).await?;
         for trade in &transaction.trades {
             sqlx::query(
                 "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, currency) \

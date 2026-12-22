@@ -417,11 +417,8 @@ async fn drop_legs(tx: &mut sqlx::SqliteConnection, legs: &[i64]) -> anyhow::Res
     .bind(&legs)
     .fetch_all(&mut *tx)
     .await?;
+    crate::split::drop_parts(tx, &txns).await?;
     let txns = serde_json::to_string(&txns)?;
-    sqlx::query("DELETE FROM split WHERE txn_id IN (SELECT value FROM json_each(?))")
-        .bind(&txns)
-        .execute(&mut *tx)
-        .await?;
     sqlx::query("DELETE FROM leg WHERE id IN (SELECT value FROM json_each(?))")
         .bind(&legs)
         .execute(&mut *tx)

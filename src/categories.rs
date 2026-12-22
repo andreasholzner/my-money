@@ -298,16 +298,12 @@ async fn merge_category(
     if has_subcategories(&mut tx, category_id).await? {
         return Ok(Err(NotChanged::HasSubcategories));
     }
-    for statement in [
-        "UPDATE split SET category_id = ?1 WHERE category_id = ?2",
-        "UPDATE kmymoney_pair SET category_id = ?1 WHERE category_id = ?2",
-    ] {
-        sqlx::query(statement)
-            .bind(into)
-            .bind(category_id)
-            .execute(&mut *tx)
-            .await?;
-    }
+    crate::split::category_merged(&mut tx, category_id, into).await?;
+    sqlx::query("UPDATE kmymoney_pair SET category_id = ? WHERE category_id = ?")
+        .bind(into)
+        .bind(category_id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM category WHERE id = ?")
         .bind(category_id)
         .execute(&mut *tx)
@@ -350,8 +346,8 @@ async fn delete_category(
     if has_subcategories(&mut tx, category_id).await? {
         return Ok(Err(NotChanged::HasSubcategories));
     }
+    crate::split::category_deleted(&mut tx, category_id).await?;
     for statement in [
-        "DELETE FROM split WHERE txn_id IN (SELECT txn_id FROM split WHERE category_id = ?1)",
         "UPDATE kmymoney_pair SET category_id = NULL WHERE category_id = ?1",
         "DELETE FROM category WHERE id = ?1",
     ] {
