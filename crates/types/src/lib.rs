@@ -543,6 +543,25 @@ pub struct TransferLeg {
     pub statement_text: Option<String>,
 }
 
+/// The open transfers (US-48): a `GET` answers [`OpenTransfers`].
+pub const OPEN_TRANSFERS_PATH: &str = "/api/transfers/open";
+
+/// The legs known to be transfers to or from another of the owner's
+/// accounts whose other leg is not imported yet: the oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OpenTransfers {
+    pub transfers: Vec<OpenTransfer>,
+}
+
+/// A leg and the account its other leg is to be found on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OpenTransfer {
+    pub leg: TransferLeg,
+    pub to: AccountName,
+    /// Booked more than two weeks ago: counted in the things to do.
+    pub old: bool,
+}
+
 /// Where a row's transaction is made a transfer by the owner (US-47): a
 /// `POST` of a [`TransferJoin`] joins it with the other row named into
 /// one, confirming a proposal or joining two by hand; a `DELETE` undoes
@@ -827,7 +846,7 @@ pub struct ThingsToDoQuery {
 
 /// A kind of task among the things to do (US-11), in the order the panel
 /// lists them. More come with the stories that bring them: unreconciled
-/// statements, transactions to review, open transfers.
+/// statements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum TaskKind {
     /// The server runs a newer version than the app in the browser (US-77).
@@ -853,6 +872,9 @@ pub enum TaskKind {
     /// Transfers are proposed, to confirm or reject (US-47).
     #[serde(rename = "proposed-transfers")]
     ProposedTransfers,
+    /// Open transfers are older than two weeks (US-48).
+    #[serde(rename = "open-transfers")]
+    OpenTransfers,
     /// Transactions are to review (US-40).
     #[serde(rename = "to-review")]
     ToReview,
@@ -879,6 +901,7 @@ impl TaskKind {
             TaskKind::Missing => "missing",
             TaskKind::Flagged => "flagged",
             TaskKind::ProposedTransfers => "proposed-transfers",
+            TaskKind::OpenTransfers => "open-transfers",
             TaskKind::ToReview => "to-review",
             TaskKind::NoExchangeRate => "no-exchange-rate",
             TaskKind::Backup => "backup",
@@ -903,6 +926,7 @@ impl TaskKind {
             "missing" => Some(TaskKind::Missing),
             "flagged" => Some(TaskKind::Flagged),
             "proposed-transfers" => Some(TaskKind::ProposedTransfers),
+            "open-transfers" => Some(TaskKind::OpenTransfers),
             "to-review" => Some(TaskKind::ToReview),
             "no-exchange-rate" => Some(TaskKind::NoExchangeRate),
             "backup" => Some(TaskKind::Backup),
@@ -933,6 +957,9 @@ pub enum ThingToDo {
     Flagged { statements: u64 },
     /// This many transfers are proposed (US-47).
     ProposedTransfers { transfers: u64 },
+    /// This many open transfers were booked more than two weeks ago
+    /// (US-48).
+    OpenTransfers { transfers: u64 },
     /// This many transactions are to review (US-40).
     ToReview { transactions: u64 },
     /// Exchange rates could not be fetched, so transfers between currencies
@@ -957,6 +984,7 @@ impl ThingToDo {
             ThingToDo::Missing { .. } => TaskKind::Missing,
             ThingToDo::Flagged { .. } => TaskKind::Flagged,
             ThingToDo::ProposedTransfers { .. } => TaskKind::ProposedTransfers,
+            ThingToDo::OpenTransfers { .. } => TaskKind::OpenTransfers,
             ThingToDo::ToReview { .. } => TaskKind::ToReview,
             ThingToDo::NoExchangeRate => TaskKind::NoExchangeRate,
             ThingToDo::Backup { .. } => TaskKind::Backup,
@@ -1147,8 +1175,9 @@ pub struct TransactionRow {
     pub category_guess: Option<Guess>,
     /// For a transfer: the other account's side of it.
     pub transfer: Option<OtherSide>,
-    /// For a transaction set to be a transfer to another of the owner's
-    /// accounts whose other side is not matched yet (US-47): that account.
+    /// For an open transfer, a transaction set to be a transfer to another
+    /// of the owner's accounts (US-47), or with the IBAN of one (US-48),
+    /// whose other side is not matched yet: that account.
     #[serde(default)]
     pub transfer_to: Option<AccountName>,
     /// Whether it was imported from a statement: it may then be joined

@@ -39,7 +39,7 @@ use review::ReviewScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
 use to_file::ToFileScreen;
-use transfers::TransfersScreen;
+use transfers::{OpenTransfersScreen, TransfersScreen};
 use upload::UploadScreen;
 
 const APP_CSS: Asset = asset!("/assets/app.css");
@@ -86,6 +86,9 @@ enum Route {
         /// The proposed transfers (US-47).
         #[route("/transfers")]
         TransfersScreen {},
+        /// The open transfers (US-48).
+        #[route("/transfers/open")]
+        OpenTransfersScreen {},
         /// The payees, to rename and merge (US-37).
         #[route("/payees")]
         PayeesScreen {},
@@ -315,6 +318,7 @@ fn where_done(kind: TaskKind) -> Option<Route> {
         TaskKind::Missing => Some(Route::MissingScreen {}),
         TaskKind::Flagged => Some(Route::FlaggedScreen {}),
         TaskKind::ProposedTransfers => Some(Route::TransfersScreen {}),
+        TaskKind::OpenTransfers => Some(Route::OpenTransfersScreen {}),
         TaskKind::ToReview => Some(Route::ReviewScreen {}),
         TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }

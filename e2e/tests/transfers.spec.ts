@@ -1,7 +1,8 @@
 // US-47: two transactions joined into a transfer by hand from a
 // transaction's details, and the transfer undone; a transaction in the
 // review list set to a transfer to another account instead of a category;
-// the list of proposed transfers, empty with the statements uploaded. Runs
+// the list of proposed transfers, empty with the statements uploaded; the
+// list of open transfers (US-48). Runs
 // last, as it changes transfers and categories.
 import { expect, type Page, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
@@ -60,6 +61,12 @@ test("a transaction to review is set to a transfer to another account", async ({
   await expect(page.locator(rows).first().locator(".line .category")).toHaveText(
     "⇄ DNB sparekonto · Gegenbuchung fehlt",
   );
+
+  // Open until the savings account's statement brings its other leg (US-48).
+  await page.goto("/transfers/open");
+  await expect(page.locator("h1")).toHaveText("Offene Umbuchungen");
+  const open = page.locator(".open-transfers > li").filter({ has: page.locator(`a[href$="at=${out}"]`) });
+  await expect(open.locator(".other-leg")).toHaveText("⇄ Gegenbuchung auf DNB sparekonto · älter als zwei Wochen");
 });
 
 test("the list of proposed transfers says when there is none", async ({ page }) => {

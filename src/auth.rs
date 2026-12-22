@@ -86,6 +86,8 @@ pub const CATEGORIES_PATH: &str = "/categories";
 pub const REVIEW_PATH: &str = "/review";
 /// The proposed transfers (US-47), a screen of the single-page app.
 pub const TRANSFERS_PATH: &str = "/transfers";
+/// The open transfers (US-48), a screen of the single-page app.
+pub const OPEN_TRANSFERS_PATH: &str = "/transfers/open";
 /// The statement archive (US-20), a screen of the single-page app, also
 /// opened at an account's documents, `?account=<id>`.
 pub const ARCHIVE_PATH: &str = "/archive";

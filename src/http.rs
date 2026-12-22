@@ -121,6 +121,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             get(crate::transfer_review::list),
         )
         .route(
+            my_money_types::OPEN_TRANSFERS_PATH,
+            get(crate::open_transfer::list),
+        )
+        .route(
             my_money_types::TRANSFER_ROUTE,
             post(crate::transfer_review::join).delete(crate::transfer_review::undo),
         )
@@ -174,6 +178,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(auth::CATEGORIES_PATH, get(spa_page))
         .route(auth::REVIEW_PATH, get(spa_page))
         .route(auth::TRANSFERS_PATH, get(spa_page))
+        .route(auth::OPEN_TRANSFERS_PATH, get(spa_page))
         .route(auth::ARCHIVE_PATH, get(spa_page))
         .route(auth::ARCHIVED_DOCUMENT_ROUTE, get(spa_page))
         .nest_service("/assets", hashed_files(spa_dir.join("assets")))
@@ -251,7 +256,7 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them. The app's screens too, see
 /// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 15] = [
+const SWITCHABLE_SCREENS: [&str; 16] = [
     "/",
     auth::LOGIN_PATH,
     auth::SETUP_PATH,
@@ -266,6 +271,7 @@ const SWITCHABLE_SCREENS: [&str; 15] = [
     auth::CATEGORIES_PATH,
     auth::REVIEW_PATH,
     auth::TRANSFERS_PATH,
+    auth::OPEN_TRANSFERS_PATH,
     auth::ARCHIVE_PATH,
 ];
 

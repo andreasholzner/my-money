@@ -59,6 +59,7 @@ impl Reminders {
             missing_line(crate::missing::count(&self.ledger, now.date()).await?),
             flagged_line(crate::import::flagged(&self.ledger).await?.statements.len()),
             proposed_transfers_line(crate::transfer_review::count(&self.ledger).await?),
+            open_transfers_line(crate::open_transfer::old_count(&self.ledger, now.date()).await?),
             to_review_line(crate::review::count(&self.ledger).await?),
             no_exchange_rate_line(crate::transfer::rates_missing(&self.ledger).await?),
             backup_line(backup::last_confirmed(&self.ledger).await?, now),
@@ -109,6 +110,12 @@ fn flagged_line(statements: usize) -> Option<ThingToDo> {
 /// The line of the proposed transfers (US-47): due while any is.
 fn proposed_transfers_line(transfers: u64) -> Option<ThingToDo> {
     (transfers > 0).then_some(ThingToDo::ProposedTransfers { transfers })
+}
+
+/// The line of the open transfers older than two weeks (US-48): due while
+/// any is.
+fn open_transfers_line(transfers: u64) -> Option<ThingToDo> {
+    (transfers > 0).then_some(ThingToDo::OpenTransfers { transfers })
 }
 
 /// The line of the transactions to review (US-40): due while any is.

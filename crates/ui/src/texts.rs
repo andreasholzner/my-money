@@ -395,6 +395,15 @@ pub struct Texts {
     pub undo_transfer: &'static str,
     pub join_transfer: &'static str,
     pub no_candidates: &'static str,
+    /// Open transfers (US-48): the line of the things to do, by how many
+    /// are older than two weeks; the screen of the open transfers, the
+    /// account each one's other leg is to be found on, and one marked old.
+    pub open_transfers: fn(u64) -> String,
+    pub open_transfers_title: &'static str,
+    pub open_transfers_explained: &'static str,
+    pub nothing_open: &'static str,
+    pub other_leg_on: &'static str,
+    pub older_than_two_weeks: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -739,6 +748,15 @@ const GERMAN: Texts = Texts {
     undo_transfer: "Umbuchung aufheben",
     join_transfer: "Mit einer Buchung zur Umbuchung verbinden",
     no_candidates: "Keine Buchung auf einem anderen Konto passt.",
+    open_transfers: |transfers| match transfers {
+        1 => "1 offene Umbuchung älter als zwei Wochen".to_string(),
+        n => format!("{n} offene Umbuchungen älter als zwei Wochen"),
+    },
+    open_transfers_title: "Offene Umbuchungen",
+    open_transfers_explained: "Diese Buchungen sind Umbuchungen auf ein anderes eigenes Konto, dessen Kontoauszug mit der Gegenbuchung noch nicht importiert ist. Sie zählen weder als Einnahme noch als Ausgabe; sobald der Kontoauszug importiert ist, wird die Gegenbuchung zugeordnet.",
+    nothing_open: "Keine offene Umbuchung.",
+    other_leg_on: "Gegenbuchung auf",
+    older_than_two_weeks: "älter als zwei Wochen",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -1083,6 +1101,15 @@ const NORWEGIAN: Texts = Texts {
     undo_transfer: "Opphev overføringen",
     join_transfer: "Koble med en transaksjon til en overføring",
     no_candidates: "Ingen transaksjon på en annen konto passer.",
+    open_transfers: |transfers| match transfers {
+        1 => "1 åpen overføring eldre enn to uker".to_string(),
+        n => format!("{n} åpne overføringer eldre enn to uker"),
+    },
+    open_transfers_title: "Åpne overføringer",
+    open_transfers_explained: "Disse transaksjonene er overføringer til en annen egen konto der kontoutskriften med motposten ikke er importert ennå. De teller verken som inntekt eller utgift; når kontoutskriften er importert, kobles motposten til.",
+    nothing_open: "Ingen åpen overføring.",
+    other_leg_on: "Motpost på",
+    older_than_two_weeks: "eldre enn to uker",
 };
 
 fn files_de(files: u32) -> String {
@@ -1123,6 +1150,7 @@ impl Texts {
             ThingToDo::Missing { statements } => (self.statements_missing)(*statements),
             ThingToDo::Flagged { statements } => (self.statements_flagged)(*statements),
             ThingToDo::ProposedTransfers { transfers } => (self.proposed_transfers)(*transfers),
+            ThingToDo::OpenTransfers { transfers } => (self.open_transfers)(*transfers),
             ThingToDo::ToReview { transactions } => (self.to_review)(*transactions),
             ThingToDo::NoExchangeRate => self.no_exchange_rate.to_string(),
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),

@@ -76,7 +76,10 @@ fn days_apart(a: &TransferLeg, b: &TransferLeg) -> i64 {
 }
 
 /// The legs `ids`, by id.
-async fn legs(tx: &mut SqliteConnection, ids: &[i64]) -> anyhow::Result<HashMap<i64, TransferLeg>> {
+pub(crate) async fn legs(
+    tx: &mut SqliteConnection,
+    ids: &[i64],
+) -> anyhow::Result<HashMap<i64, TransferLeg>> {
     let rows: Vec<LegRow> = sqlx::query_as(&format!(
         "{LEG_ROW} WHERE leg.id IN (SELECT value FROM json_each(?))"
     ))

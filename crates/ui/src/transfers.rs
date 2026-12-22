@@ -1,9 +1,11 @@
 //! The proposed transfers (US-47): each leg the app could not match by
 //! itself, with its candidates on the owner's other accounts. One is
-//! confirmed, or the leg is no transfer and goes to the review list.
+//! confirmed, or the leg is no transfer and goes to the review list. And
+//! the open transfers (US-48): each leg whose other leg is not imported
+//! yet, with the account it is to be found on.
 
 use dioxus::prelude::*;
-use my_money_types::{ProposedTransfer, TransferLeg};
+use my_money_types::{OpenTransfer, ProposedTransfer, TransferLeg};
 
 use crate::{Route, api, use_language};
 
@@ -87,6 +89,53 @@ fn Proposed(transfer: ProposedTransfer, decided: EventHandler) -> Element {
             }
             if failed() {
                 p { role: "alert", {texts.not_saved} }
+            }
+        }
+    }
+}
+
+/// The open transfers, the oldest first, read when the screen opens.
+#[component]
+pub fn OpenTransfersScreen() -> Element {
+    let (_, texts) = use_language();
+    let list = use_resource(api::open_transfers);
+    rsx! {
+        h1 { {texts.open_transfers_title} }
+        p { {texts.open_transfers_explained} }
+        match &*list.read() {
+            None => rsx! {
+                p { {texts.loading} }
+            },
+            Some(Err(_)) => rsx! {
+                p { role: "alert", {texts.failed} }
+            },
+            Some(Ok(open)) if open.transfers.is_empty() => rsx! {
+                p { {texts.nothing_open} }
+            },
+            Some(Ok(open)) => rsx! {
+                ul { class: "open-transfers",
+                    for transfer in open.transfers.iter() {
+                        Open { key: "{transfer.leg.id}", transfer: transfer.clone() }
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// An open transfer: its leg, and the account its other leg is to be
+/// found on.
+#[component]
+fn Open(transfer: OpenTransfer) -> Element {
+    let (_, texts) = use_language();
+    rsx! {
+        li { class: if transfer.old { "old" },
+            LegLine { leg: transfer.leg.clone() }
+            p { class: "other-leg",
+                "⇄ {texts.other_leg_on} {transfer.to.name}"
+                if transfer.old {
+                    span { class: "origin", " · {texts.older_than_two_weeks}" }
+                }
             }
         }
     }

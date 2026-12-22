@@ -231,6 +231,10 @@ body:has(.transactions) { max-width: 80rem; }
 .leg-line .text, .leg-line .account { color: #666; font-size: 0.9em; overflow-wrap: anywhere; }
 .proposed-transfers button, .join-form button { padding: 0.25rem 0.75rem; min-height: 2.25rem; }
 .proposed-transfers [role="alert"], .transfer-choice [role="alert"] { color: #b3261e; }
+.open-transfers { list-style: none; padding: 0; }
+.open-transfers > li { padding: 0.5rem 0; border-bottom: 1px solid #eee; }
+.open-transfers .other-leg { margin: 0.25rem 0 0; color: #555; }
+.open-transfers > li.old .other-leg .origin { color: #b3261e; }
 .join-form { padding: 0.5rem 0; }
 
 /* Setting a category (US-41): the category on a line is the button that

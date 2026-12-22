@@ -27,6 +27,7 @@ pub mod local_check;
 pub mod mapping;
 pub mod missing;
 pub mod notebook;
+pub mod open_transfer;
 pub mod payee;
 pub mod recognition;
 pub mod recovery;

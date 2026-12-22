@@ -7,16 +7,17 @@ use my_money_types::{
     ARCHIVE_PATH, Acceptance, AccountNumber, Archive, ArchivedDocument, CATEGORIES_PATH,
     CategoryChoice, CategoryChoices, CategoryMerge, CategoryNames, CategorySet, CategoryTree,
     Check, DEVICE_PATH, Device, FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements,
-    MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem, OVERVIEW_PATH,
-    Overview, PAYEE_LIST_PATH, PAYEES_PATH, PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice,
-    PayeeList, PayeeMerge, PayeeName, Payees, ProposedTransfers, READ_AGAIN_PATH,
-    REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH,
-    STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH,
-    TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
-    TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD, Upload, Version, accepted_path,
-    account_number_path, category_merge_path, category_path, category_tree_path, dismiss_path,
-    document_path, filing_path, not_transfer_path, payee_merge_path, payee_name_path, payee_path,
-    split_path, transactions_path, transfer_candidates_path, transfer_path, transfer_to_path,
+    MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem,
+    OPEN_TRANSFERS_PATH, OVERVIEW_PATH, OpenTransfers, Overview, PAYEE_LIST_PATH, PAYEES_PATH,
+    PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice, PayeeList, PayeeMerge, PayeeName, Payees,
+    ProposedTransfers, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review,
+    ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet,
+    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
+    TransactionPage, TransactionQuery, TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD,
+    Upload, Version, accepted_path, account_number_path, category_merge_path, category_path,
+    category_tree_path, dismiss_path, document_path, filing_path, not_transfer_path,
+    payee_merge_path, payee_name_path, payee_path, split_path, transactions_path,
+    transfer_candidates_path, transfer_path, transfer_to_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -299,6 +300,11 @@ pub async fn confirm_proposal(category_id: i64, rows: Vec<i64>) -> Result<(), Fa
 /// The proposed transfers (US-47).
 pub async fn proposed_transfers() -> Result<ProposedTransfers, Failed> {
     get(PROPOSED_TRANSFERS_PATH).await
+}
+
+/// The open transfers (US-48).
+pub async fn open_transfers() -> Result<OpenTransfers, Failed> {
+    get(OPEN_TRANSFERS_PATH).await
 }
 
 /// Joins the rows `row_id` and `other` into one transfer (US-47).

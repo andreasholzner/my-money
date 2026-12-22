@@ -147,10 +147,11 @@ async fn open_legs(tx: &mut SqliteConnection) -> sqlx::Result<Vec<Leg>> {
 }
 
 /// Works out anew which open legs are transfers to another of the owner's
-/// accounts because the owner set the last of their payee's in the same
-/// direction to be one (US-47); one the owner set itself stays. A leg in a
-/// transfer the app matched has no payee: it keeps what it had. A leg no
-/// longer open to matching is no such transfer by its payee.
+/// accounts: because the other party's IBAN printed with it is one of
+/// theirs (US-48), or else because the owner set the last of their payee's
+/// in the same direction to be one (US-47); one the owner set itself
+/// stays. A leg in a transfer the app matched has no payee: it keeps what
+/// it had. A leg no longer open to matching is no such transfer by either.
 async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     let remembered: HashMap<(i64, bool), i64> = sqlx::query_as::<_, (i64, bool, i64)>(
         "SELECT payee_id, out, account_id FROM payee_transfer",
@@ -160,6 +161,10 @@ async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     .into_iter()
     .map(|(payee, out, account)| ((payee, out), account))
     .collect();
+    let own: Vec<(i64, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT id, number, iban FROM account")
+            .fetch_all(&mut *tx)
+            .await?;
     /// An open leg, with what its transfer to another account follows from.
     #[derive(sqlx::FromRow)]
     struct Open {
@@ -167,12 +172,14 @@ async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         account_id: i64,
         amount: i64,
         payee_id: Option<i64>,
+        /// The other party's, as printed with it.
+        iban: Option<String>,
         transfer_to: Option<i64>,
         /// In a transfer the app matched: without a payee.
         matched: bool,
     }
     let open: Vec<Open> = sqlx::query_as(&format!(
-        "SELECT leg.id, leg.account_id, leg.amount, txn.payee_id, leg.transfer_to, \
+        "SELECT leg.id, leg.account_id, leg.amount, txn.payee_id, leg.iban, leg.transfer_to, \
                 txn.transfer IS NOT NULL AS matched \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
          WHERE {OPEN} AND (leg.transfer_to IS NULL OR leg.transfer_to_derived = 1)"
@@ -183,7 +190,14 @@ async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     .await?;
     let mut derived: HashMap<i64, Option<i64>> = HashMap::new();
     for leg in open {
-        let to = if leg.matched {
+        let by_iban = leg
+            .iban
+            .as_deref()
+            .and_then(|iban| other_own_account(&own, leg.account_id, iban))
+            .filter(|_| leg.amount != 0);
+        let to = if let Some(to) = by_iban {
+            Some(to)
+        } else if leg.matched {
             leg.transfer_to
         } else {
             leg.payee_id
@@ -216,6 +230,25 @@ async fn derive_transfer_to(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         .await?;
     }
     Ok(())
+}
+
+/// Which of the owner's accounts `own` (id, number, IBAN), other than the
+/// leg's own `account`, the other party's IBAN `iban` printed with a leg
+/// belongs to, if any.
+fn other_own_account(
+    own: &[(i64, Option<String>, Option<String>)],
+    account: i64,
+    iban: &str,
+) -> Option<i64> {
+    if iban.trim().is_empty() {
+        return None;
+    }
+    own.iter()
+        .find(|(id, number, own_iban)| {
+            // Printed as an IBAN, with no account number of its own.
+            *id != account && crate::account_number::belongs(number, own_iban, "", iban)
+        })
+        .map(|(id, ..)| *id)
 }
 
 /// The reference rates matching the open legs needs (US-46), each kept in

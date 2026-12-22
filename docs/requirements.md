@@ -88,7 +88,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-45](#us-45--exchange-rates-on-demand)                    | ✅    | Exchange rates on demand                    | [Transfers](#transfers)           |
 | [US-46](#us-46--match-transfers-between-currencies)          | ✅    | Match transfers between currencies          | [Transfers](#transfers)           |
 | [US-47](#us-47--review-proposed-transfers)                   | ✅    | Review proposed transfers                   | [Transfers](#transfers)           |
-| [US-48](#us-48--open-transfers)                              | 📋    | Open transfers                              | [Transfers](#transfers)           |
+| [US-48](#us-48--open-transfers)                              | 🚧    | Open transfers                              | [Transfers](#transfers)           |
 | [US-49](#us-49--record-the-exchange-cost)                    | 📋    | Record the exchange cost                    | [Transfers](#transfers)           |
 | [US-50](#us-50--spending-by-category)                        | 📋    | Spending by category                        | [Looking back](#looking-back)     |
 | [US-51](#us-51--drill-down-into-a-category)                  | 📋    | Drill down into a category                  | [Looking back](#looking-back)     |
@@ -808,7 +808,7 @@ Decisions taken while building it, for the owner to confirm (2026-12-21): the di
 
 ### US-48 — Open transfers
 
-**Planned 📋** — As the owner, I want a transfer leg whose other statement is not imported yet kept as an open transfer, so it is neither income nor spending meanwhile.
+**In progress 🚧** — As the owner, I want a transfer leg whose other statement is not imported yet kept as an open transfer, so it is neither income nor spending meanwhile.
 
 **Acceptance criteria:**
 - A leg is an open transfer when the other party's account number or IBAN in it (US-23) is one of the owner's accounts, or when its payee was set to a transfer to an own account before (US-47); its other leg is not imported yet.
@@ -816,6 +816,8 @@ Decisions taken while building it, for the owner to confirm (2026-12-21): the di
 - Once a statement of the other account is imported, its other leg is matched to it by the rules of US-44 and US-46.
 - The things to do have a line with the number of open transfers older than 14 days, leading to their list.
 - A transfer to an account without imported statements is never open: its other leg is derived at once (US-80).
+
+**Notes:** Decisions taken while building it, for the owner to confirm (2026-12-22): of what a statement prints, only the other party's IBAN as the importer picks it out counts, so far only N26's; the importers of DNB and DKB pick out none, and their legs are open transfers only by their payee (US-47). The IBAN goes before what was set for the payee; a leg the owner categorized, rejected as a transfer or took out of one is not open. A leg is open as long as it is neither matched nor proposed, whether or not the other account's statements already cover its day: one whose other leg is imported but does not fit stays open, and the line of the things to do brings it up. Two weeks are counted from its booking date. The list shows every open transfer, the oldest first, marking those older than two weeks, which alone the line counts; each leads to its row, where a wrong one is given a category. Until US-80 marks an account as without imported statements, a transfer to such an account (BHW, Minveo) is open like any other and counted after two weeks; the last criterion comes with US-80.
 
 ### US-49 — Record the exchange cost
 
