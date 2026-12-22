@@ -1,10 +1,13 @@
-//! Categorizing automatically (US-38) and proposing a category (US-39): an
-//! imported transaction whose payee has always had one category, in the
-//! transaction's direction, gets that category, marked as automatic; one
-//! whose payee had several, or had it only once, gets the category used
-//! most often proposed, marked as such. Derived anew from all of the ledger
-//! at the end of each change, as the payees are (US-35), so a change by the
-//! owner counts at once.
+//! The categorization (ADR-0011): what the app works out itself to sort each
+//! transaction, its payee, whether it is a transfer and its category, brought
+//! in step with the ledger at the end of each change ([`catch_up`]), so a
+//! change by the owner counts at once.
+//!
+//! Its last pass is categorizing automatically (US-38) and proposing a
+//! category (US-39): an imported transaction whose payee has always had one
+//! category, in the transaction's direction, gets that category, marked as
+//! automatic; one whose payee had several, or had it only once, gets the
+//! category used most often proposed, marked as such.
 
 use std::collections::HashMap;
 
@@ -12,6 +15,7 @@ use my_money_types::Guess;
 use sqlx::SqliteConnection;
 
 use crate::kmymoney_pairs::KMYMONEY_ORIGIN;
+use crate::ledger::Changing;
 use crate::payee::key;
 use crate::transfer::IN_TRANSFER;
 
@@ -51,6 +55,35 @@ type Dated = (String, Option<i64>);
 /// What a payee's earlier transactions in one direction had.
 type Earlier = HashMap<(i64, Out), Vec<Dated>>;
 
+/// Brings the categorization in step with the ledger, at the end of each
+/// change, after the import (ADR-0011): worked out anew from all of the
+/// ledger, so if this fails, the next change works it out. Where the owner
+/// set a payee, a transfer or a category, the app's gives way.
+///
+/// The exchange rates transfers between currencies need (US-46) are fetched
+/// first, before the change to the transactions begins, as they are kept
+/// apart. Then, in one transaction:
+///
+/// 1. the payees ([`crate::payee::derive`], US-35), as a payee the owner set
+///    to be a transfer makes its transactions transfers (US-47);
+/// 2. the transfers ([`crate::transfer::match_transfers`], US-44), which
+///    give a transfer they take apart its payees again themselves, as a
+///    leg's payee may make it a transfer once more;
+/// 3. the payees again, as the legs of a transfer matched have none, and
+///    those of one taken apart need theirs;
+/// 4. the categories ([`categorize`]), last, as a transfer gets none and a
+///    category follows the payee.
+pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
+    let rates = crate::transfer::rates(ledger).await?;
+    let mut tx = ledger.pool().begin().await?;
+    crate::payee::derive(&mut tx).await?;
+    crate::transfer::match_transfers(&mut tx, &rates).await?;
+    crate::payee::derive(&mut tx).await?;
+    categorize(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Gives every imported transaction the owner has not categorized, nor
 /// KMyMoney (US-29), the category its earlier transactions in the same
 /// direction lead to ([`lead_to`]). The earlier transactions are the
@@ -59,7 +92,7 @@ type Earlier = HashMap<(i64, Out), Vec<Dated>>;
 /// history nor the ledger has. Transfers, intermediaries without a named
 /// party (US-36) and split transactions get none; a category guessed
 /// before that no longer follows is taken away.
-pub(crate) async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
+async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
     let earlier = earlier(tx).await?;
 
     // Transactions read from a statement, neither in a transfer nor a

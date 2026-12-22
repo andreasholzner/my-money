@@ -24,7 +24,8 @@ pub mod open;
 pub mod review;
 
 /// Matches the transfers of the imported legs ([`match_legs`]), at the end
-/// of each change, before the payees are derived: so whenever a statement
+/// of each change, as a pass of the categorization
+/// ([`crate::categorize::catch_up`]): so whenever a statement
 /// is imported, replaced or read again. The two legs of a transfer are
 /// joined into one transaction, of the day the money left, without a payee
 /// or a category; the leg that came in keeps its own booking date. A

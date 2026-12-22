@@ -28,7 +28,8 @@ pub struct Ledger {
     created_at: OffsetDateTime,
     /// Held through each [`Ledger::change`] (ADR-0009): so that two uploads
     /// at once cannot both file the same statement (US-17), and no change
-    /// comes between one and bringing the archive and the import in step.
+    /// comes between one and bringing the archive, the import and the
+    /// categorization in step.
     changing: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// Where the exchange rates come from when one is not kept (US-45).
     exchange_rates: ExchangeRates,
@@ -89,13 +90,13 @@ impl Ledger {
         &self.archive_dir
     }
 
-    /// Makes a change to the accounts or the documents (ADR-0009): one at a
-    /// time, and once `change` succeeded, every document is put where it
-    /// belongs under the accounts as they are now and the import is brought
-    /// in step, before the next change may start. What `change` gives is
-    /// given back; if it fails, nothing more is done, and the next change
-    /// brings the archive and the import in step. A change with nothing in
-    /// it does only that.
+    /// Makes a change to the ledger (ADR-0009, ADR-0011): one at a time,
+    /// and once `change` succeeded, every document is put where it belongs
+    /// under the accounts as they are now, the import is brought in step,
+    /// and then the categorization, before the next change may start. What
+    /// `change` gives is given back; if it fails, nothing more is done, and
+    /// the next change brings the archive, the import and the
+    /// categorization in step. A change with nothing in it does only that.
     pub async fn change<T>(
         &self,
         change: impl AsyncFnOnce(&Changing<'_>) -> anyhow::Result<T>,
@@ -107,6 +108,7 @@ impl Ledger {
         let changed = change(&changing).await?;
         crate::archive::put_in_place(&changing).await?;
         crate::import::catch_up(&changing).await?;
+        crate::categorize::catch_up(&changing).await?;
         Ok(changed)
     }
 
