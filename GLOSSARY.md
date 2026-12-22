@@ -49,13 +49,13 @@ _Norwegian_: åpen overføring
 _Avoid_: Pending transfer, unmatched transaction
 
 **Derived transaction**:
-A transaction the app books from other facts rather than reading it from a statement of its account: the leg of a transfer on an account whose statements are not imported, the remainder of such an account when it is closed, or an exchange cost. Marked as derived and never entered by hand; on an account without imported statements, it gives way to the imported transactions once that account's statements are imported.
+A transaction the app books from other facts rather than reading it from a statement of its account: the leg of a transfer on an account whose statements are not imported, or the remainder of such an account when it is closed. Marked as derived and never entered by hand; on an account without imported statements, it gives way to the imported transactions once that account's statements are imported.
 _German_: abgeleitete Buchung
 _Norwegian_: avledet transaksjon
 _Avoid_: Manual entry, synthetic transaction, booking
 
 **Exchange cost**:
-The difference between the two legs of a transfer in different currencies, valued at the day's reference rate: what the bank's exchange rate cost (or rarely gained). Counted as spending under its own category, although the transfer itself is not.
+The difference between the two legs of a transfer in different currencies, valued at the day's reference rate: what the bank's exchange rate cost (or rarely gained). Not recorded: a transfer keeps the rate the bank used, and only the fees a statement prints are spending; a report may work it out from the two legs.
 _German_: Wechselkurskosten
 _Norwegian_: vekslingskostnad
 _Avoid_: Fee, FX loss, spread

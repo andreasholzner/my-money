@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-49, US-83,       US-80, US-79 and US-63, then US-9 and US-10                                | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-83, US-80, US-79 and US-63, then US-9 and US-10                                             | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -89,7 +89,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-46](#us-46--match-transfers-between-currencies)          | ✅    | Match transfers between currencies          | [Transfers](#transfers)           |
 | [US-47](#us-47--review-proposed-transfers)                   | ✅    | Review proposed transfers                   | [Transfers](#transfers)           |
 | [US-48](#us-48--open-transfers)                              | ✅    | Open transfers                              | [Transfers](#transfers)           |
-| [US-49](#us-49--record-the-exchange-cost)                    | 📋    | Record the exchange cost                    | [Transfers](#transfers)           |
+| [US-49](#us-49--record-the-exchange-cost)                    | 🚫    | Record the exchange cost                    | [Transfers](#transfers)           |
 | [US-50](#us-50--spending-by-category)                        | 📋    | Spending by category                        | [Looking back](#looking-back)     |
 | [US-51](#us-51--drill-down-into-a-category)                  | 📋    | Drill down into a category                  | [Looking back](#looking-back)     |
 | [US-52](#us-52--category-trends)                             | 📋    | Category trends                             | [Looking back](#looking-back)     |
@@ -821,7 +821,7 @@ Decisions taken while building it, for the owner to confirm (2026-12-21): the di
 
 ### US-49 — Record the exchange cost
 
-**Planned 📋** — As the owner, I want the exchange cost of a cross-currency transfer recorded as spending under its own category, so the bank's exchange rate does not make money vanish.
+**De-scoped 🚫** — As the owner, I want the exchange cost of a cross-currency transfer recorded as spending under its own category, so the bank's exchange rate does not make money vanish.
 
 **Acceptance criteria:**
 - For every transfer between currencies from 2025 on, the exchange cost is the difference between the incoming leg and the outgoing leg valued at the reference rate of the day the money left (US-45). It is spending in the currency of the outgoing leg; a rare gain is negative spending.
@@ -830,6 +830,8 @@ Decisions taken while building it, for the owner to confirm (2026-12-21): the di
 - The converted history stays as it is, without exchange costs.
 
 **Notes:** KMyMoney recorded no exchange cost: it kept the rate the bank used, and has no category for it (owner, 2026-12-20).
+
+De-scoped (owner, 2026-12-22): a transfer between currencies keeps the rate the bank used, as in KMyMoney, and records no exchange cost; only the fees the statements print are spending, as transactions of their own. Measured against the reference rate of the day the money left, the transfer of March 2025 showed a gain of 175 EUR, as the krone moved while the money was on its way, and the rate of another day would be as arbitrary. Both legs are facts, so a report can still compare the rate the owner got with Norges Bank's (US-45) without anything recorded.
 
 ### US-80 — Accounts without imported statements
 
