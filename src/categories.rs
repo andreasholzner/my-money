@@ -299,6 +299,7 @@ async fn merge_category(
         return Ok(Err(NotChanged::HasSubcategories));
     }
     crate::split::category_merged(&mut tx, category_id, into).await?;
+    crate::without_statements::category_merged(&mut tx, category_id, into).await?;
     sqlx::query("UPDATE kmymoney_pair SET category_id = ? WHERE category_id = ?")
         .bind(into)
         .bind(category_id)

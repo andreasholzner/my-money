@@ -10,15 +10,15 @@ use my_money_types::{
     MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem,
     OPEN_TRANSFERS_PATH, OVERVIEW_PATH, OpenTransfers, Overview, PAYEE_LIST_PATH, PAYEES_PATH,
     PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice, PayeeGeneric, PayeeList, PayeeMerge,
-    PayeeName, Payees, ProposedTransfers, READ_AGAIN_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH,
-    ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine,
-    SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery,
-    ToFile, ToReadAgain, TransactionPage, TransactionQuery, TransferCandidates, TransferJoin,
-    TransferTo, UPLOAD_FIELD, Upload, Version, accepted_path, account_number_path,
-    category_merge_path, category_path, category_tree_path, dismiss_path, document_path,
-    filing_path, not_transfer_path, payee_generic_path, payee_merge_path, payee_name_path,
-    payee_path, split_path, transactions_path, transfer_candidates_path, transfer_path,
-    transfer_to_path,
+    PayeeName, Payees, ProposedTransfers, READ_AGAIN_PATH, RESULT_CATEGORY_PATH,
+    REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH,
+    STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH,
+    TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
+    TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD, Upload, Version, WithoutStatements,
+    accepted_path, account_number_path, category_merge_path, category_path, category_tree_path,
+    dismiss_path, document_path, filing_path, not_transfer_path, payee_generic_path,
+    payee_merge_path, payee_name_path, payee_path, split_path, transactions_path,
+    transfer_candidates_path, transfer_path, transfer_to_path, without_statements_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -473,6 +473,32 @@ pub async fn correct_number(
         return Err(response.json().await.ok());
     }
     checked(&response).map_err(|_| None)
+}
+
+/// Marks the account as one whose statements are not imported, or not,
+/// with the closing date the owner set (US-80).
+pub async fn mark_without_statements(
+    account_id: i64,
+    marked: &WithoutStatements,
+) -> Result<(), Failed> {
+    let response = Request::put(&without_statements_path(account_id))
+        .json(marked)
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Chooses the category of every account's result at closing (US-80).
+pub async fn choose_result_category(category_id: i64) -> Result<(), Failed> {
+    let response = Request::put(RESULT_CATEGORY_PATH)
+        .json(&CategoryChoice { category_id })
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
 }
 
 /// Deletes the document `id` of the list to file.

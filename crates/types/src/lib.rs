@@ -20,6 +20,18 @@ pub const TRANSACTIONS_ROUTE: &str = "/api/accounts/{account_id}/transactions";
 /// route, as the server declares it.
 pub const ACCOUNT_NUMBER_ROUTE: &str = "/api/accounts/{account_id}/number";
 
+/// Where an account is marked as one whose statements are not imported,
+/// and its closing date set (US-80): a `PUT` of [`WithoutStatements`],
+/// answered `204`; `404` for a depot or no account, `422` for a closing
+/// date that is no day, or one set on an account not so marked and
+/// closed. The route, as the server declares it.
+pub const WITHOUT_STATEMENTS_ROUTE: &str = "/api/accounts/{account_id}/without-statements";
+
+/// The category every account without imported statements books its
+/// result in when it is closed (US-80), chosen once: a `PUT` of a
+/// [`CategoryChoice`], answered `204`; `404` for no such category.
+pub const RESULT_CATEGORY_PATH: &str = "/api/result-category";
+
 /// Where the things to do come from (US-11): the lines due and not
 /// dismissed, as a [`ThingsToDo`], for the app that asks, as a
 /// [`ThingsToDoQuery`] says.
@@ -145,6 +157,11 @@ pub fn filing_path(id: i64) -> String {
 /// [`ACCOUNT_NUMBER_ROUTE`] for one account.
 pub fn account_number_path(account_id: i64) -> String {
     ACCOUNT_NUMBER_ROUTE.replace("{account_id}", &account_id.to_string())
+}
+
+/// [`WITHOUT_STATEMENTS_ROUTE`] for one account.
+pub fn without_statements_path(account_id: i64) -> String {
+    WITHOUT_STATEMENTS_ROUTE.replace("{account_id}", &account_id.to_string())
 }
 
 /// [`DISMISS_ROUTE`] for one kind of task.
@@ -1114,6 +1131,40 @@ pub struct AccountSummary {
     pub number: Option<String>,
     #[serde(default)]
     pub iban: Option<String>,
+    /// Its statements are not imported (US-80), as on its page.
+    #[serde(default)]
+    pub without_statements: bool,
+    /// The closing date the owner set (US-80), as on its page.
+    #[serde(default)]
+    pub closing_date: Option<String>,
+    /// Its result booked at closing (US-80), as on its page.
+    #[serde(default)]
+    pub result: Option<AccountResult>,
+}
+
+/// Whether an account's statements are imported (US-80), and the day it
+/// was closed, if the owner set one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WithoutStatements {
+    /// Its statements are not imported: transfers to and from it book its
+    /// legs, derived from the other account's statement.
+    pub without: bool,
+    /// `YYYY-MM-DD`: the day its remainder is booked as its result, once
+    /// closed; `None` for the day of its last transfer out.
+    #[serde(default)]
+    pub closing_date: Option<String>,
+}
+
+/// An account's remainder at closing, booked as its result (US-80).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountResult {
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    /// In the account's currency: a gain is positive.
+    pub amount: i64,
+    /// The category chosen for every result, named in the device's
+    /// language; `None` until the owner chooses one.
+    pub category: Option<AccountName>,
 }
 
 /// An account's number and IBAN, as the owner corrects them (US-22): either
@@ -1210,6 +1261,11 @@ pub struct TransactionRow {
     /// Whether it was imported from a statement.
     #[serde(default)]
     pub imported: bool,
+    /// Whether it is derived (US-80): the leg of a transfer on an account
+    /// without imported statements, from the other leg's statement, or
+    /// such an account's result at closing.
+    #[serde(default)]
+    pub derived: bool,
     /// What it is as part of a transfer (ADR-0010).
     #[serde(default)]
     pub status: LegStatus,
@@ -2167,6 +2223,9 @@ mod tests {
             balance: 0,
             number: None,
             iban: None,
+            without_statements: false,
+            closing_date: None,
+            result: None,
         }
     }
 
@@ -2217,6 +2276,7 @@ mod tests {
             transfer: None,
             transfer_to: None,
             imported: false,
+            derived: false,
             status: LegStatus::Plain,
             may: May::default(),
             statement_text: statement_text.map(Into::into),

@@ -136,9 +136,10 @@ pub async fn read(ledger: &Ledger, language: Language) -> anyhow::Result<Review>
             group.payee.as_deref().map(str::to_lowercase),
         )
     });
-    let accounts = sqlx::query_as::<_, (i64, String)>(
-        "SELECT id, name FROM account WHERE NOT closed AND NOT depot",
-    )
+    let accounts = sqlx::query_as::<_, (i64, String)>(&format!(
+        "SELECT id, name FROM account WHERE {}",
+        crate::transfer::TRANSFER_TARGET
+    ))
     .fetch_all(ledger.pool())
     .await?;
     let mut accounts: Vec<AccountName> = accounts

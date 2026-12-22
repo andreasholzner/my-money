@@ -94,6 +94,9 @@ async fn read_overview(ledger: &Ledger, language: Language) -> anyhow::Result<Ov
             balance: row.balance,
             number: None,
             iban: None,
+            without_statements: false,
+            closing_date: None,
+            result: None,
         };
         match groups.iter_mut().find(|group| group.kind == kind) {
             Some(group) => group.accounts.push(account),
@@ -196,6 +199,8 @@ struct Leg {
     automatic: bool,
     /// Imported from a statement.
     imported: bool,
+    /// Derived (US-80).
+    derived: bool,
     /// The account it is set to be a transfer to (US-47), and its name.
     transfer_to: Option<i64>,
     transfer_to_name: Option<String>,
@@ -302,16 +307,20 @@ async fn read_page(
         i64,
         Option<String>,
         Option<String>,
+        bool,
+        Option<String>,
     )> = sqlx::query_as(
         "SELECT account.id, account.name, account.currency, account.closed, \
                 coalesce((SELECT sum(amount) FROM leg WHERE leg.account_id = account.id), 0), \
-                account.number, account.iban \
+                account.number, account.iban, account.without_statements, account.closing_date \
          FROM account WHERE account.id = ? AND NOT account.depot",
     )
     .bind(account_id)
     .fetch_optional(ledger.pool())
     .await?;
-    let Some((id, name, currency, closed, balance, number, iban)) = account else {
+    let Some((id, name, currency, closed, balance, number, iban, without_statements, closing_date)) =
+        account
+    else {
         return Ok(None);
     };
     let years: Vec<String> = sqlx::query_scalar(
@@ -340,7 +349,8 @@ async fn read_page(
                           AND statement_import.difference <> 0) AS possibly_changing, \
                 EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
                           AND {AUTOMATIC}) AS automatic, \
-                leg.source = 'statement' AS imported, leg.transfer_to, \
+                leg.source = 'statement' AS imported, \
+                leg.source IN ('derived', 'result') AS derived, leg.transfer_to, \
                 (SELECT name FROM account AS other WHERE other.id = leg.transfer_to) \
                   AS transfer_to_name, \
                 sum(leg.amount) OVER (ORDER BY coalesce(leg.date, txn.date), txn.id, leg.id) \
@@ -460,6 +470,7 @@ async fn read_page(
                 },
                 transfer,
                 imported: leg.imported,
+                derived: leg.derived,
                 status,
                 may,
                 statement_text: leg.statement_text.clone(),
@@ -478,6 +489,9 @@ async fn read_page(
             balance,
             number,
             iban,
+            without_statements,
+            closing_date,
+            result: crate::without_statements::result_of(ledger, id, language).await?,
         },
         years: years.iter().filter_map(|year| year.parse().ok()).collect(),
         rows,

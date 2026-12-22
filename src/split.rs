@@ -432,6 +432,21 @@ pub(crate) async fn of_history(
     Ok(())
 }
 
+/// The part of the result `txn_id` of an account without imported
+/// statements (US-80): its whole amount in the category chosen for
+/// results, as the owner's, or none until one is chosen.
+pub(crate) async fn of_result(
+    tx: &mut sqlx::SqliteConnection,
+    txn_id: i64,
+    part: Option<(i64, i64, String)>,
+) -> sqlx::Result<()> {
+    drop_parts(tx, &[txn_id]).await?;
+    if let Some((category, amount, currency)) = part {
+        of_history(tx, txn_id, &[(category, amount, currency)]).await?;
+    }
+    Ok(())
+}
+
 /// Takes away every part of the ledger, for converting the history anew.
 pub(crate) async fn clear(tx: &mut sqlx::SqliteConnection) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM split").execute(&mut *tx).await?;

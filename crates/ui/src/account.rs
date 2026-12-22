@@ -7,7 +7,7 @@
 use dioxus::prelude::*;
 use my_money_types::{
     AccountNumber, AccountSummary, Categorized, Facts, Guess, Language, Line, NumberProblem,
-    TransactionQuery, TransactionRow,
+    TransactionQuery, TransactionRow, WithoutStatements,
 };
 
 use crate::category::CategoryPicker;
@@ -175,6 +175,10 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     button { r#type: "button", onclick: move |_| editing_number.set(true), {texts.change_number} }
                 }
             }
+            WithoutStatementsForm {
+                account: summary.clone(),
+                changed: move |_| load(Load::Again),
+            }
             p { class: "account-archive",
                 Link { to: Route::ArchiveScreen { account: summary.id.to_string() }, {texts.documents_in_archive} }
             }
@@ -281,6 +285,94 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
                     }
                 },
                 button { onclick: move |_| load(Load::More), {texts.load_more} }
+            }
+        }
+    }
+}
+
+/// Whether the account's statements are imported (US-80); for one whose
+/// are not, once closed, its closing date and its result, with the
+/// category of all results. `changed` once the owner changed any.
+#[component]
+fn WithoutStatementsForm(account: AccountSummary, changed: EventHandler<()>) -> Element {
+    let (language, texts) = use_language();
+    let mut failed = use_signal(|| false);
+    let id = account.id;
+    let tree = use_resource(api::category_tree);
+    let mark = move |marked: WithoutStatements| {
+        spawn(async move {
+            let saved = api::mark_without_statements(id, &marked).await.is_ok();
+            failed.set(!saved);
+            if saved {
+                changed.call(());
+            }
+        });
+    };
+    let closing_date = account.closing_date.clone();
+    rsx! {
+        div { class: "without-statements",
+            label {
+                input {
+                    r#type: "checkbox",
+                    checked: account.without_statements,
+                    onchange: move |event| mark(WithoutStatements { without: event.checked(), closing_date: None }),
+                }
+                span { {texts.without_statements} }
+            }
+            if account.without_statements {
+                p { class: "explained", {texts.without_statements_explained} }
+            }
+            if account.without_statements && account.closed {
+                label { class: "closing-date",
+                    span { {texts.closing_date} }
+                    input {
+                        r#type: "date",
+                        value: closing_date.clone().unwrap_or_default(),
+                        onchange: move |event| {
+                            let day = event.value();
+                            mark(WithoutStatements {
+                                without: true,
+                                closing_date: Some(day).filter(|day| !day.is_empty()),
+                            })
+                        },
+                    }
+                    span { class: "explained", {texts.closing_date_explained} }
+                }
+            }
+            if let Some(result) = &account.result {
+                p { class: "account-result",
+                    "{texts.result}: {language.format_date(&result.date)} "
+                    span { class: "amount", {language.format_money(result.amount, &account.currency)} }
+                }
+                label { class: "result-category",
+                    span { {texts.result_category} }
+                    select {
+                        onchange: move |event| {
+                            if let Ok(category) = event.value().parse::<i64>() {
+                                spawn(async move {
+                                    let saved = api::choose_result_category(category).await.is_ok();
+                                    failed.set(!saved);
+                                    if saved {
+                                        changed.call(());
+                                    }
+                                });
+                            }
+                        },
+                        option { value: "", selected: result.category.is_none(), {texts.choose_result_category} }
+                        if let Some(Ok(tree)) = &*tree.read() {
+                            for node in tree.categories.iter() {
+                                option {
+                                    value: "{node.id}",
+                                    selected: result.category.as_ref().is_some_and(|c| c.id == node.id),
+                                    {crate::categories::path(&tree.categories, node.id, language)}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if failed() {
+                p { role: "alert", {texts.not_saved} }
             }
         }
     }
@@ -455,6 +547,10 @@ fn Row(
                     span { class: "category", {category(&row, line, texts)} }
                 }
                 span { class: "balance", {language.format_decimal(row.balance, 2)} }
+                // Derived from another account's statement (US-80).
+                if row.derived {
+                    span { class: "derived", title: texts.derived_explained, "{texts.derived}" }
+                }
                 // Its statement does not add up (US-34).
                 if row.possibly_changing {
                     span { class: "possibly-changing", title: texts.possibly_changing_explained, "⚠ {texts.possibly_changing}" }

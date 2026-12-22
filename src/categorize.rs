@@ -50,7 +50,10 @@ type Earlier = HashMap<(i64, Out), Vec<Dated>>;
 ///    leg's payee may make it a transfer once more;
 /// 3. the payees again, as the legs of a transfer matched have none, and
 ///    those of one taken apart need theirs;
-/// 4. the categories ([`categorize`]), last, as a transfer gets none and a
+/// 4. the results of closed accounts without imported statements
+///    ([`crate::without_statements::book_results`], US-80), as what is
+///    left on one follows from the legs the transfers derive;
+/// 5. the categories ([`categorize`]), last, as a transfer gets none and a
 ///    category follows the payee.
 pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
     let rates = crate::transfer::rates(ledger).await?;
@@ -58,6 +61,7 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
     crate::payee::derive(&mut tx).await?;
     crate::transfer::match_transfers(&mut tx, &rates).await?;
     crate::payee::derive(&mut tx).await?;
+    crate::without_statements::book_results(&mut tx).await?;
     categorize(&mut tx).await?;
     tx.commit().await?;
     Ok(())

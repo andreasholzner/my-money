@@ -21,6 +21,7 @@ use crate::exchange_rate::{NoRate, Rate};
 use crate::ledger::Ledger;
 use crate::split::ONLY_GUESSED;
 
+pub mod derived;
 pub mod open;
 pub mod review;
 
@@ -63,14 +64,20 @@ pub(crate) async fn match_transfers(
         crate::payee::derive(tx).await?;
     }
     derive_transfer_to(tx).await?;
+    if derived::give_way(tx).await? {
+        crate::payee::derive(tx).await?;
+        derive_transfer_to(tx).await?;
+    }
     let legs = open_legs(tx).await?;
     let matching = match_legs(&legs, rates);
     let mut to_join: HashSet<(i64, i64)> = matching.automatic.iter().copied().collect();
 
     // Those matched before: kept if they still follow, else taken apart.
-    let matched: Vec<(i64, i64, i64)> = sqlx::query_as(
-        "SELECT txn_id, id, amount FROM leg WHERE status = 'matched' ORDER BY txn_id, id",
-    )
+    let matched: Vec<(i64, i64, i64)> = sqlx::query_as(&format!(
+        "SELECT leg.txn_id, leg.id, leg.amount FROM leg JOIN txn ON txn.id = leg.txn_id \
+             WHERE leg.status = 'matched' AND NOT {} ORDER BY leg.txn_id, leg.id",
+        derived::HOLDS_DERIVED
+    ))
     .fetch_all(&mut *tx)
     .await?;
     let mut by_txn: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
@@ -105,6 +112,7 @@ pub(crate) async fn match_transfers(
             .await?;
     }
     settle_status(tx).await?;
+    derived::book(tx).await?;
 
     sqlx::query("DELETE FROM exchange_rate_missing")
         .execute(&mut *tx)
@@ -170,8 +178,9 @@ async fn open_legs(tx: &mut SqliteConnection) -> sqlx::Result<Vec<Leg>> {
         "SELECT leg.id, leg.account_id, account.currency, coalesce(leg.date, txn.date), \
                 leg.amount, leg.transfer_to \
          FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
-         WHERE {}",
-        open()
+         WHERE {} AND NOT {}",
+        open(),
+        derived::HOLDS_DERIVED
     ))
     .fetch_all(&mut *tx)
     .await?;
@@ -435,6 +444,11 @@ pub(crate) async fn leave_transfer(tx: &mut SqliteConnection, leg: i64) -> sqlx:
 /// date of its own becomes a transaction of its own again, of that date,
 /// and what is left is a transaction like any other.
 async fn take_apart(tx: &mut SqliteConnection, txn: i64) -> sqlx::Result<()> {
+    // A derived leg (US-80) is only there as part of its transfer.
+    sqlx::query("DELETE FROM leg WHERE txn_id = ? AND source = 'derived'")
+        .bind(txn)
+        .execute(&mut *tx)
+        .await?;
     // Each leg as it was before the transfer: one the owner said is none
     // stays so, the others are open to matching again.
     sqlx::query(
@@ -472,6 +486,12 @@ async fn take_apart(tx: &mut SqliteConnection, txn: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// An account, a row `account`, a leg may be set to be a transfer to
+/// (US-47): no depot, and open, unless its statements are not imported,
+/// as its transfers then book its legs, up to its closing (US-80).
+pub(crate) const TRANSFER_TARGET: &str =
+    "NOT account.depot AND (NOT account.closed OR account.without_statements)";
+
 /// The statuses of a leg in a transaction with another, a transfer, as a
 /// list for SQL's `IN`: see [`LegStatus::in_transfer`].
 pub(crate) const IN_TRANSFER: &str = "('history', 'matched', 'joined')";
@@ -488,8 +508,12 @@ pub(crate) struct LegFacts {
     pub traded: bool,
     /// Into how many parts its transaction is split.
     pub parts: i64,
-    /// Every leg of its transaction read from a statement.
+    /// Every leg of its transaction read from a statement, or derived
+    /// from one (US-80).
     pub all_from_statements: bool,
+    /// Derived (US-80): the leg of a transfer on an account without
+    /// imported statements, or such an account's result at closing.
+    pub derived: bool,
 }
 
 /// The columns of [`LegFacts`] of the leg `leg`, in their order.
@@ -498,14 +522,16 @@ pub(crate) const LEG_FACTS: &str = "leg.status, leg.source = 'statement', \
     EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id), \
     (SELECT count(*) FROM split WHERE split.txn_id = leg.txn_id), \
     NOT EXISTS (SELECT 1 FROM leg AS other \
-                WHERE other.txn_id = leg.txn_id AND other.source <> 'statement')";
+                WHERE other.txn_id = leg.txn_id \
+                  AND other.source NOT IN ('statement', 'derived')), \
+    leg.source IN ('derived', 'result')";
 
 /// The row of [`LEG_FACTS`] as [`LegFacts`].
-pub(crate) type LegFactsRow = (String, bool, bool, bool, i64, bool);
+pub(crate) type LegFactsRow = (String, bool, bool, bool, i64, bool, bool);
 
 impl LegFacts {
     pub(crate) fn from_row(
-        (status, from_statement, opening, traded, parts, all_from_statements): LegFactsRow,
+        (status, from_statement, opening, traded, parts, all_from_statements, derived): LegFactsRow,
     ) -> LegFacts {
         LegFacts {
             status: LegStatus::parse(&status).expect("the ledger checks the status"),
@@ -514,6 +540,7 @@ impl LegFacts {
             traded,
             parts,
             all_from_statements,
+            derived,
         }
     }
 }
@@ -536,9 +563,11 @@ pub(crate) async fn leg_facts(
 /// says what it is, nor an account's opening balance, any category or
 /// parts. A category is set on a transaction not split, a split one is
 /// changed as parts. Only legs read from a statement are joined into
-/// transfers, and only a transfer of such legs is undone.
+/// transfers, and only a transfer of such legs, or of one and the leg
+/// derived from it, is undone. A derived leg follows from the facts: the
+/// result of an account at closing has the category chosen for all.
 pub(crate) fn may(leg: &LegFacts) -> May {
-    let alone = !leg.status.in_transfer();
+    let alone = !leg.status.in_transfer() && !leg.derived;
     let categorized = alone && !leg.traded && !leg.opening;
     May {
         category: categorized && leg.parts <= 1,
@@ -556,7 +585,8 @@ pub(crate) async fn may_of_legs(
     pool: &sqlx::SqlitePool,
     legs: &[i64],
 ) -> anyhow::Result<HashMap<i64, (LegStatus, May)>> {
-    let rows: Vec<(i64, String, bool, bool, bool, i64, bool)> = sqlx::query_as(&format!(
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(i64, String, bool, bool, bool, i64, bool, bool)> = sqlx::query_as(&format!(
         "SELECT leg.id, {LEG_FACTS} FROM leg \
          WHERE leg.id IN (SELECT value FROM json_each(?))"
     ))
@@ -566,9 +596,16 @@ pub(crate) async fn may_of_legs(
     Ok(rows
         .into_iter()
         .map(
-            |(id, status, from_statement, opening, traded, parts, all)| {
-                let facts =
-                    LegFacts::from_row((status, from_statement, opening, traded, parts, all));
+            |(id, status, from_statement, opening, traded, parts, all, derived)| {
+                let facts = LegFacts::from_row((
+                    status,
+                    from_statement,
+                    opening,
+                    traded,
+                    parts,
+                    all,
+                    derived,
+                ));
                 (id, (facts.status, may(&facts)))
             },
         )
@@ -705,9 +742,9 @@ async fn set_transfer_to(
     let Some(own) = own_leg(tx, leg).await? else {
         return Ok(Err(NotChanged::NoSuchRow));
     };
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM account WHERE id = ? AND NOT closed AND NOT depot)",
-    )
+    let exists: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM account WHERE id = ? AND {TRANSFER_TARGET})"
+    ))
     .bind(account)
     .fetch_one(&mut *tx)
     .await?;
@@ -1025,6 +1062,7 @@ mod tests {
                 traded: false,
                 parts: 0,
                 all_from_statements: true,
+                derived: false,
             }
         }
 

@@ -188,3 +188,24 @@ test("a reload shows the same account", async ({ page }) => {
   await expect(page.locator("h1")).toHaveText("DNB brukskonto");
   await expect(page.locator(rows)).toHaveCount(50);
 });
+
+// US-80: an account whose statements are not imported is marked on its page;
+// once closed, it has a closing date.
+test("an account is marked on its page as one whose statements are not imported", async ({ page }) => {
+  await page.goto(`/accounts/${ACCOUNTS.oldSavings}`);
+  const marked = page.getByLabel("Kontoauszüge werden nicht importiert");
+  await expect(marked).not.toBeChecked();
+  await expect(page.getByLabel("Aufgelöst am")).toHaveCount(0);
+
+  await marked.check();
+
+  await expect(marked).toBeChecked();
+  await expect(page.locator(".without-statements .explained").first()).toContainText(
+    "Umbuchungen von und zu diesem Konto",
+  );
+  await expect(page.getByLabel("Aufgelöst am")).toBeVisible();
+
+  await marked.uncheck();
+  await expect(marked).not.toBeChecked();
+  await expect(page.getByLabel("Aufgelöst am")).toHaveCount(0);
+});

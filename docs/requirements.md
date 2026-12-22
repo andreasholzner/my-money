@@ -120,7 +120,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-77](#us-77--reload-into-a-new-deployment)                | ✅    | Reload into a new deployment                | [Platform](#platform)             |
 | [US-78](#us-78--remind-of-commits-not-deployed)              | ✅    | Remind of commits not deployed              | [Platform](#platform)             |
 | [US-79](#us-79--recognize-documents-of-all-banks)            | 📋    | Recognize documents of all banks            | [Statements](#statements)         |
-| [US-80](#us-80--accounts-without-imported-statements)        | 📋    | Accounts without imported statements        | [Transfers](#transfers)           |
+| [US-80](#us-80--accounts-without-imported-statements)        | 🚧    | Accounts without imported statements        | [Transfers](#transfers)           |
 | [US-81](#us-81--import-bhw-statements)                       | ⏳    | Import BHW statements                       | [Statements](#statements)         |
 | [US-82](#us-82--import-minveo-statements)                    | 📋    | Import Minveo statements                    | [Securities](#securities)         |
 | [US-83](#us-83--generic-payees)                              | ✅    | Generic payees                              | [Categorizing](#categorizing)     |
@@ -837,7 +837,7 @@ De-scoped (owner, 2026-12-22): a transfer between currencies keeps the rate the 
 
 ### US-80 — Accounts without imported statements
 
-**Planned 📋** — As the owner, I want transfers to an account whose statements are not imported booked on that account too, so its balance stays right without statements.
+**In progress 🚧** — As the owner, I want transfers to an account whose statements are not imported booked on that account too, so its balance stays right without statements.
 
 **Acceptance criteria:**
 - An account can be marked "no statements imported" on its page.
@@ -849,6 +849,8 @@ De-scoped (owner, 2026-12-22): a transfer between currencies keeps the rate the 
 **Decisions:** US-80 → [ADR-0008](adr/0008-facts-come-only-from-statements.md)
 
 **Notes:** For BHW Dispo maXX until its importer exists (US-81), the DNB ASK until step 4 (US-55), and the Minveo depot until step 4 (US-82), a robo-advisor whose own transactions KMyMoney never held: only the money paid in and out, and at closing in 2025 the gain as one entry. Entering transactions by hand was discussed and dropped: the closing remainder is the only thing missing, and it follows from the facts (owner, 2026-12-20).
+
+Decisions taken while building it, for the owner to confirm (2026-12-22): the leg is derived as soon as the app knows the transfer's other account, by the other party's IBAN, by what was set for the payee, or set by the owner in the review list; the transfer is then like one matched, without payee or category, and the owner can undo it, which sends the other leg to the review list. Only a transfer in one currency is derived; one between currencies stays open, as its amount on the other account is unknown. A closed account without imported statements can still be chosen as the other account of a transfer, so the last payouts of a closed account find it. Legs are derived only before the period of the first statement imported in full for the account; from that period on, its imported transactions are matched as usual, and the account the owner set for the other leg stays with that leg, which is all there is to carry over. Marking an account so again undone takes its derived legs and its result away, and its transfers are open again. The result is booked only for an account that is closed, as KMyMoney has it, since the app cannot close an account yet; the owner can set the closing date only on such an account. It is what is left of all its transactions, booked even before a category is chosen, so the balance is right, and never goes to the review list; the category chosen on the page of any such account counts for all, follows a merge, and is gone with a deleted category. Without a closing date nor any transfer out, nothing is booked; nor on a day up to 31.12.2024, which KMyMoney's history covers, so a closing date is set only after it.
 
 ## Looking back
 

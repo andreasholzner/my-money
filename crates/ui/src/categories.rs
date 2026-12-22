@@ -117,7 +117,7 @@ fn own_name(node: &CategoryNode, language: Language) -> String {
 }
 
 /// The category `id` named `Parent › Name` in `language`.
-fn path(tree: &[CategoryNode], id: i64, language: Language) -> String {
+pub(crate) fn path(tree: &[CategoryNode], id: i64, language: Language) -> String {
     let mut names = Vec::new();
     let mut at = Some(id);
     while let Some(node) = at.and_then(|id| tree.iter().find(|node| node.id == id)) {

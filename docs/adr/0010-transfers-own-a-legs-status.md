@@ -4,6 +4,8 @@ What a leg is as part of a transfer is stored on the leg as its status, one of `
 
 This was decided in an architecture review (2026-12-22): the state of a leg was a combination of eight columns and tables that the review list, the open transfers, the guessing of categories, setting a category, splitting and the rows each read with a query of their own, and the copies had drifted: one refused trades, another did not; one took legs without a statement, another did not.
 
+**Addendum (2026-12-22, US-80):** a leg may also be derived, the leg of a transfer on an account without imported statements booked from the other leg's statement, or such an account's result at closing; both are sources of their own. The transfers module books and takes away the derived legs of transfers as part of matching; such a transfer is `matched`, and the owner may undo it like one of two imported legs.
+
 ## Considered Options
 
 - **Only reading in one place**, a module that classifies legs while the writes stay where they were: rejected, as nothing would then keep the writers to combinations the classification knows.

@@ -45,6 +45,14 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(my_money_types::DEVICE_PATH, get(accounts::device))
         .route(my_money_types::OVERVIEW_PATH, get(accounts::overview))
         .route(
+            my_money_types::WITHOUT_STATEMENTS_ROUTE,
+            put(crate::without_statements::mark),
+        )
+        .route(
+            my_money_types::RESULT_CATEGORY_PATH,
+            put(crate::without_statements::choose_category),
+        )
+        .route(
             my_money_types::TRANSACTIONS_ROUTE,
             get(accounts::transactions),
         )
