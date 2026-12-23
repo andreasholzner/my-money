@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-9 and US-10                                                                                   | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-81, then US-9 and US-10                                                                       | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -121,7 +121,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-78](#us-78--remind-of-commits-not-deployed)               | ✅    | Remind of commits not deployed               | [Platform](#platform)             |
 | [US-79](#us-79--recognize-documents-of-all-banks)             | ✅    | Recognize documents of all banks             | [Statements](#statements)         |
 | [US-80](#us-80--accounts-without-imported-statements)         | ✅    | Accounts without imported statements         | [Transfers](#transfers)           |
-| [US-81](#us-81--import-bhw-statements)                        | ⏳    | Import BHW statements                        | [Statements](#statements)         |
+| [US-81](#us-81--import-bhw-statements)                        | 📋    | Import BHW statements                        | [Statements](#statements)         |
 | [US-82](#us-82--import-minveo-statements)                     | 📋    | Import Minveo statements                     | [Securities](#securities)         |
 | [US-83](#us-83--generic-payees)                               | ✅    | Generic payees                               | [Categorizing](#categorizing)     |
 | [US-84](#us-84--recognize-ing-dibas-documents)                | ✅    | Recognize ING Diba's documents               | [Statements](#statements)         |
@@ -669,9 +669,15 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 ### US-81 — Import BHW statements
 
-**Backlog ⏳** — As the owner, I want transactions imported from BHW statements, so the BHW Dispo maXX account needs no transfers derived from other accounts.
+**Planned 📋** — As the owner, I want transactions imported from BHW statements, so the BHW Dispo maXX account needs no transfers derived from other accounts.
 
-**Notes:** The owner intends to write this importer later; until then BHW Dispo maXX is an account without imported statements (US-80) (owner, 2026-12-20).
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real statements, with names, addresses, account numbers and amounts replaced; the real statements never go into the repo.
+- BHW's yearly statements are imported as DNB's, N26's and DKB's are (US-23): one whose period ends on 1.1.2025 or later as soon as it is filed, those already in the archive read once; one ending before only filed. They are read by the reader `check kmymoney` uses for them (US-63): each booking with its date, amount and text, "Saldovortrag" as the opening balance and "Kontostand per" as the closing one.
+- The checks and flags of the other imports apply (US-31–US-34): the first imported statement's opening balance against KMyMoney's balance of BHW Dispo maXX on 31.12.2024.
+- BHW Dispo maXX stays marked "no statements imported" (US-80). Its transfers are derived from the other accounts' statements for every day no imported statement of it covers: before its first, and after its last until the next yearly statement comes. When that statement is imported, the derived legs of its period give way to its transactions, with the interpretations carried over as in US-80.
+- Run locally over the owner's folder, the 2025 statement is imported and adds up, and `check statements` reports no problem.
+
+**Notes:** The owner intends to write this importer later; until then BHW Dispo maXX is an account without imported statements (US-80) (owner, 2026-12-20). Brought into step 2 (owner, 2026-12-23): of the banks whose statements US-63 reads, only BHW is still in use (Diba Extra and Victoria Bauspar are closed; Minveo is US-82), so only its reader becomes an importer. KMyMoney's balance on 31.12.2024 matches the 2025 statement's opening balance (owner, 2026-12-23). BHW sends one statement a year, so the account's balance would lag a year behind without derived legs in between; the derived legs carry it until the statement comes (owner, 2026-12-23).
 
 ### US-90 — File several documents at once
 
