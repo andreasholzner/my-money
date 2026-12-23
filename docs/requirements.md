@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-79 with US-87–US-89, and US-63, then US-9 and US-10                                          | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-79 with US-88 and US-89, and US-63, then US-9 and US-10                                      | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -127,7 +127,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-84](#us-84--recognize-ing-dibas-documents)                | ✅    | Recognize ING Diba's documents               | [Statements](#statements)         |
 | [US-85](#us-85--recognize-minveos-documents)                  | 📋    | Recognize Minveo's documents                 | [Statements](#statements)         |
 | [US-86](#us-86--recognize-dkbs-credit-card-statements)        | 🚫    | Recognize DKB's credit card statements       | [Statements](#statements)         |
-| [US-87](#us-87--recognize-hypovereinsbanks-documents)         | 🚧    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
+| [US-87](#us-87--recognize-hypovereinsbanks-documents)         | ✅    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
 | [US-88](#us-88--recognize-1822direkts-documents)              | 📋    | Recognize 1822direkt's documents             | [Statements](#statements)         |
 | [US-89](#us-89--recognize-the-documents-of-the-small-senders) | 📋    | Recognize the documents of the small senders | [Statements](#statements)         |
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
@@ -625,7 +625,7 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 ### US-87 — Recognize HypoVereinsbank's documents
 
-**In progress 🚧** — As the owner, I want HypoVereinsbank's statements and documents recognized and filed, so my HypoVereinsbank archive is in the app.
+**Done ✅** — As the owner, I want HypoVereinsbank's statements and documents recognized and filed, so my HypoVereinsbank archive is in the app.
 
 **Acceptance criteria:** checked as US-18 and US-21 are: by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per kind; and by a run over the owner's HypoVereinsbank folder.
 - Statements of the HVB Giro are recognized (US-79), in all their layouts from 2007 to 2019: the period is the "Umsatzzeitraum" they are headed with, the opening balance "Ihr alter Kontostand", the issue date the "Datum" beside the number; the IBAN is the account's, wherever on the statement it is printed.
