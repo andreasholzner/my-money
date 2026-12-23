@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-79 with US-84–US-89, and US-63, then US-9 and US-10                                          | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-79 with US-85–US-89, and US-63, then US-9 and US-10                                          | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -124,7 +124,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-81](#us-81--import-bhw-statements)                        | ⏳    | Import BHW statements                        | [Statements](#statements)         |
 | [US-82](#us-82--import-minveo-statements)                     | 📋    | Import Minveo statements                     | [Securities](#securities)         |
 | [US-83](#us-83--generic-payees)                               | ✅    | Generic payees                               | [Categorizing](#categorizing)     |
-| [US-84](#us-84--recognize-ing-dibas-documents)                | 🚧    | Recognize ING Diba's documents               | [Statements](#statements)         |
+| [US-84](#us-84--recognize-ing-dibas-documents)                | ✅    | Recognize ING Diba's documents               | [Statements](#statements)         |
 | [US-85](#us-85--recognize-minveos-documents)                  | 📋    | Recognize Minveo's documents                 | [Statements](#statements)         |
 | [US-86](#us-86--recognize-dkbs-credit-card-statements)        | 📋    | Recognize DKB's credit card statements       | [Statements](#statements)         |
 | [US-87](#us-87--recognize-hypovereinsbanks-documents)         | 📋    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
@@ -598,7 +598,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-84 — Recognize ING Diba's documents
 
-**In progress 🚧** — As the owner, I want ING Diba's statements and documents recognized and filed, so my ING Diba archive is in the app.
+**Done ✅** — As the owner, I want ING Diba's statements and documents recognized and filed, so my ING Diba archive is in the app.
 
 **Acceptance criteria:** checked as US-18 and US-21 are: by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per kind; and by a run over the owner's ING Diba folder.
 - Statements of the Girokonto and of the Extra-Konto are recognized (US-79): the period is the month (Girokonto) or the year (Extra-Konto) the statement is headed with, the opening balance its "Alter Saldo", the issue date its "Datum".
