@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-79 with US-86–US-89, and US-63, then US-9 and US-10                                          | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-79 with US-87–US-89, and US-63, then US-9 and US-10                                          | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -126,10 +126,11 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-83](#us-83--generic-payees)                               | ✅    | Generic payees                               | [Categorizing](#categorizing)     |
 | [US-84](#us-84--recognize-ing-dibas-documents)                | ✅    | Recognize ING Diba's documents               | [Statements](#statements)         |
 | [US-85](#us-85--recognize-minveos-documents)                  | 📋    | Recognize Minveo's documents                 | [Statements](#statements)         |
-| [US-86](#us-86--recognize-dkbs-credit-card-statements)        | 📋    | Recognize DKB's credit card statements       | [Statements](#statements)         |
+| [US-86](#us-86--recognize-dkbs-credit-card-statements)        | 🚫    | Recognize DKB's credit card statements       | [Statements](#statements)         |
 | [US-87](#us-87--recognize-hypovereinsbanks-documents)         | 📋    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
 | [US-88](#us-88--recognize-1822direkts-documents)              | 📋    | Recognize 1822direkt's documents             | [Statements](#statements)         |
 | [US-89](#us-89--recognize-the-documents-of-the-small-senders) | 📋    | Recognize the documents of the small senders | [Statements](#statements)         |
+| [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
 
 ### Maintaining this file
 
@@ -616,9 +617,11 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-86 — Recognize DKB's credit card statements
 
-**Planned 📋** — As the owner, I want DKB's credit card statements recognized and filed under the card's account, so the card's statements are in the app.
+**De-scoped 🚫** — As the owner, I want DKB's credit card statements recognized and filed under the card's account, so the card's statements are in the app.
 
 **Notes:** 88 statements of the DKB Visa card, in two layouts of file name. They are statements of the card account, not bank documents (US-21) (owner, 2026-12-22).
+
+De-scoped (owner, 2026-12-23): it would give little besides filing. The card's last statement is from May 2022, so no statement of it is ever checked for being missing (US-30), and no story imports it. Its four cards, one after the other, print no number that could tell the app their one account. The statements are filed by hand instead, many at once (US-90).
 
 ### US-87 — Recognize HypoVereinsbank's documents
 
@@ -643,6 +646,12 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 **Backlog ⏳** — As the owner, I want transactions imported from BHW statements, so the BHW Dispo maXX account needs no transfers derived from other accounts.
 
 **Notes:** The owner intends to write this importer later; until then BHW Dispo maXX is an account without imported statements (US-80) (owner, 2026-12-20).
+
+### US-90 — File several documents at once
+
+**Backlog ⏳** — As the owner, I want to choose several documents in the list of documents to file and file them all under one account I select, so a batch the app does not recognize, such as DKB's 88 credit card statements, is not filed one by one.
+
+**Notes:** Takes the place of US-86 (owner, 2026-12-23). Filing one by hand (US-19) asks for each document's type and its date or period too; how these are given for several at once is still open.
 
 ## Reconciliation
 
