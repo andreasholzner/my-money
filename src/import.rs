@@ -124,8 +124,16 @@ pub struct PrintedTransaction {
 
 /// Every importer there is, as recorded with a statement none of them reads:
 /// it is read again once there are others.
-static IMPORTERS: LazyLock<String> =
-    LazyLock::new(|| [dnb::IMPORTER, n26::IMPORTER, dkb::IMPORTER].join(" "));
+static IMPORTERS: LazyLock<String> = LazyLock::new(|| OWN_IMPORTERS.join(" "));
+
+/// The importers that import what they read (US-23): DNB's, N26's, DKB's
+/// and BHW's (US-81).
+const OWN_IMPORTERS: [&str; 4] = [
+    dnb::IMPORTER,
+    n26::IMPORTER,
+    dkb::IMPORTER,
+    small_senders::BHW,
+];
 
 /// What the importer of `pdf`'s kind of statement reads of it; `None` if
 /// there is no importer for it.
@@ -134,19 +142,19 @@ pub fn read(pdf: &[u8]) -> Option<Reading> {
     dnb::read(&rows)
         .or_else(|| n26::read(&rows))
         .or_else(|| dkb::read(&rows))
+        .or_else(|| small_senders::read_bhw(&rows))
 }
 
 /// Whether `importer` is one of the app's own, which import what they read
 /// (US-23); the others only read statements for the check against KMyMoney.
 pub fn imports(importer: &str) -> bool {
-    [dnb::IMPORTER, n26::IMPORTER, dkb::IMPORTER].contains(&importer)
+    OWN_IMPORTERS.contains(&importer)
 }
 
 /// What `pdf`, a statement of `bank` as the recognizer found, reads as for
 /// the check against KMyMoney (US-29, US-63): by the app's importer of the
 /// bank, or by the reader of the statements the app only files, of the
-/// banks the owner no longer uses and of BHW; `None` if there is none for
-/// it.
+/// banks the owner no longer uses; `None` if there is none for it.
 pub fn read_any(pdf: &[u8], bank: Bank) -> Option<Reading> {
     let rows = layout::rows(pdf)?;
     match bank {
@@ -1033,6 +1041,38 @@ mod tests {
 
             assert_eq!(reading.result, Err(ImportProblem::Layout), "{from}");
         }
+    }
+
+    #[test]
+    fn a_bhw_yearly_statement_is_read_by_its_importer() {
+        let reading = read(&sample("bhw-2025")).expect("an importer for it");
+        assert_eq!(reading.importer, small_senders::BHW);
+        assert!(imports(reading.importer));
+        let read = reading.result.expect("read in full");
+
+        let eur = |amount| Money {
+            currency: "EUR".into(),
+            amount,
+        };
+        assert_eq!(
+            (&read.opening, &read.closing),
+            (&eur(2_000_00), &eur(3_371_37))
+        );
+        assert_eq!(
+            summary(&read).3,
+            [
+                ("2025-01-31", 450_00, "Einzahlung durch Lastschrifteinzug"),
+                ("2025-02-28", 450_00, "Einzahlung durch Lastschrifteinzug"),
+                ("2025-12-30", 450_00, "Einzahlung durch Lastschrifteinzug"),
+                ("2025-12-30", 21_37, "Guthabenzinsen"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_statements_of_the_other_small_senders_are_not_imported() {
+        assert_eq!(read(&sample("bos-2013")), None);
+        assert_eq!(read(&sample("wuestenrot")), None);
     }
 
     /// A statement opening with 100,00, its transactions `amounts`, closing

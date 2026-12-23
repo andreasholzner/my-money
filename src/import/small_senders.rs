@@ -1,8 +1,7 @@
 //! The statements of the small senders (US-63): BHW's, Bank of Scotland's,
-//! ATB's, Wüstenrot's and Postbank's, read for the check against KMyMoney
-//! only. The app files them (US-89) but imports none of them: BHW Dispo
-//! maXX is an account without imported statements until its importer
-//! (US-81), and the others are of banks the owner no longer uses.
+//! ATB's, Wüstenrot's and Postbank's, read for the check against KMyMoney.
+//! The app files them (US-89) and imports only BHW's (US-81): the others
+//! are of banks the owner no longer uses.
 //!
 //! Each prints one table under a head of its own. Where it has a column for
 //! money out and one for money in, an amount is told by the column whose
@@ -50,6 +49,12 @@ pub fn read(rows: &[Row]) -> Option<Reading> {
             return None;
         };
     Some(Reading { importer, result })
+}
+
+/// What `rows` say, if they are a statement of BHW's, the only one of the
+/// small senders whose statements are imported (US-81).
+pub fn read_bhw(rows: &[Row]) -> Option<Reading> {
+    read(rows).filter(|reading| reading.importer == BHW)
 }
 
 /// Where a table's money goes: the right edges of its column of money out

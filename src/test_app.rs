@@ -66,6 +66,38 @@ pub fn accounts() -> Vec<Account> {
     ]
 }
 
+/// The owner's BHW Dispo maXX, by the contract number the BHW samples
+/// print, and the IBAN the N26 sample pays it to; in the currency of the
+/// other accounts, as transfers between currencies are refused while its
+/// statements are not imported (US-80).
+pub fn bhw() -> Account {
+    Account {
+        iban: Some("DE55254102001234567890".into()),
+        ..account("BHW Dispo maXX", "BHW", Some("1234567801"))
+    }
+}
+
+/// The owner's accounts and BHW Dispo maXX, with KMyMoney's balance of
+/// `balance` on it on 31.12.2024.
+pub fn history_with_bhw(balance: i64) -> History {
+    let mut accounts = accounts();
+    accounts.push(bhw());
+    History {
+        transactions: vec![crate::history::Transaction {
+            date: "2024-12-31".into(),
+            payee: None,
+            legs: vec![crate::history::Leg {
+                account: accounts.len() - 1,
+                amount: balance,
+                statement_text: None,
+            }],
+            splits: vec![],
+            trades: vec![],
+        }],
+        ..history(accounts)
+    }
+}
+
 /// A history of nothing but `accounts`.
 pub fn history(accounts: Vec<Account>) -> History {
     History {

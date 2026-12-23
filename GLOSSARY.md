@@ -55,7 +55,7 @@ _Norwegian_: åpen overføring
 _Avoid_: Pending transfer, unmatched transaction
 
 **Derived transaction**:
-A transaction the app books from other facts rather than reading it from a statement of its account: the leg of a transfer on an account whose statements are not imported, or the remainder of such an account when it is closed, booked as its result, a gain or a loss. Marked as derived and never entered by hand; on an account without imported statements, it gives way to the imported transactions once that account's statements are imported.
+A transaction the app books from other facts rather than reading it from a statement of its account: the leg of a transfer on an account whose statements are not imported, or the remainder of such an account when it is closed, booked as its result, a gain or a loss. Marked as derived and never entered by hand; on an account without imported statements, it gives way to the imported transactions once a statement of that account covering its day is imported, and is booked again for the days no imported statement covers, as between BHW's yearly statements.
 _German_: abgeleitete Buchung
 _Norwegian_: avledet transaksjon
 _Avoid_: Manual entry, synthetic transaction, booking

@@ -476,3 +476,69 @@ async fn no_result_is_booked_within_the_history() {
     let space = summary(&app, "N26 Space").await;
     assert_eq!((space.balance, space.result), (600_00, None));
 }
+
+/// The owner's accounts and BHW Dispo maXX, marked as without imported
+/// statements, with KMyMoney's balance of 2.000,00 on it, as BHW's 2025
+/// statement opens.
+async fn app_with_bhw() -> App {
+    let app = test_app::app(&test_app::history_with_bhw(2_000_00)).await;
+    mark(&app, "BHW Dispo maXX", true, None).await;
+    app
+}
+
+/// The N26 sample, its 450 euros to BHW on 31 January paid on 5 January
+/// 2026 instead, after BHW's 2025 statement.
+fn n26_paying_bhw_in_2026() -> Vec<u8> {
+    changed_all(
+        "n26",
+        &[
+            // The period, on both pages, keeps its end.
+            ("31.01.2025", "XX.XX.XXXX"),
+            ("31.01.2025", "YY.YY.YYYY"),
+            ("31.01.2025", "05.01.2026"),
+            ("XX.XX.XXXX", "31.01.2025"),
+            ("YY.YY.YYYY", "31.01.2025"),
+        ],
+    )
+}
+
+#[tokio::test]
+async fn bhws_statement_takes_the_place_of_the_derived_legs_of_its_period() {
+    let app = app_with_bhw().await;
+    test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
+    let derived = row(&app, "BHW Dispo maXX", 450_00).await;
+    assert!(derived.derived && derived.date == "2025-01-31");
+
+    test_app::upload(&app, &[("bhw.pdf", &sample("bhw-2025"))]).await;
+
+    let rows = page(&app, "BHW Dispo maXX").await.rows;
+    assert!(rows.iter().all(|row| !row.derived), "{rows:?}");
+    let paid_in = rows
+        .iter()
+        .find(|row| row.date == "2025-01-31")
+        .expect("the payment of January");
+    assert!(paid_in.imported);
+    let out = row(&app, "N26 Konto", -450_00).await;
+    assert_eq!(out.transfer.map(|other| other.row_id), Some(paid_in.id));
+    assert!(summary(&app, "BHW Dispo maXX").await.without_statements);
+}
+
+#[tokio::test]
+async fn a_transfer_after_bhws_last_statement_books_its_leg_there_derived() {
+    let app = app_with_bhw().await;
+    test_app::upload(&app, &[("bhw.pdf", &sample("bhw-2025"))]).await;
+
+    test_app::upload(&app, &[("n26.pdf", &n26_paying_bhw_in_2026())]).await;
+
+    let rows = page(&app, "BHW Dispo maXX").await.rows;
+    let derived = rows
+        .iter()
+        .find(|row| row.date == "2026-01-05")
+        .unwrap_or_else(|| panic!("no leg in 2026: {rows:?}"))
+        .clone();
+    assert!(derived.derived && !derived.imported);
+    assert_eq!(derived.amount, 450_00);
+    let out = row(&app, "N26 Konto", -450_00).await;
+    assert_eq!(out.transfer.map(|other| other.row_id), Some(derived.id));
+    assert_eq!(summary(&app, "BHW Dispo maXX").await.balance, 3_821_37);
+}

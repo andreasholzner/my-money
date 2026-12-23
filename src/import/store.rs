@@ -1601,6 +1601,122 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_bhw_yearly_statement_from_2025_is_imported_as_it_is_filed() {
+        // The 2025 statement opens with 2.000,00.
+        let app = app(&history_with_bhw(2_000_00)).await;
+
+        let lines = upload(&app, &[("bhw.pdf", &sample("bhw-2025"))]).await;
+
+        assert!(
+            matches!(
+                lines[0].outcome,
+                Outcome::Imported {
+                    transactions: 4,
+                    ..
+                }
+            ),
+            "{lines:?}"
+        );
+        let page = transactions(&app, "BHW Dispo maXX").await;
+        assert_eq!(page.account.balance, 3_371_37);
+        let rows: Vec<(&str, i64)> = page
+            .rows
+            .iter()
+            .map(|row| (row.date.as_str(), row.amount))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("2025-12-30", 21_37),
+                ("2025-12-30", 450_00),
+                ("2025-02-28", 450_00),
+                ("2025-01-31", 450_00),
+                ("2024-12-31", 2_000_00),
+            ]
+        );
+        let opened: ArchivedDocument =
+            get_json(&app, &document_path(id_of(&app, &sample("bhw-2025")).await)).await;
+        assert!(
+            matches!(
+                opened.import,
+                Some(StatementImport::Imported {
+                    incomplete: None,
+                    against_kmymoney: None,
+                    discontinuity: None,
+                    ..
+                })
+            ),
+            "{:?}",
+            opened.import
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bhw_statement_opening_with_another_balance_than_kmymoneys_is_flagged() {
+        let app = app(&history_with_bhw(1_999_00)).await;
+
+        upload(&app, &[("bhw.pdf", &sample("bhw-2025"))]).await;
+
+        let opened: ArchivedDocument =
+            get_json(&app, &document_path(id_of(&app, &sample("bhw-2025")).await)).await;
+        match opened.import {
+            Some(StatementImport::Imported {
+                against_kmymoney: Some(against),
+                ..
+            }) => assert_eq!(
+                against.difference,
+                Money {
+                    currency: "EUR".into(),
+                    amount: 1_00
+                }
+            ),
+            other => panic!("not flagged: {other:?}"),
+        }
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bhw_yearly_statement_ending_before_2025_is_only_filed() {
+        let app = app(&history_with_bhw(0)).await;
+
+        let lines = upload(&app, &[("bhw.pdf", &sample("bhw-2021"))]).await;
+
+        match &lines[0].outcome {
+            Outcome::Filed(filing) => {
+                assert_eq!(filing.account.as_deref(), Some("BHW Dispo maXX"))
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(transactions(&app, "BHW Dispo maXX").await.rows.len(), 1);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bhw_statement_filed_while_no_importer_read_it_is_read_from_the_archive() {
+        let app = app(&history_with_bhw(2_000_00)).await;
+        upload(&app, &[("bhw.pdf", &sample("bhw-2025"))]).await;
+        // As it was filed before BHW's importer was there.
+        let document = id_of(&app, &sample("bhw-2025")).await;
+        let account = account_id(&app, "BHW Dispo maXX").await;
+        super::forget(&app.ledger, document).await.unwrap();
+        sqlx::query(
+            "INSERT INTO statement_import (document_id, account_id, no_importer_among) \
+             VALUES (?, ?, 'dnb-2 n26-1 dkb-2')",
+        )
+        .bind(document)
+        .bind(account)
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+
+        assert_eq!(transactions(&app, "BHW Dispo maXX").await.rows.len(), 5);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_statement_filed_by_hand_is_only_filed() {
         let app = app(&history(accounts())).await;
         // Not recognized: its bank's BIC misprinted.

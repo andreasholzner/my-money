@@ -39,11 +39,13 @@ pub fn clean(bank: Bank, statement_text: &str) -> String {
         Bank::Dnb => dnb(&lines),
         Bank::N26 => n26(&lines),
         Bank::Dkb => dkb(&lines),
-        // No importer reads its statements yet (US-63): its first line.
+        // BHW's statements name no other party, only what was booked
+        // (US-81): its first line, as it is.
+        Bank::Bhw => String::new(),
+        // No importer reads its statements (US-63): its first line.
         Bank::IngDiba
         | Bank::Hvb
         | Bank::Direkt1822
-        | Bank::Bhw
         | Bank::UnionInvestment
         | Bank::BankOfScotland
         | Bank::Atb

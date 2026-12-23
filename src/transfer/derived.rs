@@ -4,30 +4,33 @@
 //! account: by the other party's IBAN, by what the owner set for its payee,
 //! or by the owner setting it (US-47, US-48). Such a transfer is never
 //! open: one in another currency is refused, and is income or spending. Worked out anew at each change, as matching is: a derived leg
-//! gives way once what it follows from no longer holds, as when the
-//! account's own statements are imported from its day on.
+//! gives way once what it follows from no longer holds, as when a
+//! statement of the account's own is imported for its day.
 
 use sqlx::SqliteConnection;
 
 /// Whether the leg `leg` of `txn`, read from a statement, would be a
 /// transfer to the account `to` (an SQL expression) on a day its
-/// statements are not imported: it is marked so, no depot, and the day is
-/// before the period of the first statement imported there in full. An
-/// account's first statement starting from nothing (no period start)
-/// covers all its days. `same` is `=` for an account of the leg's own
-/// currency, `<>` for one of another.
+/// statements are not imported: it is marked so, no depot, and no
+/// statement imported there in full covers the day, as before the first
+/// and after the last of BHW's yearly statements (US-81). A statement
+/// starting from nothing (no period start) covers all days up to its end.
+/// `same` is `=` for an account of the leg's own currency, `<>` for one of
+/// another.
 fn without_statements_on_its_day(to: &str, same: &str) -> String {
     format!(
         "leg.amount <> 0 AND EXISTS ( \
     SELECT 1 FROM account AS other JOIN account AS own ON own.id = leg.account_id \
     WHERE other.id = {to} AND other.without_statements AND NOT other.depot \
       AND other.currency {same} own.currency \
-      AND coalesce(leg.date, txn.date) < coalesce( \
-          (SELECT min(coalesce(document.period_start, '')) \
-           FROM statement_import JOIN document ON document.id = statement_import.document_id \
-           WHERE statement_import.account_id = other.id \
-             AND statement_import.currency IS NOT NULL), \
-          '9999-12-31'))"
+      AND NOT EXISTS ( \
+          SELECT 1 FROM statement_import \
+          JOIN document ON document.id = statement_import.document_id \
+          WHERE statement_import.account_id = other.id \
+            AND statement_import.currency IS NOT NULL \
+            AND coalesce(leg.date, txn.date) \
+                BETWEEN coalesce(document.period_start, '') \
+                    AND coalesce(document.period_end, '9999-12-31')))"
     )
 }
 
@@ -70,7 +73,7 @@ pub(crate) const HOLDS_DERIVED: &str = "EXISTS (SELECT 1 FROM leg AS derived WHE
 
 /// Takes apart every transfer of a derived leg that no longer follows from
 /// its other leg: its statement is gone, or the other leg is now known to
-/// go to another account, or to none, or the account's statements are
+/// go to another account, or to none, or a statement of the account is
 /// imported for its day, or it is no longer marked as without them. The
 /// derived leg goes; the other leg is a transaction of its own again, an
 /// open transfer if its account is still known. Whether any was taken
