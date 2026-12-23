@@ -329,7 +329,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - Securities are taken over with their trades, dividends and prices up to 31.12.2024; they are kept without screens until step 4.
 - Before replacing anything, the app checks the converted history against figures the command computes from the KMyMoney file on its own: every account's balance at every month end, every security's units at every month end, and every category's total per year. On any difference nothing is replaced; the command names the account, security or category and the month or year, and ends with an error status.
 
-**Notes:** Real data stays local (Privacy in finance.md): the command runs on the notebook and only the converted history leaves it, for the app. A one-time action, so it gets no screen. The conversion is removed once the app is used for real. Securities are converted here rather than in step 4 because the conversion runs only once (owner, 2026-12-18). Depots: ADIG (closed 2006), DiBa, UniProfiRente, DNB aksjesparekonto; funds in EUR, USD and NOK; Bouvet.
+**Notes:** Real data stays local (Privacy in finance.md): the command runs on the notebook and only the converted history leaves it, for the app. A one-time action, so it gets no screen. The conversion stays until the owner, satisfied with its results and with the app fully working, removes it in a story of its own; no other story removes it (owner, 2026-12-23). Securities are converted here rather than in step 4 because the conversion runs only once (owner, 2026-12-18). Depots: ADIG (closed 2006), DiBa, UniProfiRente, DNB aksjesparekonto; funds in EUR, USD and NOK; Bouvet.
 
 ### US-14 — Categories in German and Norwegian
 
