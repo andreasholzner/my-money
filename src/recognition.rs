@@ -115,12 +115,9 @@ pub fn is_readable(pdf: &[u8]) -> bool {
     text_of(pdf).is_some()
 }
 
-/// The text `pdf` holds, if it can be read. The reader panics on some broken
-/// PDFs: that is a PDF it cannot read, not a reason to stop the server.
+/// The text `pdf` holds, if it can be read.
 fn text_of(pdf: &[u8]) -> Option<String> {
-    std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(pdf))
-        .ok()?
-        .ok()
+    crate::pdf_reader::guarded(|| pdf_extract::extract_text_from_mem(pdf).ok())
 }
 
 /// DNB's statement: "Kontoutskrift for 1226.56.04461 Pluss brukskonto", the

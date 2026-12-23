@@ -28,6 +28,7 @@ pub mod mapping;
 pub mod missing;
 pub mod notebook;
 pub mod payee;
+pub mod pdf_reader;
 pub mod recognition;
 pub mod recovery;
 pub mod review;

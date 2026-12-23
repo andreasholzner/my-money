@@ -28,10 +28,9 @@ impl Row {
     }
 }
 
-/// The rows of every page of `pdf`, if it can be read. The reader panics on
-/// some broken PDFs: that is a PDF it cannot read.
+/// The rows of every page of `pdf`, if it can be read.
 pub fn rows(pdf: &[u8]) -> Option<Vec<Row>> {
-    std::panic::catch_unwind(|| {
+    crate::pdf_reader::guarded(|| {
         let document = pdf_extract::Document::load_mem(pdf).ok()?;
         if document.is_encrypted() {
             return None;
@@ -41,8 +40,6 @@ pub fn rows(pdf: &[u8]) -> Option<Vec<Row>> {
         words.end_word();
         Some(into_rows(words.placed))
     })
-    .ok()
-    .flatten()
 }
 
 /// A word as placed on its page: `y` from the top, and the font's size.

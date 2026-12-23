@@ -17,6 +17,8 @@ async fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "my_money=info".into()),
         )
         .init();
+    // A broken PDF uploaded is one the app cannot read, not a panic to log.
+    my_money::pdf_reader::quiet();
 
     let addr = config::bind_addr()?;
     let password = config::password()?;

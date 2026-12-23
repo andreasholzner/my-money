@@ -55,7 +55,7 @@ another; see docs/deployment.md. The API key comes from MY_MONEY_API_KEY.";
 const CHECKS: [&str; 3] = ["statements", "documents", "kmymoney"];
 
 fn main() -> ExitCode {
-    quiet_pdf_reader();
+    my_money::pdf_reader::quiet();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(Done::Fine(message)) => {
@@ -71,22 +71,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// The PDF reader panics on some broken PDFs. The app catches that and
-/// takes the PDF as one it cannot read, but Rust's default hook would
-/// still print the panic, as if the command had failed.
-fn quiet_pdf_reader() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let in_the_reader = info.location().is_some_and(|location| {
-            let file = location.file();
-            file.contains("pdf-extract") || file.contains("lopdf")
-        });
-        if !in_the_reader {
-            default(info);
-        }
-    }));
 }
 
 /// How a command ended, short of failing.
