@@ -1,0 +1,21 @@
+123456 – 12.09
+UniCredit Bank AG
+612345678_Kontoauszug_20101005.pdf                                                         Bitte beachten Sie die Hinweise auf der letzten Seite!                                                                05.10.2010-09:01
+K O N T O A U S Z U G
+Kontonummer          Bankleitzahl    Datum              Umsatzzeitraum                  Auszug       Blatt
+612345678        700 202 70   05.10.2010     03.09.2010-04.10.2010     10        1
+IBAN                                 BIC                Kontohinweis
+DE12700202700612345678        HYVEDEMMXXX    HVB WillkommensKonto
+Kontoinhaber
+Herrn Filiale
+Max Mustermann                               Filiale Musterstraße
+Ansprechpartner                 Telefon
+Herr MUSTERMANN MAX       089 12345-678
+Buchung  Wert    Buchungsinformation                              Zu Ihren Lasten         Zu Ihren Gunsten
+Ihr alter Kontostand EUR
+per 03.09.2010                                                1.234,56-
+06.09. 06.09. DAUERAUFTRAG                                 25,00-
+DAUERAUFTRAG
+MUSTERMANN MAX
+BLZ 70020270 KTO 0123456789
+Ihr neuer Kontostand EUR                                      1.259,56-

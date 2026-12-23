@@ -244,6 +244,68 @@ async fn ing_dibas_documents_are_placed_under_its_accounts_its_depot_and_itself(
 }
 
 #[tokio::test]
+async fn hypovereinsbanks_documents_are_placed_under_its_giro_and_itself() {
+    let mut accounts = accounts();
+    accounts.push(crate::history::Account {
+        iban: Some("DE12700202700612345678".into()),
+        ..crate::test_app::account("HVB Giro", "HypoVereinsbank", Some("612345678"))
+    });
+    let (ledger, _data) = ledger(accounts).await;
+    let giro = account(&ledger, "HVB Giro").await;
+
+    let mut places = Vec::new();
+    for (file, bytes) in [
+        (
+            "612345678_Kontoauszug_20070822.pdf",
+            sample("hvb-giro-2007"),
+        ),
+        (
+            "612345678_Kontoauszug_20181201.pdf",
+            sample("hvb-giro-2018"),
+        ),
+        (
+            "Kundeninformation_(923240).PDF",
+            document_sample("hvb-letter"),
+        ),
+    ] {
+        places.push(placed(upload(&ledger, file, &bytes).await).place);
+    }
+
+    assert_eq!(
+        places,
+        vec![
+            Where::Filed {
+                filing: statement(
+                    "HypoVereinsbank",
+                    Some("HVB Giro"),
+                    "2007-07-28",
+                    "2007-08-20"
+                ),
+                account: Some(giro),
+            },
+            Where::Filed {
+                filing: statement(
+                    "HypoVereinsbank",
+                    Some("HVB Giro"),
+                    "2018-11-01",
+                    "2018-11-30"
+                ),
+                account: Some(giro),
+            },
+            Where::Filed {
+                filing: Filing {
+                    bank: "HypoVereinsbank".into(),
+                    account: None,
+                    kind: Kind::bank_document("2017-03-02", Some(DocumentType::Letter)),
+                },
+                account: None,
+            },
+        ]
+    );
+    ledger.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn an_upload_is_already_there_as_the_same_bytes_or_statement_a_bank_document_only_as_its_bytes()
  {
     let (ledger, data) = ledger(accounts()).await;

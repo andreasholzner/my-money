@@ -1,0 +1,53 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 1689 >>
+stream
+BT /F1 9 Tf
+1 0 0 1 40 800 Tm (123456–07.10) Tj
+1 0 0 1 40 789 Tm (UniCredit Bank AG) Tj
+1 0 0 1 40 778 Tm (612345678_Kontoauszug_20181201.pdf                                                         Bitte beachten Sie die Hinweise auf der letzten Seite!                                                                01.12.2018) Tj
+1 0 0 1 40 767 Tm (K O N T O A U S Z U G) Tj
+1 0 0 1 40 756 Tm (Kontonummer          Bankleitzahl    Datum              Umsatzzeitraum                  Auszug       Seite) Tj
+1 0 0 1 40 745 Tm (612345678        700 202 70   03.12.2018     01.11.2018-30.11.2018     12        1) Tj
+1 0 0 1 40 734 Tm (IBAN                                 BIC                Kontohinweis) Tj
+1 0 0 1 40 723 Tm (DE12 70020270 0612345678      HYVEDEMMXXX) Tj
+1 0 0 1 40 712 Tm (Kontoinhaber) Tj
+1 0 0 1 40 701 Tm (Herrn Filiale) Tj
+1 0 0 1 40 690 Tm (Max Mustermann                               Filiale Musterplatz) Tj
+1 0 0 1 40 679 Tm (Ansprechpartner                 Telefon) Tj
+1 0 0 1 40 668 Tm (IHR BERATUNGSTEAM         089 12345-678) Tj
+1 0 0 1 40 657 Tm (Buchung/Wert                               Buchungsinformation                                Saldo/Umsatz) Tj
+1 0 0 1 40 646 Tm (Ihr alter Kontostand per 01.11.2018: EUR                            12.345,67+) Tj
+1 0 0 1 40 635 Tm (05.11. DAUERAUFTRAG \(AUSFÜHRUNG\)                                               25,00-) Tj
+1 0 0 1 40 624 Tm (05.11. EMPFAENGER MUSTERMANN MAX IBAN DE99700202700123456789) Tj
+1 0 0 1 40 613 Tm (BIC HYVEDEMMXXX) Tj
+1 0 0 1 40 602 Tm (VERWENDUNGSZWECK HVB WILLKOMMENSKONTO) Tj
+1 0 0 1 40 591 Tm (Ihr neuer Kontostand: EUR                                           12.320,67+) Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000338 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+2078
+%%EOF

@@ -127,7 +127,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-84](#us-84--recognize-ing-dibas-documents)                | ✅    | Recognize ING Diba's documents               | [Statements](#statements)         |
 | [US-85](#us-85--recognize-minveos-documents)                  | 📋    | Recognize Minveo's documents                 | [Statements](#statements)         |
 | [US-86](#us-86--recognize-dkbs-credit-card-statements)        | 🚫    | Recognize DKB's credit card statements       | [Statements](#statements)         |
-| [US-87](#us-87--recognize-hypovereinsbanks-documents)         | 📋    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
+| [US-87](#us-87--recognize-hypovereinsbanks-documents)         | 🚧    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
 | [US-88](#us-88--recognize-1822direkts-documents)              | 📋    | Recognize 1822direkt's documents             | [Statements](#statements)         |
 | [US-89](#us-89--recognize-the-documents-of-the-small-senders) | 📋    | Recognize the documents of the small senders | [Statements](#statements)         |
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
@@ -625,9 +625,14 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 ### US-87 — Recognize HypoVereinsbank's documents
 
-**Planned 📋** — As the owner, I want HypoVereinsbank's statements and documents recognized and filed, so my HypoVereinsbank archive is in the app.
+**In progress 🚧** — As the owner, I want HypoVereinsbank's statements and documents recognized and filed, so my HypoVereinsbank archive is in the app.
 
-**Notes:** 131 PDFs, nearly all statements of the HVB Giro, older ones without IBAN (owner, 2026-12-22).
+**Acceptance criteria:** checked as US-18 and US-21 are: by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per kind; and by a run over the owner's HypoVereinsbank folder.
+- Statements of the HVB Giro are recognized (US-79), in all their layouts from 2007 to 2019: the period is the "Umsatzzeitraum" they are headed with, the opening balance "Ihr alter Kontostand", the issue date the "Datum" beside the number; the IBAN is the account's, wherever on the statement it is printed.
+- HypoVereinsbank's letters are bank documents of the bank: notices of changed conditions as changes of terms, the others as letters; each dated by the day it was delivered ("Zugestellt am"), else by the month it is headed with, else by its file's name (US-79).
+- `check statements` files every HVB Giro statement under HVB Giro, by the number and IBAN it has in KMyMoney; `check documents` lists every other HypoVereinsbank PDF, and the owner looks through the list and finds nothing filed wrong.
+
+**Notes:** 131 PDFs, nearly all statements of the HVB Giro, older ones without IBAN (owner, 2026-12-22). Every statement prints its IBAN after all, the three oldest at their end, in the closing lines (2026-12-23). The statements and the other PDFs share one folder, which is listed among both the statements' and the documents' folders; `check statements` then reports the two PDFs left to file as problems, and the owner accepts that (owner, 2026-12-23). Decided while building it, for the owner to confirm (2026-12-23): HypoVereinsbank's four "Kundeninformation" letters are dated by the day they were delivered; the three about changed conditions are changes of terms, the one about deposit protection a letter; the 2014 notice of changed general terms prints no date and is dated by its file's name, which has the date right after a word; the export of the online banking's transactions and the note on church tax, which does not name the bank, are left to file.
 
 ### US-88 — Recognize 1822direkt's documents
 

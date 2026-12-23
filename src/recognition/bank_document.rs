@@ -1,6 +1,7 @@
 //! Recognizing a bank document (US-21): any other document of DNB, N26,
-//! DKB or ING Diba (US-84) than a statement, by its bank, the account it names if any, its date
-//! and its type. What it says is not read, only what files it.
+//! DKB, ING Diba (US-84) or HypoVereinsbank (US-87) than a statement, by
+//! its bank, the account it names if any, its date and its type. What it
+//! says is not read, only what files it.
 
 use std::sync::LazyLock;
 
@@ -66,6 +67,7 @@ fn bank(lines: &[&str]) -> Option<Bank> {
         (Bank::N26, &["N26 Bank"][..]),
         (Bank::Dkb, &["Deutsche Kreditbank", "DKB AG", "dkb.de"][..]),
         (Bank::IngDiba, &["ING-DiBa", "ING-DIBA AG"][..]),
+        (Bank::Hvb, &["UniCredit Bank AG", "www.hvb.de"][..]),
     ]
     .into_iter()
     .filter(|(_, marks)| has(marks))
@@ -87,6 +89,7 @@ fn looks_like_a_statement(lines: &[&str]) -> bool {
             || l.starts_with("Saldo letzte Abrechnung")
             || l.starts_with("Ihre Abrechnung vom")
             || (l.starts_with("Kontostand am") && l.contains("Auszug Nr."))
+            || *l == "K O N T O A U S Z U G"
     }) || lines.windows(2).any(|pair| {
         // ING Diba's: "Girokonto Nummer 0123456789", then "Kontoauszug
         // Februar 2021".
@@ -164,8 +167,16 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Änderungsangebot",
         "Änderungen im DKB-Cash-Vertrag",
         "NY FINANSAVTALELOV",
-    ]) || anywhere(&["ny og enklere prismodell", "Endring – "])
-    {
+        // HypoVereinsbank's letters, as the PDF reader reads their
+        // umlauts: "¨nderung" for "Änderung", "f}r" for "für".
+        "¨nderung unserer Allgemeinen",
+        "¨nderung der Sonderbedingungen",
+        "1) Anpassung der „Allgemeinen Geschäftsbedingungen“",
+    ]) || anywhere(&[
+        "ny og enklere prismodell",
+        "Endring – ",
+        "Vertragliche ¨nderungen bei",
+    ]) {
         ChangeOfTerms
     } else if headed(&[
         "Allgemeine Geschäftsbedingungen",
@@ -209,6 +220,9 @@ const DATE: &str = r"(\d{1,2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\. ?\p{L}+ 
 /// 2022", or a line that is a date and nothing else. The first such date, as
 /// a document has it at its top. DKB's documents have none: the dates on
 /// lines of their own there are when a change takes effect.
+/// HypoVereinsbank's letters are dated by the day they were delivered,
+/// "Zugestellt am: 02.03.2017 14:34:26", else by the month they are headed
+/// with, "Mai 2018", as its first day.
 fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
     static LABELLED: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         patterns(&[
@@ -222,11 +236,21 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
     });
     static DNB: LazyLock<Vec<Regex>> =
         LazyLock::new(|| patterns(&[&format!(r"^{DATE}$"), &format!(r"^Oslo, {DATE}(?:\s|$)")]));
+    static DELIVERED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"Zugestellt am: (\d{2}\.\d{2}\.\d{4})\b").expect("a valid pattern")
+    });
+    if bank == Bank::Hvb {
+        return lines
+            .iter()
+            .find_map(|line| iso_date(&DELIVERED.captures(line)?[1]))
+            .or_else(|| lines.iter().find_map(|line| month_heading(line)));
+    }
     let dated: &[Regex] = &LABELLED;
     let found = lines.iter().find_map(|line| {
         let mut patterns = dated.iter().chain(match bank {
             Bank::Dnb => DNB.iter(),
-            Bank::N26 | Bank::Dkb | Bank::IngDiba => [].iter(),
+            // HypoVereinsbank's are dated above.
+            Bank::N26 | Bank::Dkb | Bank::IngDiba | Bank::Hvb => [].iter(),
         });
         patterns
             .find_map(|pattern| pattern.captures(line))
@@ -237,11 +261,12 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
 
 /// The day the name of a document's file gives: at its end, as ING Diba
 /// names its downloads, "Information_20161215.pdf" or
-/// "Persoenliche_Nachricht_20221028_2.pdf"; or at its start, as the owner
-/// names files, "2022-11-06 Selbstauskunft.pdf".
+/// "Persoenliche_Nachricht_20221028_2.pdf", or as HypoVereinsbank named one,
+/// right after a word: "AGB_Verbraucherrechte20140715.pdf"; or at its
+/// start, as the owner names files, "2022-11-06 Selbstauskunft.pdf".
 fn file_date(file: &str) -> Option<String> {
     static NAMED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)^(\d{4}-\d{2}-\d{2})[ _]|_(\d{8})(?:_\d+)?\.pdf$")
+        Regex::new(r"(?i)^(\d{4}-\d{2}-\d{2})[ _]|(?:_|\p{L})(\d{8})(?:_\d+)?\.pdf$")
             .expect("a valid pattern")
     });
     let captures = NAMED.captures(file)?;
@@ -267,6 +292,16 @@ fn depot_date(lines: &[&str]) -> Option<String> {
         let last = time::Date::from_calendar_date(year, month, month.length(year)).ok()?;
         Some(last.to_string())
     })
+}
+
+/// The first day of the month a line names and nothing else: "Mai 2018".
+fn month_heading(line: &str) -> Option<String> {
+    static MONTH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(\p{L}+) (\d{4})$").expect("a valid pattern"));
+    let captures = MONTH.captures(line)?;
+    let month = time::Month::try_from(month_number(&captures[1])?).ok()?;
+    let first = time::Date::from_calendar_date(captures[2].parse().ok()?, month, 1).ok()?;
+    Some(first.to_string())
 }
 
 /// `patterns`, compiled.
@@ -384,7 +419,7 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
                 })
                 .collect(),
             // ING Diba's are read before, by ing_diba_account.
-            Bank::N26 | Bank::Dkb | Bank::IngDiba => IBAN
+            Bank::N26 | Bank::Dkb | Bank::IngDiba | Bank::Hvb => IBAN
                 .captures_iter(line)
                 .map(|c| AccountNumber {
                     number: c[1].to_string(),

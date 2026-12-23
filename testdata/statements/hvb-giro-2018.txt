@@ -1,0 +1,20 @@
+123456–07.10
+UniCredit Bank AG
+612345678_Kontoauszug_20181201.pdf                                                         Bitte beachten Sie die Hinweise auf der letzten Seite!                                                                01.12.2018
+K O N T O A U S Z U G
+Kontonummer          Bankleitzahl    Datum              Umsatzzeitraum                  Auszug       Seite
+612345678        700 202 70   03.12.2018     01.11.2018-30.11.2018     12        1
+IBAN                                 BIC                Kontohinweis
+DE12 70020270 0612345678      HYVEDEMMXXX
+Kontoinhaber
+Herrn Filiale
+Max Mustermann                               Filiale Musterplatz
+Ansprechpartner                 Telefon
+IHR BERATUNGSTEAM         089 12345-678
+Buchung/Wert                               Buchungsinformation                                Saldo/Umsatz
+Ihr alter Kontostand per 01.11.2018: EUR                            12.345,67+
+05.11. DAUERAUFTRAG (AUSFÜHRUNG)                                               25,00-
+05.11. EMPFAENGER MUSTERMANN MAX IBAN DE99700202700123456789
+BIC HYVEDEMMXXX
+VERWENDUNGSZWECK HVB WILLKOMMENSKONTO
+Ihr neuer Kontostand: EUR                                           12.320,67+

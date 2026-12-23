@@ -1,8 +1,8 @@
 //! Recognizing an uploaded PDF (US-18): which bank's statement it is, of
 //! which account and for which period, read from the text the PDF holds;
 //! or which bank's other document, of which account, date and type (US-21).
-//! Documents of DNB, N26, DKB (statements in both its layouts) and ING Diba
-//! (US-79, US-84); anything else is not recognized.
+//! Documents of DNB, N26, DKB (statements in both its layouts), ING Diba and
+//! HypoVereinsbank (US-79, US-84, US-87); anything else is not recognized.
 
 mod bank_document;
 
@@ -15,6 +15,7 @@ pub enum Bank {
     N26,
     Dkb,
     IngDiba,
+    Hvb,
 }
 
 /// A document, as recognized.
@@ -58,12 +59,13 @@ impl Bank {
             Bank::N26 => "n26-1",
             Bank::Dkb => "dkb-1",
             Bank::IngDiba => "ing-diba-1",
+            Bank::Hvb => "hvb-1",
         }
     }
 
     /// The bank whose name, as the app shows it, is `name`.
     pub fn named(name: &str) -> Option<Bank> {
-        [Bank::Dnb, Bank::N26, Bank::Dkb, Bank::IngDiba]
+        [Bank::Dnb, Bank::N26, Bank::Dkb, Bank::IngDiba, Bank::Hvb]
             .into_iter()
             .find(|bank| bank.name() == name)
     }
@@ -76,6 +78,7 @@ impl Bank {
             Bank::Dkb => "DKB",
             // As KMyMoney names the bank, and so the ledger.
             Bank::IngDiba => "ING Diba",
+            Bank::Hvb => "HypoVereinsbank",
         }
     }
 }
@@ -94,7 +97,8 @@ pub fn recognize(pdf: &[u8], file: &str) -> Option<Recognized> {
     let statement = dnb(&lines)
         .or_else(|| n26(&lines))
         .or_else(|| dkb(&lines))
-        .or_else(|| ing_diba(&lines));
+        .or_else(|| ing_diba(&lines))
+        .or_else(|| hvb(&lines));
     match statement {
         Some(statement) => Some(Recognized::Statement(statement)),
         None => bank_document::recognize(&lines, file).map(Recognized::BankDocument),
@@ -331,6 +335,75 @@ fn ing_diba(lines: &[&str]) -> Option<Statement> {
         },
         opening,
         issued,
+    })
+}
+
+/// HypoVereinsbank's statement, in every layout from 2007 to 2019: under
+/// the heading "Kontonummer Bankleitzahl Datum Umsatzzeitraum …" a line with
+/// the number, the bank code ("700 202 70"), the date the statement was
+/// issued and its period ("28.07.2007-20.08.2007"). The old balance is "Ihr
+/// alter Kontostand EUR 1.507,72+", "Ihr alter Kontostand per 01.11.2018: EUR
+/// 13.739,70+", or the amount on the next line, after "per 03.09.2010"; its
+/// sign follows it. The IBAN stands in the box under the heading from late
+/// 2007, at the end of the statement before; other accounts' IBANs, of
+/// transfers, may stand on it too, so it is the one made of the bank code
+/// and the number.
+fn hvb(lines: &[&str]) -> Option<Statement> {
+    if !lines.iter().any(|l| l.contains("HYVEDEMM")) {
+        return None;
+    }
+    let at = lines.iter().position(|l| {
+        l.split_whitespace()
+            .take(4)
+            .eq(["Kontonummer", "Bankleitzahl", "Datum", "Umsatzzeitraum"])
+    })?;
+    let fields: Vec<&str> = lines.get(at + 1)?.split_whitespace().collect();
+    let [number, code @ .., issued, period, _statement, _sheet] = &fields[..] else {
+        return None;
+    };
+    let code = code.concat();
+    if !number.bytes().all(|b| b.is_ascii_digit()) || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (start, end) = period.split_once('-')?;
+    // Printed in groups of any size or none: "DE13 7002 0270 0657 2224 37",
+    // "DE13 70020270 0657222437", "DE13700202700657222437".
+    let own = format!("{code}{number:0>10}");
+    let iban = lines.iter().find_map(|line| {
+        let joined: String = line.split_whitespace().collect();
+        let at = joined.find(&own)?.checked_sub(4)?;
+        let iban = joined.get(at..at + 4 + own.len())?;
+        let check = iban.as_bytes();
+        (iban.starts_with("DE") && check[2].is_ascii_digit() && check[3].is_ascii_digit())
+            .then(|| iban.to_string())
+    })?;
+    let opening = lines
+        .iter()
+        .position(|l| l.starts_with("Ihr alter Kontostand"))
+        .and_then(|at| {
+            let balance = |line: &str| {
+                let word = line.split_whitespace().last()?;
+                match word.strip_suffix('+') {
+                    Some(credit) => amount(credit),
+                    None => amount(word.strip_suffix('-')?).map(|debit| -debit),
+                }
+            };
+            balance(lines[at]).or_else(|| balance(lines.get(at + 1)?))
+        })
+        .map(|amount| Money {
+            currency: "EUR".into(),
+            amount,
+        });
+    Some(Statement {
+        bank: Bank::Hvb,
+        number: number.to_string(),
+        iban,
+        period: Period {
+            start: Some(date(start)?),
+            end: date(end)?,
+        },
+        opening,
+        issued: date(issued)?,
     })
 }
 
@@ -652,6 +725,60 @@ mod tests {
     }
 
     #[test]
+    fn hypovereinsbank_statements_are_read_in_every_layout_from_2007_to_2019() {
+        let giro = |period: Period, opening: i64, issued: &str| Statement {
+            bank: Bank::Hvb,
+            number: "612345678".into(),
+            iban: "DE12700202700612345678".into(),
+            period,
+            opening: Some(money("EUR", opening)),
+            issued: issued.into(),
+        };
+        // The IBAN at the end, and the old balance on its line.
+        assert_eq!(
+            recognize_statement(&sample("hvb-giro-2007")),
+            Some(giro(
+                period("2007-07-28", "2007-08-20"),
+                1_000_00,
+                "2007-08-21"
+            ))
+        );
+        // The IBAN in the box at the top, the old balance on the next line.
+        assert_eq!(
+            recognize_statement(&sample("hvb-giro-2010")),
+            Some(giro(
+                period("2010-09-03", "2010-10-04"),
+                -1_234_56,
+                "2010-10-05"
+            ))
+        );
+        // The IBAN in groups, beside another account's at the same bank.
+        assert_eq!(
+            recognize_statement(&sample("hvb-giro-2018")),
+            Some(giro(
+                period("2018-11-01", "2018-11-30"),
+                12_345_67,
+                "2018-12-03"
+            ))
+        );
+    }
+
+    #[test]
+    fn a_hypovereinsbank_statement_that_cannot_be_read_is_no_bank_document() {
+        let text = std::fs::read_to_string(format!(
+            "{}/testdata/statements/hvb-giro-2010.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with("DE12")).collect();
+        assert_eq!(hvb(&lines), None);
+        assert_eq!(
+            bank_document::recognize(&lines, "612345678_Kontoauszug_20101005.pdf"),
+            None
+        );
+    }
+
+    #[test]
     fn a_statement_is_issued_on_the_date_it_prints_or_else_on_its_periods_last_day() {
         let issued = |name: &str| recognize_statement(&sample(name)).map(|s| s.issued);
         // DNB's "Dato", N26's "Erstellt am", DKB's letter date.
@@ -800,6 +927,16 @@ mod tests {
                 "2021-12-31",
                 TaxSummary,
             ),
+            // Dated by the month it is headed with.
+            (
+                "hvb-change-of-terms",
+                Bank::Hvb,
+                None,
+                "2018-05-01",
+                ChangeOfTerms,
+            ),
+            // Dated by the day it was delivered.
+            ("hvb-letter", Bank::Hvb, None, "2017-03-02", Letter),
         ];
         for (name, bank, account, date, document_type) in cases {
             assert_eq!(
@@ -829,6 +966,16 @@ mod tests {
         assert_eq!(
             read("2022-11-06 Selbstauskunft.pdf"),
             Some(("2022-11-06".into(), DocumentType::Letter))
+        );
+        // As HypoVereinsbank named a download, the date right after a word.
+        let agb = document_sample("hvb-agb-change");
+        assert_eq!(
+            match recognize(&agb, "AGB_Verbraucherrechte20140715.pdf") {
+                Some(Recognized::BankDocument(read)) =>
+                    Some((read.bank, read.date, read.document_type)),
+                _ => None,
+            },
+            Some((Bank::Hvb, "2014-07-15".into(), DocumentType::ChangeOfTerms))
         );
         // A name with no date, or one that is no day, leaves it unrecognized.
         assert_eq!(read("agb-girokonto.pdf"), None);

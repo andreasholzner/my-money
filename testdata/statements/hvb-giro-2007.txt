@@ -1,0 +1,35 @@
+Seite 1
+Bayerische
+Hypo- und Vereinsbank AG 12345678
+K O N T O A U S Z U G
+Kontonummer          Bankleitzahl    Datum              Umsatzzeitraum                  Auszug       Blatt
+612345678        700 202 70   21.08.2007     28.07.2007-20.08.2007     5         1
+Kontoinhaber                                            Kontohinweis
+Herrn                                        HVB WillkommensKonto
+Max Mustermann Filiale
+FILIALE MUSTERSTRASSE
+Ansprechpartner                 Telefon
+HERR MUSTERMANN           (089)123456-78
+Buchung  Wert    Buchungsinformation                              Zu Ihren Lasten         Zu Ihren Gunsten
+Ihr alter Kontostand EUR                                      1.000,00+
+30.07. 30.07. DAUERAUFTRAG-NR 00002 AN                    400,00-
+ERIKA MUSTERMANN
+MIETE
+31.07. 31.07. LANDESAMT FUER BESOLDUNG                                    1.500,00+
+BEZUEGE 07.07
+Saldo per 31.07.2007: EUR                                     2.100,00+
+612345678_Kontoauszug_20070822.pdf                                                         Bitte beachten Sie die Hinweise auf der letzten Seite!                                                                          22.08.2007-00:07
+Seite 2
+Bayerische
+Hypo- und Vereinsbank AG 12345678
+K O N T O A U S Z U G
+Kontonummer          Bankleitzahl    Datum              Umsatzzeitraum                  Auszug       Blatt
+612345678        700 202 70   21.08.2007     28.07.2007-20.08.2007     5         2
+Buchung  Wert    Buchungsinformation                              Zu Ihren Lasten         Zu Ihren Gunsten
+Übertrag: EUR                                                 2.100,00+
+15.08. 15.08. RUNDFUNKANST.                                16,56-
+RUNDFUNK 07.2007 - 09.2007
+Ihr neuer Kontostand EUR                                      2.083,44+
+Ihre Bankverbindung für Zahlungen aus dem Ausland:
+IBAN: DE12 7002 0270 0612 3456 78, SWIFT (BIC): HYVEDEMMXXX
+Auszug Nr.   4 per Post am 27.07.2007 zugesandt.
