@@ -1345,7 +1345,11 @@ mod tests {
                 env!("CARGO_MANIFEST_DIR")
             ))
             .unwrap();
-            let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with(dropped)).collect();
+            let lines: Vec<&str> = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with(dropped))
+                .collect();
             assert_eq!(reader(&lines), None, "{name}");
             assert_eq!(bank_document::recognize(&lines, file), None, "{name}");
         }

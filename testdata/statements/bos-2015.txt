@@ -13,8 +13,9 @@ Tagesgeld
 IBAN: DE 1250 2205 0000 0012 3456
 BIC: BOFSDEF1XXX
 KONTOAUSZUG
-Buchungstag Wertstellung Beschreibung Belastungen Gutschriften
-31.12.2015 31.12.2015 Zinsen vor Steuern 7,66
-Gesamtsummen in Euro: 0,00 7,66
+       Buchungstag          Wertstellung         Beschreibung                                       Belastungen           Gutschriften
+       18.08.2015   18.08.2015                   Überweisung Übertrag Tagesgeld                               2,00
+       31.12.2015   31.12.2015                   Zinsen vor Steuern                                                                 9,66
+       Gesamtsummen in Euro:                                                                                  2,00                  9,66
 *** RECHNUNGSABSCHLUSS ***
 Der Abschlusssaldo für dieses Konto beträgt per 31.12.2015 1.020,00 Haben

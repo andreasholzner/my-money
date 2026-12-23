@@ -35,7 +35,8 @@ Tarif 2 (VVB)
 2019   Blatt 1 von 1 Im Januar 2020
 Dieser Kontoauszug gilt als anerkannt, wenn Sie nicht innerhalb von zwei Monaten schriftlich widersprechen.
 Für Ihre Einzahlungen verwenden Sie bitte ausschließlich die Bauspar-IBAN.
-Guthaben  01.01.2019  1.000,00
-Kontoführungsgebühr  01.01.2019  12,00
-Zinsen für Sparguthaben  31.12.2019  338,77
-Ihr Guthaben  31.12.2019  1.326,77
+            Buchungsvorgang                                                 Datum          Lastschriften EUR             Gutschriften EUR
+            Guthaben                                                01.01.2019                                                  1.000,00
+            Kontoführungsgebühr                                     01.01.2019                        12,00
+            Zinsen für Sparguthaben                                 31.12.2019                                                    338,77
+            Ihr Guthaben                                            31.12.2019                                                  1.326,77

@@ -17,7 +17,8 @@
 //! - `check` runs the local checks, all three unless some are named. It
 //!   sends nothing. `statements` and `documents` file the real statements
 //!   and bank documents into a ledger of their own, as the app would;
-//!   `kmymoney` compares the statements with the KMyMoney file (US-29).
+//!   `kmymoney` compares the statements with the KMyMoney file (US-29), of
+//!   every bank the app recognizes (US-63).
 //! - `take-over` sends the pairs the comparison with KMyMoney finds to the
 //!   app, which learns from them and takes KMyMoney's categories of
 //!   January–March 2025 over (US-29).
@@ -45,7 +46,7 @@ commands:
               the local checks, all three unless some are named; nothing is sent:
                 statements  file every statement as the app would (US-18–US-27)
                 documents   list how every bank document is filed (US-21)
-                kmymoney    compare the statements with KMyMoney (US-29)
+                kmymoney    compare the statements with KMyMoney (US-29, US-63)
   take-over   send the pairs found by comparing with KMyMoney to the app (US-29)
 
 The configuration is my-money.toml in the current folder unless --config names

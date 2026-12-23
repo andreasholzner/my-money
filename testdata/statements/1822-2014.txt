@@ -22,16 +22,12 @@ Bitte beachten Sie auch die Hinweise auf der letzten Seite.
 A: 1822direkt-CashSkyline, Kontonummer 0123456789
 IBAN: DE12 5005 0201 0123 4567 89
 Referenzkonto: DE34 7002 0270 0612 3456 78 Umsätze vom 30.12.2014 bis 31.01.2015
-Buchung
-Wertstellung Vorgang
-Kto. Auftraggeber/Empfänger Auftraggeber / Empfänger
-Verwendungszweck Umsatz
-Anfangssaldo vom 30.12.2014 + 2.345,67 €*
-30.12.2014
-01.01.2015 Rechnungsabschluss
-BLZ: 500 502 01 **Endsaldo** 2.345,68H
-Stand30.12.2014 2.345,67H + 0,01 €
-Endsaldo vom 31.01.2015 + 2.345,68 €*
+          Buchung          Vorgang                                Auftraggeber / Empfänger                                 Umsatz
+          Wertstellung     Kto. Auftraggeber/Empfänger            Verwendungszweck
+          Anfangssaldo vom 30.12.2014                                                                                   + 2.345,67 €*
+          30.12.2014       Rechnungsabschluss                     **Endsaldo**                 2.345,68H                +     0,01 €
+          01.01.2015       BLZ: 500 502 01                        Stand30.12.2014              2.345,67H
+          Endsaldo vom 31.01.2015                                                                                       + 2.345,68 €*
 1822direkt Kontoauszug Januar 2015 Seite 3
 Mit freundlichen Grüßen
 1822direkt

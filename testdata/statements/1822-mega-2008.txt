@@ -11,13 +11,13 @@ Bitte beachten Sie auch die Hinweise auf der letzten Seite.
 A: 1822direkt-CashOne 0123456789 (EUR)
 IBAN . . . . . . . . . . : DE12 5005 0201 0123 4567 89 BIC . :HELADEF1822
 Referenzkonto . . . : 0612345678 / 70020270 1 Ums¨atze bis 2008-01
-Buchung (Tag-Zeit)
-Wertstellung (Tag) Buchungs-Schl¨ussel
-KTO/BLZ Auftraggeber/Empf¨anger
-Verwendungszweck Umsatz
-— Endsaldo — H 1.400,00 EUR
-20080115-15 3324 (21031) DTA EINZAHLUNG AUF H 400,00 EUR20080116 von 0612345678 / 70020270 TAGESGELDKONTO
-20071229-140249 — Anfangssaldo — H 1.000,00 EUR
+          Buchung (Tag-Zeit)       Buchungs-Schl¨ussel                      Auftraggeber/Empf¨anger                           Umsatz
+          Wertstellung (Tag)       KTO/BLZ                                  Verwendungszweck
+          20080131-140249                               — Endsaldo —                                                 H  1.400,00   EUR
+          20080115-15              3324 (21031) DTA                         EINZAHLUNG AUF
+          20080116                 von 0612345678 / 70020270                TAGESGELDKONTO            1.000,00H      H    400,00   EUR
+                                                                            Stand15.01.2008
+          20071229-140249                               — Anfangssaldo —                                             H  1.000,00   EUR
 1822direkt-MEGA Hinweise Auszug 2008-01 Blatt 3
 Sehr geehrte Kundin, sehr geehrter Kunde,
 bitte pr¨ufen Sie die Buchungen und Berechnungen in diesem Kontoauszug.

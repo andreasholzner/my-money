@@ -6,35 +6,36 @@ endobj
 << /Type /Pages /Kids [4 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
 endobj
 4 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
 endobj
 5 0 obj
-<< /Length 1058 >>
+<< /Length 1466 >>
 stream
-BT /F1 9 Tf
-1 0 0 1 40 800 Tm (Seite 1 von 2) Tj
-1 0 0 1 40 789 Tm (Bank of Scotland - Niederlassung Berlin • Karl-Liebknecht-Str. 5 • 10178 Berlin) Tj
-1 0 0 1 40 778 Tm (Bank of Scotland • 10886 Berlin) Tj
-1 0 0 1 40 767 Tm (Herrn) Tj
-1 0 0 1 40 756 Tm (Max Mustermann) Tj
-1 0 0 1 40 745 Tm (Musterstraße 1) Tj
-1 0 0 1 40 734 Tm (80331 München) Tj
-1 0 0 1 40 723 Tm (Datum: 31.12.2015) Tj
-1 0 0 1 40 712 Tm (Auszugsnummer: 2015-1) Tj
-1 0 0 1 40 701 Tm (Alter Saldo: 1.012,34 EUR) Tj
-1 0 0 1 40 690 Tm (Neuer Saldo: 1.020,00 EUR) Tj
-1 0 0 1 40 679 Tm (Tagesgeld) Tj
-1 0 0 1 40 668 Tm (IBAN: DE 1250 2205 0000 0012 3456) Tj
-1 0 0 1 40 657 Tm (BIC: BOFSDEF1XXX) Tj
-1 0 0 1 40 646 Tm (KONTOAUSZUG) Tj
-1 0 0 1 40 635 Tm (Buchungstag Wertstellung Beschreibung Belastungen Gutschriften) Tj
-1 0 0 1 40 624 Tm (31.12.2015 31.12.2015 Zinsen vor Steuern 7,66) Tj
-1 0 0 1 40 613 Tm (Gesamtsummen in Euro: 0,00 7,66) Tj
-1 0 0 1 40 602 Tm (*** RECHNUNGSABSCHLUSS ***) Tj
-1 0 0 1 40 591 Tm (Der Abschlusssaldo für dieses Konto beträgt per 31.12.2015 1.020,00 Haben) Tj
+BT /F1 6.5 Tf
+1 0 0 1 20 800 Tm (Seite 1 von 2) Tj
+1 0 0 1 20 791 Tm (Bank of Scotland - Niederlassung Berlin • Karl-Liebknecht-Str. 5 • 10178 Berlin) Tj
+1 0 0 1 20 782 Tm (Bank of Scotland • 10886 Berlin) Tj
+1 0 0 1 20 773 Tm (Herrn) Tj
+1 0 0 1 20 764 Tm (Max Mustermann) Tj
+1 0 0 1 20 755 Tm (Musterstraße 1) Tj
+1 0 0 1 20 746 Tm (80331 München) Tj
+1 0 0 1 20 737 Tm (Datum: 31.12.2015) Tj
+1 0 0 1 20 728 Tm (Auszugsnummer: 2015-1) Tj
+1 0 0 1 20 719 Tm (Alter Saldo: 1.012,34 EUR) Tj
+1 0 0 1 20 710 Tm (Neuer Saldo: 1.020,00 EUR) Tj
+1 0 0 1 20 701 Tm (Tagesgeld) Tj
+1 0 0 1 20 692 Tm (IBAN: DE 1250 2205 0000 0012 3456) Tj
+1 0 0 1 20 683 Tm (BIC: BOFSDEF1XXX) Tj
+1 0 0 1 20 674 Tm (KONTOAUSZUG) Tj
+1 0 0 1 20 665 Tm (       Buchungstag          Wertstellung         Beschreibung                                       Belastungen           Gutschriften) Tj
+1 0 0 1 20 656 Tm (       18.08.2015   18.08.2015                   Überweisung Übertrag Tagesgeld                               2,00) Tj
+1 0 0 1 20 647 Tm (       31.12.2015   31.12.2015                   Zinsen vor Steuern                                                                 9,66) Tj
+1 0 0 1 20 638 Tm (       Gesamtsummen in Euro:                                                                                  2,00                  9,66) Tj
+1 0 0 1 20 629 Tm (*** RECHNUNGSABSCHLUSS ***) Tj
+1 0 0 1 20 620 Tm (Der Abschlusssaldo für dieses Konto beträgt per 31.12.2015 1.020,00 Haben) Tj
 ET
 endstream
 endobj
@@ -44,10 +45,10 @@ xref
 0000000009 00000 n 
 0000000058 00000 n 
 0000000115 00000 n 
-0000000212 00000 n 
-0000000338 00000 n 
+0000000210 00000 n 
+0000000336 00000 n 
 trailer
 << /Size 6 /Root 1 0 R >>
 startxref
-1447
+1853
 %%EOF

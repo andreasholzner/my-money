@@ -21,11 +21,13 @@ IBAN: DE12 2541 0200 1234 5678 01  BIC: BHWBDE2HXXX
 Sehr geehrter Herr Mustermann,
 wir freuen uns, Ihnen heute den Kontoauszug für Ihren Bausparvertrag zu übersenden. Dieser gibt Ihnen einen Überblick über den
 Umsatzverlauf seit dem 01.01.2021.
-Wertstellung * Jahreskontoauszug 2021 Lastschrift in € Gutschrift in €
-31.12.20 Saldovortrag 1.234,56
-29.01.21 Einzahlung durch Lastschrifteinzug  100,00
-30.12.21 Guthabenzinsen  12,34
-Kontostand per 31.12.2021 1.346,90
+             Wertstellung *                       Jahreskontoauszug 2021                                  Lastschrift in € Gutschrift in €
+             31.12.20         Saldovortrag                                                                                       1.234,56
+             29.01.21         Einzahlung durch Lastschrifteinzug                                                                   100,00
+             26.02.21         Einzahlung durch Lastschrifteinzug                                                                   100,00
+             26.02.21     S   Einzahlung durch Lastschrifteinzug                                                   100,00
+             30.12.21         Guthabenzinsen                                                                                        12,34
+                              Kontostand per 31.12.2021                                                                          1.346,90
 Bausparguthaben sind als Einlagen nach Maßgabe des Einlagensiche-
 rungsgesetzes entschädigungsfähig. Nähere Informationen können Sie
 dem "Informationsbogen für den Einleger" entnehmen.

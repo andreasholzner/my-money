@@ -1,6 +1,8 @@
 //! The check of the importers against KMyMoney (US-29), run on the notebook:
 //! every statement in the owner's folder, read by the app's own recognizer
-//! and importers, compared per account with the KMyMoney file. Transactions
+//! and importers, and by the readers of the statements the app only files
+//! (US-63), compared per account with the KMyMoney file. One that does not
+//! add up is not compared. Transactions
 //! pair up by booking date and amount, then where KMyMoney dates them a few
 //! days otherwise or splits one in several; what is on one side only and
 //! the month ends where the balances differ are reported. The pairs go to the
@@ -125,13 +127,27 @@ pub fn check(
             continue;
         };
         match &read.reading.result {
+            // One that does not add up is misread: compared, it would
+            // show differences of the reader's, not of KMyMoney's (US-63).
+            // The app's importers are checked so by the app (US-31).
+            Ok(statement)
+                if statement.difference() != 0 && !crate::import::imports(read.reading.importer) =>
+            {
+                check.not_read.push(format!(
+                "{}: its opening balance {} and its transactions do not give its closing balance {}, {} apart",
+                read.file,
+                money_text(statement.opening.amount),
+                money_text(statement.closing.amount),
+                money_text(statement.difference())
+                ))
+            }
             Ok(statement) => read_of
                 .entry(account.id.as_str())
                 .or_default()
                 .push((read, statement)),
             Err(problem) => {
                 let why = match problem {
-                    ImportProblem::Layout => "a layout the importer does not know".to_string(),
+                    ImportProblem::Layout => "a layout no reader knows".to_string(),
                     ImportProblem::Line(line) => format!("the line {line:?}"),
                     ImportProblem::Overlaps(other) => format!("overlaps {other:?}"),
                 };
@@ -144,32 +160,51 @@ pub fn check(
         let Some(read) = read_of.get(account.id.as_str()) else {
             continue;
         };
-        let kept = kept(read);
+        let started = started(read);
+        let read: Vec<(&ReadStatement, &StatementRead)> = started
+            .iter()
+            .zip(read.iter())
+            .map(|(started, (_, statement))| (started, *statement))
+            .collect();
+        let kept = kept(&read);
         let legs = legs_of(file, mapping, account, &mut unmapped)?;
         let (account_check, pairs) = compare(account, &kept, &legs);
-        check.pairs.pairs.extend(pairs);
+        // Only the banks the app imports go to the app to learn from: the
+        // others are only compared (US-63).
+        if kept
+            .iter()
+            .any(|(read, _)| crate::import::imports(read.reading.importer))
+        {
+            check.pairs.pairs.extend(pairs);
+        }
         check.accounts.insert(account.name.clone(), account_check);
     }
     check.unmapped = unmapped.into_iter().collect();
     Ok(check)
 }
 
-/// Every statement among `pdfs` that the app recognizes and has an importer
-/// for, as it reads them; and how many PDFs it does not recognize as such,
+/// Every statement among `pdfs` that the app recognizes, as its importer or
+/// reader reads it (US-63); one there is none for counts as one of a layout
+/// no reader knows. And how many PDFs it does not recognize as statements,
 /// bank documents among them.
 pub fn read(pdfs: &[PathBuf]) -> anyhow::Result<(Vec<ReadStatement>, usize)> {
     let mut statements = Vec::new();
     let mut others = 0;
     for path in pdfs {
         let pdf = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        match recognize_statement(&pdf).zip(crate::import::read(&pdf)) {
-            Some((statement, reading)) => statements.push(ReadStatement {
-                file: path.display().to_string(),
-                statement,
-                reading,
-            }),
-            None => others += 1,
-        }
+        let Some(statement) = recognize_statement(&pdf) else {
+            others += 1;
+            continue;
+        };
+        let reading = crate::import::read_any(&pdf, statement.bank).unwrap_or(Reading {
+            importer: "none",
+            result: Err(ImportProblem::Layout),
+        });
+        statements.push(ReadStatement {
+            file: path.display().to_string(),
+            statement,
+            reading,
+        });
     }
     Ok((statements, others))
 }
@@ -252,6 +287,47 @@ pub fn report(check: &Check) -> String {
         }
     }
     text
+}
+
+/// The account's statements, each with a start: one that prints none, as
+/// Postbank's do, starts the day after the statement before it ends, or for
+/// the first on the day of its first transaction. Without, it would cover
+/// all the time before it and overlap every other (US-63).
+fn started(read: &[(&ReadStatement, &StatementRead)]) -> Vec<ReadStatement> {
+    let mut ends: Vec<&str> = read
+        .iter()
+        .map(|(read, _)| read.statement.period.end.as_str())
+        .collect();
+    ends.sort();
+    read.iter()
+        .map(|(read, statement)| {
+            let mut read = (*read).clone();
+            let period = &mut read.statement.period;
+            if period.start.is_none() {
+                let before = ends.iter().rev().find(|end| **end < period.end.as_str());
+                period.start = match before {
+                    Some(end) => day_after(end),
+                    None => statement
+                        .transactions
+                        .iter()
+                        .map(|t| t.booking_date.clone())
+                        .min()
+                        .or_else(|| Some(period.end.clone())),
+                };
+            }
+            read
+        })
+        .collect()
+}
+
+/// The day after `date` (`YYYY-MM-DD`).
+fn day_after(date: &str) -> Option<String> {
+    let format = time::macros::format_description!("[year]-[month]-[day]");
+    time::Date::parse(date, format)
+        .ok()?
+        .next_day()?
+        .format(format)
+        .ok()
 }
 
 /// The statements of an account that are not replaced by a later issued
@@ -1176,5 +1252,130 @@ Of no account in KMyMoney:
   dnb/other.pdf: DNB 9999.99.99999
 "
         );
+    }
+
+    #[test]
+    fn a_statement_that_does_not_add_up_is_named_and_not_compared() {
+        let file = kmymoney(&payment("T1", "2025-01-05", -100, "P1", "C1"));
+        let mut misread = statement(
+            "2025-01-01",
+            "2025-01-31",
+            1000_00,
+            &[("2025-01-05", -100_00, "Visa")],
+        );
+        // As one of the readers of the statements the app only files reads
+        // it; the app checks its own imports itself.
+        misread.reading.importer = "hvb-1";
+        if let Ok(read) = &mut misread.reading.result {
+            read.closing.amount += 50;
+        }
+        misread.file = "dnb/2025-01.pdf".into();
+
+        let check = check(&file, &mapping_of(&file), &[misread]).unwrap();
+
+        assert_eq!(
+            check.not_read,
+            [
+                "dnb/2025-01.pdf: its opening balance 1000.00 and its transactions do not give \
+              its closing balance 900.50, 0.50 apart"
+            ]
+        );
+        assert!(check.accounts.is_empty(), "{:?}", check.accounts);
+    }
+
+    #[test]
+    fn the_statements_of_banks_the_app_imports_none_of_are_read_as_well() {
+        let sample = |name: &str| -> PathBuf {
+            format!("{}/testdata/{name}.pdf", env!("CARGO_MANIFEST_DIR")).into()
+        };
+        let pdfs = [
+            sample("statements/hvb-giro-2007"),
+            sample("statements/1822-2016"),
+            sample("statements/ing-giro"),
+            sample("statements/bhw-2021"),
+            sample("documents/letter"),
+        ];
+
+        let (statements, others) = read(&pdfs).unwrap();
+
+        assert_eq!(others, 1);
+        let readers: Vec<&str> = statements.iter().map(|s| s.reading.importer).collect();
+        assert_eq!(readers, ["hvb-1", "1822direkt-1", "ing-1", "bhw-1"]);
+        for statement in &statements {
+            let read = statement.reading.result.as_ref().expect("read in full");
+            assert_eq!(read.difference(), 0, "{}", statement.file);
+        }
+    }
+
+    #[test]
+    fn every_statement_sample_the_app_recognizes_has_a_reader_of_its_bank() {
+        let folder = format!("{}/testdata/statements", env!("CARGO_MANIFEST_DIR"));
+        let mut failing = Vec::new();
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "pdf") {
+                continue;
+            }
+            let pdf = std::fs::read(&path).unwrap();
+            // The app's own importers are tested on their samples apart.
+            let Some(statement) = recognize_statement(&pdf)
+                .filter(|s| !matches!(s.bank, Bank::Dnb | Bank::N26 | Bank::Dkb))
+            else {
+                continue;
+            };
+            let read = crate::import::read_any(&pdf, statement.bank);
+            if !read.is_some_and(|r| r.result.is_ok_and(|s| s.difference() == 0)) {
+                failing.push(path.file_name().unwrap().to_string_lossy().to_string());
+            }
+        }
+        failing.sort();
+        assert_eq!(failing, Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_pairs_of_banks_the_app_imports_none_of_are_compared_but_not_sent() {
+        let file = kmymoney(&payment("T1", "2025-01-06", -100, "P1", "C1"));
+        let mut old = statement(
+            "2025-01-01",
+            "2025-01-31",
+            1000_00,
+            &[("2025-01-06", -100_00, "Visa")],
+        );
+        old.reading.importer = "hvb-1";
+
+        let check = check(&file, &mapping_of(&file), &[old]).unwrap();
+
+        assert_eq!(check.accounts["DNB brukskonto"].paired, 1);
+        assert!(check.pairs.pairs.is_empty(), "{:?}", check.pairs.pairs);
+    }
+
+    #[test]
+    fn a_statement_that_prints_no_start_starts_after_the_one_before_it() {
+        let file = kmymoney(&format!(
+            "{}{}",
+            payment("T1", "2025-01-06", -100, "P1", "C1"),
+            payment("T2", "2025-02-06", -50, "P1", "C1")
+        ));
+        let mut january = statement(
+            "2025-01-01",
+            "2025-01-31",
+            1000_00,
+            &[("2025-01-06", -100_00, "Visa")],
+        );
+        let mut february = statement(
+            "2025-02-01",
+            "2025-02-28",
+            900_00,
+            &[("2025-02-06", -50_00, "Visa")],
+        );
+        january.statement.period.start = None;
+        february.statement.period.start = None;
+
+        let check = check(&file, &mapping_of(&file), &[january, february]).unwrap();
+
+        // Neither is taken for one overlapping the other, and nothing
+        // before the first transaction is compared.
+        assert_eq!(check.accounts["DNB brukskonto"].paired, 2);
+        assert_eq!(check.accounts["DNB brukskonto"].years, BTreeMap::new());
     }
 }

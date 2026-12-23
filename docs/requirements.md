@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-63, then US-9 and US-10                                                                       | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-9 and US-10                                                                                   | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -103,7 +103,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
 | [US-61](#us-61--table-of-all-securities)                      | 📋    | Table of all securities                      | [Securities](#securities)         |
 | [US-62](#us-62--securities-as-a-graph)                        | 📋    | Securities as a graph                        | [Securities](#securities)         |
-| [US-63](#us-63--check-old-statements-against-kmymoney)        | 📋    | Check old statements against KMyMoney        | [Statements](#statements)         |
+| [US-63](#us-63--check-old-statements-against-kmymoney)        | ✅    | Check old statements against KMyMoney        | [Statements](#statements)         |
 | [US-64](#us-64--check-the-årsoppgave)                         | ⏳    | Check the årsoppgave                         | [Statements](#statements)         |
 | [US-65](#us-65--tax-figures)                                  | ⏳    | Tax figures                                  | [Securities](#securities)         |
 | [US-66](#us-66--log-in-with-a-passkey)                        | ⏳    | Log in with a passkey                        | [Platform](#platform)             |
@@ -575,16 +575,15 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-63 — Check old statements against KMyMoney
 
-**Planned 📋** — As the owner, I want every statement from before the cutover checked transaction by transaction against KMyMoney, so I can fix the history in KMyMoney while it is still converted.
+**Done ✅** — As the owner, I want every statement from before the cutover checked transaction by transaction against KMyMoney, so I can fix the history in KMyMoney while it is still converted.
 
-**Acceptance criteria:** checked by automated tests on samples made from the owner's real statements and a small KMyMoney file, with names, addresses, account numbers and amounts replaced; the real documents never go into the repo.
-- One command on the notebook reads the owner's folder of documents and the KMyMoney file, and needs neither the app nor the API key. The result is printed and not kept anywhere.
-- It reads every statement recognized by US-18 and US-79 whose period starts before 1.1.2025, of every bank, active or not, in full: each must add up, opening balance plus its transactions to its closing balance (as in US-31); one that does not, or that it cannot read in full, is named as not checked, with the reason.
-- Each statement's transactions booked up to 31.12.2024 are compared with the transactions of the account it is filed under in KMyMoney, in the same period. Two are the same if their amounts are equal to the cent and KMyMoney's date is one of the dates the statement prints for the transaction (booking, use or value date), else within 5 days of its booking date; the closest is taken first. The texts are not compared.
-- Per account and statement, the command lists each transaction found on only one side, with its date, amount and text. Time without any statement is not compared, nor named.
-- Run locally over the owner's folder, every pre-2025 statement is read in full and the differences are listed; the result is not kept in the repo.
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real statements, with names, addresses, account numbers and amounts replaced; the real documents never go into the repo.
+- `check kmymoney` (US-29) covers the statements of every bank the app recognizes (US-18, US-79), active or not: besides DNB, N26 and DKB, those of ING Diba, HypoVereinsbank, 1822direkt, BHW, Bank of Scotland, ATB, Wüstenrot and Postbank. It needs neither the app nor the API key, and nothing of its result is kept.
+- Each such statement is read in full: its opening and closing balance and every transaction, with its booking date, amount and text. One that does not add up, opening balance plus its transactions to its closing balance (as in US-31), or that cannot be read in full, is named as not compared, with the reason.
+- Its transactions are compared with KMyMoney's on the account it is filed under, as US-29 compares them: paired by booking date and amount, then up to 7 days apart, then against two or three KMyMoney transactions of one day that add up; the transactions on one side only and the month ends where the balances differ are listed by account and year.
+- Run locally over the owner's folder, every statement of these banks is read in full and compared; the result is not kept in the repo.
 
-**Notes:** Less important; the history comes from KMyMoney. Moved into step 2, after US-31 and US-32, whose checks it reuses; their statements are recognized and filed by US-79 first (owner, 2026-12-19). Reshaped (owner, 2026-12-23): no longer an import into the app, but a check on the notebook of every pre-2025 statement, of the active banks too, against the KMyMoney file, which is where a difference is fixed, so a fix shows at once without converting. Transaction by transaction rather than only by balance, so the report names what is wrong. A local report only: no flags in the app, and no way to accept a difference; one that is left unfixed stays in the report. Fixing KMyMoney is the owner's own work after this story. Not covered: the depots' statements (step 4), Minveo's (US-82) and DKB's credit card statements (US-86, de-scoped). BHW's statements are read here too, which US-81 can reuse.
+**Notes:** Less important; the history comes from KMyMoney. Moved into step 2, after US-31 and US-32, whose checks it reuses; their statements are recognized and filed by US-79 first (owner, 2026-12-19). Reshaped (owner, 2026-12-23): no longer an import into the app, but a check on the notebook of every pre-2025 statement, of the active banks too, against the KMyMoney file, which is where a difference is fixed, so a fix shows at once without converting. Transaction by transaction rather than only by balance, so the report names what is wrong. US-29's check already compares DNB's, N26's and DKB's statements of every year so; it is extended to the other banks, with its way of pairing, so there is one comparison and one report (owner, 2026-12-23). A local report only: no flags in the app, and no way to accept a difference; one that is left unfixed stays in the report. Fixing KMyMoney is the owner's own work after this story. Not covered: the depots' statements (step 4), Minveo's (US-82) and DKB's credit card statements (US-86, de-scoped). BHW's statements are read here too, which US-81 can reuse.
 
 ### US-64 — Check the årsoppgave
 

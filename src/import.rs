@@ -5,11 +5,15 @@
 
 mod again;
 mod continuity;
+mod direkt1822;
 mod dkb;
 mod dnb;
 mod flags;
+mod hvb;
+mod ing;
 mod layout;
 mod n26;
+mod small_senders;
 mod standing;
 mod store;
 
@@ -27,6 +31,7 @@ use std::sync::LazyLock;
 use my_money_types::{Facts, ImportProblem, Money};
 
 use crate::history::LAST_DAY;
+use crate::recognition::Bank;
 
 /// What an importer read of a statement, or why it could not read all of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -129,6 +134,33 @@ pub fn read(pdf: &[u8]) -> Option<Reading> {
     dnb::read(&rows)
         .or_else(|| n26::read(&rows))
         .or_else(|| dkb::read(&rows))
+}
+
+/// Whether `importer` is one of the app's own, which import what they read
+/// (US-23); the others only read statements for the check against KMyMoney.
+pub fn imports(importer: &str) -> bool {
+    [dnb::IMPORTER, n26::IMPORTER, dkb::IMPORTER].contains(&importer)
+}
+
+/// What `pdf`, a statement of `bank` as the recognizer found, reads as for
+/// the check against KMyMoney (US-29, US-63): by the app's importer of the
+/// bank, or by the reader of the statements the app only files, of the
+/// banks the owner no longer uses and of BHW; `None` if there is none for
+/// it.
+pub fn read_any(pdf: &[u8], bank: Bank) -> Option<Reading> {
+    let rows = layout::rows(pdf)?;
+    match bank {
+        Bank::Dnb => dnb::read(&rows),
+        Bank::N26 => n26::read(&rows),
+        Bank::Dkb => dkb::read(&rows),
+        Bank::IngDiba => ing::read(&rows),
+        Bank::Hvb => hvb::read(&rows),
+        Bank::Direkt1822 => direkt1822::read(&rows),
+        Bank::Bhw | Bank::BankOfScotland | Bank::Atb | Bank::Postbank | Bank::Wuestenrot => {
+            small_senders::read(&rows)
+        }
+        Bank::UnionInvestment | Bank::Storebrand => None,
+    }
 }
 
 #[cfg(test)]

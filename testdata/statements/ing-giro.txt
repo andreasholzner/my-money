@@ -1,28 +1,47 @@
-Girokonto Nummer 0123456789
-Kontoauszug Februar 2021
-Buchung Buchung / Verwendungszweck Betrag (EUR)
-Valuta
-01.02.2021 Gutschrift Erika Mustermann 1.000,00
-01.02.2021 Umbuchung
-03.02.2021 Lastschrift BEISPIEL VERKEHRSBETRIEBE GMBH -14,00
-03.02.2021 Monatskarte Februar
-Mandat: 1000000001
-Referenz: ABC0000000001
-15.02.2021 Ueberweisung Max Mustermann -250,00
-15.02.2021 Miete
-Neuer Saldo 2.236,00
-Herrn
-Max Mustermann
-Musterstr. 1
-12345 Musterstadt
-ING-DiBa AG · 60628 Frankfurt am Main
-Datum 26.02.2021
-Auszugsnummer 2
-Dispokredit 500,00 Euro
-Alter Saldo 1.500,00 Euro
-Neuer Saldo 2.236,00 Euro
-IBAN DE12 5001 0517 0123 4567 89
-BIC INGDDEFFXXX
-Seite 1 von 1
-ING-DiBa AG · Theodor-Heuss-Allee 2 · 60486 Frankfurt am Main · Sitz: Frankfurt am Main · AG Frankfurt am Main HRB 7727
-Steuernummer: 047 220 2800 4 · Internet: www.ing.de · E-Mail: info@ing.de · BIC: INGDDEFFXXX · Mitglied im Einlagensicherungsfonds
+             ING-DiBa AG · 60628 Frankfurt am Main
+             Herrn
+             Max Mustermann
+             Musterstr. 1
+             12345 Musterstadt
+                                                                           Datum                                                26.02.2021
+                                                                           Auszugsnummer                                                 2
+                                                                           Dispokredit                                         500,00 Euro
+                                                                           Alter Saldo                                       1.500,00 Euro
+                                                                           Neuer Saldo                                       2.235,60 Euro
+                                                                           IBAN                                DE12 5001 0517 0123 4567 89
+                                                                           BIC                                                 INGDDEFFXXX
+                                                                           Seite                                                   1 von 1
+
+             Girokonto Nummer 0123456789
+             Kontoauszug Februar 2021
+
+             Buchung           Buchung / Verwendungszweck                                                                     Betrag (EUR)
+             Valuta
+
+             01.02.2021        Gutschrift Erika Mustermann                                                                        1.000,00
+             01.02.2021        Umbuchung
+             03.02.2021        Lastschrift BEISPIEL VERKEHRSBETRIEBE GMBH                                                           -14,00
+             03.02.2021        Monatskarte Februar
+                               Mandat: 1000000001
+                               Referenz: ABC0000000001
+T                                                                                                                                          1
+4            15.02.2021        Ueberweisung Max Mustermann                                                                         -250,00
+3            15.02.2021        Miete
+
+_            Bei Fragen sind unsere Kundenbetreuer 7 Tage die Woche rund um die Uhr gerne unter 069 / 34 22 24 für
+             Sie da.
+             Girokonto Nummer 0123456789
+             Kontoauszug Februar 2021
+                                                                           Seite                                                   2 von 2
+
+             Buchung           Buchung / Verwendungszweck                                                                     Betrag (EUR)
+             Valuta
+
+             26.02.2021        Entgelt VISA EXAMPLE SHOP                                                                             -0,40 1
+             24.02.2021        VISA 1234 XXXX XXXX 0001 1,75%AUSLANDSEINSATZENTGELT
+                               KREDITKARTE (VISA CARD)
+                               Neuer Saldo                                                                                        2.235,60
+
+T            Bei Fragen sind unsere Kundenbetreuer 7 Tage die Woche rund um die Uhr gerne unter 069 / 34 22 24 für
+_            Sie da.
+             ING-DiBa AG · Theodor-Heuss-Allee 2 · 60486 Frankfurt am Main · Sitz: Frankfurt am Main · AG Frankfurt am Main HRB 7727

@@ -6,33 +6,37 @@ endobj
 << /Type /Pages /Kids [4 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
 endobj
 4 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
 endobj
 5 0 obj
-<< /Length 1119 >>
+<< /Length 1830 >>
 stream
-BT /F1 9 Tf
-1 0 0 1 40 800 Tm (Datum: 31.12.2013) Tj
-1 0 0 1 40 789 Tm (Auszugsnummer: 2013-1) Tj
-1 0 0 1 40 778 Tm (Alter Saldo:          1.000,00) Tj
-1 0 0 1 40 767 Tm (Bank of Scotland • 10886 Berlin Neuer Saldo:          1.012,34) Tj
-1 0 0 1 40 756 Tm (Herrn) Tj
-1 0 0 1 40 745 Tm (Max Mustermann Tagesgeld) Tj
-1 0 0 1 40 734 Tm (Musterstraße 1 Kontonummer: 00123456) Tj
-1 0 0 1 40 723 Tm (80331 München Bankleitzahl:   502 205 00) Tj
-1 0 0 1 40 712 Tm (IBAN: DE 1250 2205 0000 0012 3456) Tj
-1 0 0 1 40 701 Tm (BIC: BOFSDEF1XXX) Tj
-1 0 0 1 40 690 Tm (KONTOAUSZUG) Tj
-1 0 0 1 40 679 Tm (Buchungstag Wertstellung Beschreibung Belastungen Gutschriften) Tj
-1 0 0 1 40 668 Tm (31.12.2013 31.12.2013 Zinsen vor Steuern           12,34) Tj
-1 0 0 1 40 657 Tm (Gesamtsummen in Euro:               0,00              12,34) Tj
-1 0 0 1 40 646 Tm (*** RECHNUNGSABSCHLUSS ***) Tj
-1 0 0 1 40 635 Tm (Der Abschlusssaldo für dieses Konto beträgt per 31.12.2013          1.012,34 Haben) Tj
-1 0 0 1 40 624 Tm (Bank of Scotland - Niederlassung Berlin • Karl-Liebknecht-Str. 5 • 10178 Berlin) Tj
-1 0 0 1 40 613 Tm (Seite 1 von 1) Tj
+BT /F1 6.5 Tf
+1 0 0 1 20 800 Tm (Datum: 31.12.2013) Tj
+1 0 0 1 20 791 Tm (Auszugsnummer: 2013-1) Tj
+1 0 0 1 20 782 Tm (Alter Saldo:          1.000,00) Tj
+1 0 0 1 20 773 Tm (Bank of Scotland • 10886 Berlin Neuer Saldo:          1.012,34) Tj
+1 0 0 1 20 764 Tm (Herrn) Tj
+1 0 0 1 20 755 Tm (Max Mustermann Tagesgeld) Tj
+1 0 0 1 20 746 Tm (Musterstraße 1 Kontonummer: 00123456) Tj
+1 0 0 1 20 737 Tm (80331 München Bankleitzahl:   502 205 00) Tj
+1 0 0 1 20 728 Tm (IBAN: DE 1250 2205 0000 0012 3456) Tj
+1 0 0 1 20 719 Tm (BIC: BOFSDEF1XXX) Tj
+1 0 0 1 20 710 Tm (KONTOAUSZUG) Tj
+1 0 0 1 20 701 Tm (       Buchungstag          Wertstellung         Beschreibung                                       Belastungen           Gutschriften) Tj
+1 0 0 1 20 692 Tm (       19.02.201323.02.2013Einzug Referenzkonto                                                                                   500,00) Tj
+1 0 0 1 20 683 Tm (                                                 Übertrag Tagesgeld) Tj
+1 0 0 1 20 674 Tm (       28.06.201328.06.2013Überweisung                                                                      500,00) Tj
+1 0 0 1 20 665 Tm (                                                 Übertrag Tagesgeld) Tj
+1 0 0 1 20 656 Tm (       31.12.201331.12.2013Zinsen vor Steuern                                                                                      12,34) Tj
+1 0 0 1 20 647 Tm (       Gesamtsummen in Euro:                                                                                500,00                512,34) Tj
+1 0 0 1 20 638 Tm (*** RECHNUNGSABSCHLUSS ***) Tj
+1 0 0 1 20 629 Tm (Der Abschlusssaldo für dieses Konto beträgt per 31.12.2013          1.012,34 Haben) Tj
+1 0 0 1 20 620 Tm (Bank of Scotland - Niederlassung Berlin • Karl-Liebknecht-Str. 5 • 10178 Berlin) Tj
+1 0 0 1 20 611 Tm (Seite 1 von 1) Tj
 ET
 endstream
 endobj
@@ -42,10 +46,10 @@ xref
 0000000009 00000 n 
 0000000058 00000 n 
 0000000115 00000 n 
-0000000212 00000 n 
-0000000338 00000 n 
+0000000210 00000 n 
+0000000336 00000 n 
 trailer
 << /Size 6 /Root 1 0 R >>
 startxref
-1508
+2217
 %%EOF

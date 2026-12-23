@@ -131,8 +131,12 @@ filed as a statement the app did not recognize. The PDFs are filed under the nam
 as an upload would be: a bank document that prints no date of its own is dated by its file's name
 (US-79).
 
-**`check kmymoney`** (US-29) reads every statement in the statements' folders, of any year, with
-the app's recognizer and importers, and compares it per account with the KMyMoney file:
+**`check kmymoney`** (US-29, US-63) reads every statement in the statements' folders, of any
+year, with the app's recognizer and importers, and the statements the app only files with readers
+of their own: ING Diba's, HypoVereinsbank's, 1822direkt's, BHW's, Bank of Scotland's, ATB's,
+Wüstenrot's and Postbank's. A statement that cannot be read in full, or whose opening balance and
+transactions do not give its closing balance, is listed as not compared. It compares the others
+per account with the KMyMoney file:
 transactions pair up by booking date and amount. What is left pairs up where KMyMoney dates it
 otherwise: the same amount up to 7 days apart, the nearest first, or one statement line against
 two or three KMyMoney transactions of one day that add up to it (DKB's quarterly interest, split

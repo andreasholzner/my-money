@@ -9,9 +9,13 @@ Musterstraße 1 Kontonummer: 00123456
 IBAN: DE 1250 2205 0000 0012 3456
 BIC: BOFSDEF1XXX
 KONTOAUSZUG
-Buchungstag Wertstellung Beschreibung Belastungen Gutschriften
-31.12.2013 31.12.2013 Zinsen vor Steuern           12,34
-Gesamtsummen in Euro:               0,00              12,34
+       Buchungstag          Wertstellung         Beschreibung                                       Belastungen           Gutschriften
+       19.02.201323.02.2013Einzug Referenzkonto                                                                                   500,00
+                                                 Übertrag Tagesgeld
+       28.06.201328.06.2013Überweisung                                                                      500,00
+                                                 Übertrag Tagesgeld
+       31.12.201331.12.2013Zinsen vor Steuern                                                                                      12,34
+       Gesamtsummen in Euro:                                                                                500,00                512,34
 *** RECHNUNGSABSCHLUSS ***
 Der Abschlusssaldo für dieses Konto beträgt per 31.12.2013          1.012,34 Haben
 Bank of Scotland - Niederlassung Berlin • Karl-Liebknecht-Str. 5 • 10178 Berlin
