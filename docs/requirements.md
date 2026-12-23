@@ -103,7 +103,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
 | [US-61](#us-61--table-of-all-securities)                      | 📋    | Table of all securities                      | [Securities](#securities)         |
 | [US-62](#us-62--securities-as-a-graph)                        | 📋    | Securities as a graph                        | [Securities](#securities)         |
-| [US-63](#us-63--import-statements-from-inactive-banks)        | 📋    | Import statements from inactive banks        | [Statements](#statements)         |
+| [US-63](#us-63--check-old-statements-against-kmymoney)        | 📋    | Check old statements against KMyMoney        | [Statements](#statements)         |
 | [US-64](#us-64--check-the-årsoppgave)                         | ⏳    | Check the årsoppgave                         | [Statements](#statements)         |
 | [US-65](#us-65--tax-figures)                                  | ⏳    | Tax figures                                  | [Securities](#securities)         |
 | [US-66](#us-66--log-in-with-a-passkey)                        | ⏳    | Log in with a passkey                        | [Platform](#platform)             |
@@ -573,11 +573,18 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Notes:** Each account's rhythm comes from its own statements, rather than being set per account: DNB current accounts and N26 are monthly, DKB irregular, savings accounts longer (owner, 2026-12-20).
 
-### US-63 — Import statements from inactive banks
+### US-63 — Check old statements against KMyMoney
 
-**Planned 📋** — As the owner, I want importers for banks I no longer use, so their old statements can be checked against the converted history.
+**Planned 📋** — As the owner, I want every statement from before the cutover checked transaction by transaction against KMyMoney, so I can fix the history in KMyMoney while it is still converted.
 
-**Notes:** Less important; the history comes from KMyMoney. Moved into step 2, after US-31 and US-32, whose checks it reuses; their statements are recognized and filed by US-79 first (owner, 2026-12-19).
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real statements and a small KMyMoney file, with names, addresses, account numbers and amounts replaced; the real documents never go into the repo.
+- One command on the notebook reads the owner's folder of documents and the KMyMoney file, and needs neither the app nor the API key. The result is printed and not kept anywhere.
+- It reads every statement recognized by US-18 and US-79 whose period starts before 1.1.2025, of every bank, active or not, in full: each must add up, opening balance plus its transactions to its closing balance (as in US-31); one that does not, or that it cannot read in full, is named as not checked, with the reason.
+- Each statement's transactions booked up to 31.12.2024 are compared with the transactions of the account it is filed under in KMyMoney, in the same period. Two are the same if their amounts are equal to the cent and KMyMoney's date is one of the dates the statement prints for the transaction (booking, use or value date), else within 5 days of its booking date; the closest is taken first. The texts are not compared.
+- Per account and statement, the command lists each transaction found on only one side, with its date, amount and text. Time without any statement is not compared, nor named.
+- Run locally over the owner's folder, every pre-2025 statement is read in full and the differences are listed; the result is not kept in the repo.
+
+**Notes:** Less important; the history comes from KMyMoney. Moved into step 2, after US-31 and US-32, whose checks it reuses; their statements are recognized and filed by US-79 first (owner, 2026-12-19). Reshaped (owner, 2026-12-23): no longer an import into the app, but a check on the notebook of every pre-2025 statement, of the active banks too, against the KMyMoney file, which is where a difference is fixed, so a fix shows at once without converting. Transaction by transaction rather than only by balance, so the report names what is wrong. A local report only: no flags in the app, and no way to accept a difference; one that is left unfixed stays in the report. Fixing KMyMoney is the owner's own work after this story. Not covered: the depots' statements (step 4), Minveo's (US-82) and DKB's credit card statements (US-86, de-scoped). BHW's statements are read here too, which US-81 can reuse.
 
 ### US-64 — Check the årsoppgave
 
@@ -591,7 +598,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - Besides DNB, N26 and DKB, the app recognizes the documents of every bank a sender's story adds, under the bank's name as the ledger has it from KMyMoney (ING Diba, HypoVereinsbank, Minveo, …).
 - A statement of such a bank is read as in US-18: its bank, its account's number and IBAN, its period, its opening balance and the day it was issued. One that prints no IBAN, as older statements do, is filed by its number alone.
 - A statement whose number belongs to no account goes into the list of documents to file (US-19), as in US-18. The owner adds the missing numbers in KMyMoney and converts again, as for DKB-Cash and N26.
-- These statements are only filed, never imported, until a story brings their importer (US-63, US-81, US-82).
+- These statements are only filed, never imported, until a story brings their importer (US-81, US-82); those from before the cutover are checked against KMyMoney on the notebook (US-63).
 - Bank documents of such a bank are recognized as in US-21, with the types found in the owner's folder; one that prints no date of its own is dated by the date in its file's name, as the bank's download names it ("Information_20161215.pdf") or as the owner named it ("2022-11-06 Selbstauskunft.pdf"); a tax summary is never dated so, as it belongs to the year it covers. A bank document the app does not recognize goes into the list of documents to file.
 - The local checks (`check statements`, `check documents`) cover the folders of every sender whose story is done.
 
