@@ -1,8 +1,9 @@
 //! Recognizing an uploaded PDF (US-18): which bank's statement it is, of
 //! which account and for which period, read from the text the PDF holds;
 //! or which bank's other document, of which account, date and type (US-21).
-//! Documents of DNB, N26, DKB (statements in both its layouts), ING Diba and
-//! HypoVereinsbank (US-79, US-84, US-87); anything else is not recognized.
+//! Documents of DNB, N26, DKB (statements in both its layouts), ING Diba,
+//! HypoVereinsbank and 1822direkt (US-79, US-84, US-87, US-88); anything
+//! else is not recognized.
 
 mod bank_document;
 
@@ -16,6 +17,7 @@ pub enum Bank {
     Dkb,
     IngDiba,
     Hvb,
+    Direkt1822,
 }
 
 /// A document, as recognized.
@@ -60,14 +62,22 @@ impl Bank {
             Bank::Dkb => "dkb-1",
             Bank::IngDiba => "ing-diba-1",
             Bank::Hvb => "hvb-1",
+            Bank::Direkt1822 => "1822direkt-1",
         }
     }
 
     /// The bank whose name, as the app shows it, is `name`.
     pub fn named(name: &str) -> Option<Bank> {
-        [Bank::Dnb, Bank::N26, Bank::Dkb, Bank::IngDiba, Bank::Hvb]
-            .into_iter()
-            .find(|bank| bank.name() == name)
+        [
+            Bank::Dnb,
+            Bank::N26,
+            Bank::Dkb,
+            Bank::IngDiba,
+            Bank::Hvb,
+            Bank::Direkt1822,
+        ]
+        .into_iter()
+        .find(|bank| bank.name() == name)
     }
 
     /// The bank's name, as the app shows it.
@@ -79,6 +89,7 @@ impl Bank {
             // As KMyMoney names the bank, and so the ledger.
             Bank::IngDiba => "ING Diba",
             Bank::Hvb => "HypoVereinsbank",
+            Bank::Direkt1822 => "1822direkt",
         }
     }
 }
@@ -98,7 +109,8 @@ pub fn recognize(pdf: &[u8], file: &str) -> Option<Recognized> {
         .or_else(|| n26(&lines))
         .or_else(|| dkb(&lines))
         .or_else(|| ing_diba(&lines))
-        .or_else(|| hvb(&lines));
+        .or_else(|| hvb(&lines))
+        .or_else(|| direkt1822(&lines));
     match statement {
         Some(statement) => Some(Recognized::Statement(statement)),
         None => bank_document::recognize(&lines, file).map(Recognized::BankDocument),
@@ -307,14 +319,7 @@ fn ing_diba(lines: &[&str]) -> Option<Statement> {
         });
     let issued_on = time::Date::parse(&issued, ISO).ok()?;
     let (start, end) = match heading.split_whitespace().collect::<Vec<_>>()[..] {
-        [month, year] => {
-            let month = time::Month::try_from(german_month(month)?).ok()?;
-            let year: i32 = year.parse().ok()?;
-            (
-                time::Date::from_calendar_date(year, month, 1).ok()?,
-                time::Date::from_calendar_date(year, month, month.length(year)).ok()?,
-            )
-        }
+        [month, year] => month_days(year.parse().ok()?, german_month(month)?)?,
         [year] => {
             let year: i32 = year.parse().ok()?;
             (
@@ -405,6 +410,92 @@ fn hvb(lines: &[&str]) -> Option<Statement> {
         opening,
         issued: date(issued)?,
     })
+}
+
+/// 1822direkt's statement of its Tagesgeld account, in both its layouts.
+/// Until August 2008 it is of the month it is headed with, "Auszug
+/// 2008-01", and starts from "— Anfangssaldo — H 1.000,00 EUR", "H" for a
+/// credit and "S" for a debit, the IBAN after "IBAN . . . . :". From
+/// September 2008 it is of the days of "Umsätze vom 30.12.2014 bis
+/// 31.01.2015" and starts from "Anfangssaldo vom 30.12.2014 + 2.345,67 €*",
+/// the IBAN after "IBAN:", and from 2016 on the account's line, "A:
+/// 1822direkt-CashSkyline, IBAN DE12 …". Neither prints the day it was
+/// issued: it is its period's last. The account's number is the one its
+/// IBAN holds.
+fn direkt1822(lines: &[&str]) -> Option<Statement> {
+    /// 1822direkt's bank code, as its IBANs hold it.
+    const CODE: &str = "50050201";
+    if !lines.iter().any(|l| l.starts_with("1822direkt")) {
+        return None;
+    }
+    let iban = lines.iter().find_map(|l| {
+        let printed = match l.strip_prefix("A: ") {
+            Some(account) => account.split_once(", IBAN ")?.1,
+            None => {
+                let label = l.strip_prefix("IBAN")?.trim_start_matches([' ', '.']);
+                label.strip_prefix(':')?.split("BIC").next()?
+            }
+        };
+        iban(printed)
+    })?;
+    if iban.len() != 22 || !iban.starts_with("DE") || iban[4..12] != *CODE {
+        return None;
+    }
+    let number = iban[12..].to_string();
+    let (start, end, opening) = if let Some(period) = lines
+        .iter()
+        .find_map(|l| Some(l.split_once("Umsätze vom ")?.1))
+    {
+        let (start, end) = period.split_once(" bis ")?;
+        let opening = after(lines, "Anfangssaldo vom").and_then(|rest| {
+            let mut words = rest.split_whitespace().skip(1);
+            signed(words.next()?, words.next()?)
+        });
+        (date(start)?, date(end)?, opening)
+    } else {
+        let heading = after(lines, "Auszug ")?;
+        let (year, month) = heading.split_once('-')?;
+        let (first, last) = month_days(year.parse().ok()?, month.parse().ok()?)?;
+        let opening = lines.iter().find_map(|l| {
+            let mut words = l.split_once("— Anfangssaldo —")?.1.split_whitespace();
+            signed(words.next()?, words.next()?)
+        });
+        (first.format(ISO).ok()?, last.format(ISO).ok()?, opening)
+    };
+    Some(Statement {
+        bank: Bank::Direkt1822,
+        number,
+        iban,
+        period: Period {
+            start: Some(start),
+            end: end.clone(),
+        },
+        opening: opening.map(|amount| Money {
+            currency: "EUR".into(),
+            amount,
+        }),
+        issued: end,
+    })
+}
+
+/// An amount 1822direkt prints after its sign: "+" or "H" for a credit, "-"
+/// or "S" for a debit.
+fn signed(sign: &str, printed: &str) -> Option<i64> {
+    let amount = amount(printed)?;
+    match sign {
+        "+" | "H" => Some(amount),
+        "-" | "S" => Some(-amount),
+        _ => None,
+    }
+}
+
+/// The first and the last day of the month numbered `month` of `year`.
+pub(crate) fn month_days(year: i32, month: u8) -> Option<(time::Date, time::Date)> {
+    let month = time::Month::try_from(month).ok()?;
+    Some((
+        time::Date::from_calendar_date(year, month, 1).ok()?,
+        time::Date::from_calendar_date(year, month, month.length(year)).ok()?,
+    ))
 }
 
 /// A month's number by its German name.
@@ -764,6 +855,45 @@ mod tests {
     }
 
     #[test]
+    fn statements_of_1822direkt_are_read_in_both_layouts_and_issued_on_their_periods_last_day() {
+        let tagesgeld = |period: Period, opening: i64, issued: &str| Statement {
+            bank: Bank::Direkt1822,
+            number: "0123456789".into(),
+            iban: "DE12500502010123456789".into(),
+            period,
+            opening: Some(money("EUR", opening)),
+            issued: issued.into(),
+        };
+        // Until August 2008: of the month it is headed with.
+        assert_eq!(
+            recognize_statement(&sample("1822-mega-2008")),
+            Some(tagesgeld(
+                period("2008-01-01", "2008-01-31"),
+                1_000_00,
+                "2008-01-31"
+            ))
+        );
+        // From September 2008: of the days of its "Umsätze vom … bis …".
+        assert_eq!(
+            recognize_statement(&sample("1822-2014")),
+            Some(tagesgeld(
+                period("2014-12-30", "2015-01-31"),
+                2_345_67,
+                "2015-01-31"
+            ))
+        );
+        // From 2016: the IBAN on the account's line.
+        assert_eq!(
+            recognize_statement(&sample("1822-2016")),
+            Some(tagesgeld(
+                period("2015-12-30", "2016-01-31"),
+                2_345_67,
+                "2016-01-31"
+            ))
+        );
+    }
+
+    #[test]
     fn a_statement_is_issued_on_the_date_it_prints_or_else_on_its_periods_last_day() {
         let issued = |name: &str| recognize_statement(&sample(name)).map(|s| s.issued);
         // DNB's "Dato", N26's "Erstellt am", DKB's letter date.
@@ -922,6 +1052,25 @@ mod tests {
             ),
             // Dated by the day it was delivered.
             ("hvb-letter", Bank::Hvb, None, "2017-03-02", Letter),
+            // Dated "Frankfurt, 27. M¨arz 2007", as the PDF reader reads
+            // the umlaut.
+            (
+                "1822-interest-change",
+                Bank::Direkt1822,
+                None,
+                "2007-03-27",
+                InterestChange,
+            ),
+            // Dated on a line of its own.
+            (
+                "1822-change-of-terms",
+                Bank::Direkt1822,
+                None,
+                "2017-10-20",
+                ChangeOfTerms,
+            ),
+            // Dated by the month it is written in, "Frankfurt, November 2008".
+            ("1822-letter", Bank::Direkt1822, None, "2008-11-01", Letter),
         ];
         for (name, bank, account, date, document_type) in cases {
             assert_eq!(
@@ -971,7 +1120,7 @@ mod tests {
     fn a_statement_that_cannot_be_read_is_no_bank_document() {
         type Reader = fn(&[&str]) -> Option<Statement>;
         // Each without its IBAN, so its reader cannot read it.
-        let cases: [(&str, &str, Reader, &str); 2] = [
+        let cases: [(&str, &str, Reader, &str); 3] = [
             ("ing-giro", "IBAN", ing_diba, "Kontoauszug_20210301.pdf"),
             (
                 "hvb-giro-2010",
@@ -979,6 +1128,7 @@ mod tests {
                 hvb,
                 "612345678_Kontoauszug_20101005.pdf",
             ),
+            ("1822-2014", "IBAN", direkt1822, "Kontoauszug_20150131.pdf"),
         ];
         for (name, dropped, reader, file) in cases {
             let text = std::fs::read_to_string(format!(

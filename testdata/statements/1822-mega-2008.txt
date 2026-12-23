@@ -1,0 +1,29 @@
+1822direkt-MEGA ¨Ubersicht Auszug 2008-01 Blatt 1
+Monatlicher Elektronischer Gesamt-Auszug
+Auszug 2008-01
+Kundennummer 1234567
+Herr Max Mustermann (Inhaber)
+Kontonr. Bezeichnung Endsaldo
+A: 0123456789 1822direkt-CashOne H 1.400,00 EUR
+Freistellungsbetrag . . . . : 300,00 EUR beanspruchter Betrag . . : 0,00 EUR
+Bitte beachten Sie auch die Hinweise auf der letzten Seite.
+1822direkt-MEGA Konto 0123456789 Auszug 2008-01 Blatt 2
+A: 1822direkt-CashOne 0123456789 (EUR)
+IBAN . . . . . . . . . . : DE12 5005 0201 0123 4567 89 BIC . :HELADEF1822
+Referenzkonto . . . : 0612345678 / 70020270 1 Ums¨atze bis 2008-01
+Buchung (Tag-Zeit)
+Wertstellung (Tag) Buchungs-Schl¨ussel
+KTO/BLZ Auftraggeber/Empf¨anger
+Verwendungszweck Umsatz
+— Endsaldo — H 1.400,00 EUR
+20080115-15 3324 (21031) DTA EINZAHLUNG AUF H 400,00 EUR20080116 von 0612345678 / 70020270 TAGESGELDKONTO
+20071229-140249 — Anfangssaldo — H 1.000,00 EUR
+1822direkt-MEGA Hinweise Auszug 2008-01 Blatt 3
+Sehr geehrte Kundin, sehr geehrter Kunde,
+bitte pr¨ufen Sie die Buchungen und Berechnungen in diesem Kontoauszug.
+mit freundlichen Gr¨ußen
+1822direkt
+Gesellschaft der Frankfurter Sparkasse mbH
+Internet: http://www.1822direkt.com
+S.W.I.F.T.-BIC: FRASDEFFXXX
+BLZ: 500 502 01

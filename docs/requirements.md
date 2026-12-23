@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-79 with US-88 and US-89, and US-63, then US-9 and US-10                                      | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-79 with US-89, and US-63, then US-9 and US-10                                                 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -128,7 +128,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-85](#us-85--recognize-minveos-documents)                  | 📋    | Recognize Minveo's documents                 | [Statements](#statements)         |
 | [US-86](#us-86--recognize-dkbs-credit-card-statements)        | 🚫    | Recognize DKB's credit card statements       | [Statements](#statements)         |
 | [US-87](#us-87--recognize-hypovereinsbanks-documents)         | ✅    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
-| [US-88](#us-88--recognize-1822direkts-documents)              | 📋    | Recognize 1822direkt's documents             | [Statements](#statements)         |
+| [US-88](#us-88--recognize-1822direkts-documents)              | ✅    | Recognize 1822direkt's documents             | [Statements](#statements)         |
 | [US-89](#us-89--recognize-the-documents-of-the-small-senders) | 📋    | Recognize the documents of the small senders | [Statements](#statements)         |
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
 
@@ -636,9 +636,14 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 ### US-88 — Recognize 1822direkt's documents
 
-**Planned 📋** — As the owner, I want 1822direkt's statements and documents recognized and filed, so my 1822direkt archive is in the app.
+**Done ✅** — As the owner, I want 1822direkt's statements and documents recognized and filed, so my 1822direkt archive is in the app.
 
-**Notes:** 129 PDFs: statements of the Tagesgeld account, notices of interest changes, changes of terms and letters (owner, 2026-12-22).
+**Acceptance criteria:** checked as US-18 and US-21 are: by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per kind; and by a run over the owner's 1822direkt folder.
+- Statements of the Tagesgeld account are recognized (US-79), in both their layouts: until August 2008 of the month they are headed with ("Auszug 2007-02"), the opening balance the "Anfangssaldo" with its "H" or "S"; from September 2008 of the period of their "Umsätze vom … bis …", the opening balance the "Anfangssaldo vom …". Neither prints the day it was issued, so each is issued on its period's last day.
+- 1822direkt's letters are bank documents of the bank: notices of changed interest as interest changes, notices of changed terms as changes of terms, the yearly information sheets on deposit protection as terms and conditions, as other banks' are, the others as letters; each dated by the day it is written ("Frankfurt, 27. März 2007", or a date on a line of its own), else by the month it is written in ("Frankfurt, November 2008"), else by its file's name (US-79).
+- `check statements` files every statement of the Tagesgeld account under it, by the IBAN it has in KMyMoney; `check documents` lists every other 1822direkt PDF, and nothing is filed wrong.
+
+**Notes:** 129 PDFs: statements of the Tagesgeld account, notices of interest changes, changes of terms and letters (owner, 2026-12-22). From 2016 the statements print the IBAN on the account's line, in place of its number (2026-12-23). Decided while building it, for the owner to confirm (2026-12-23): the statements and the letters share one folder, listed among both the statements' and the documents' folders, as for HypoVereinsbank, so `check statements` reports the eight PDFs left to file as problems; these are five advertisements (Allianz, AXA, HanseMerkur, the referral for a mortgage, the news of the online banking) that print no date and whose files' names give none, and three PDFs the reader cannot read; the yearly letters on deposit protection, which hold the "Informationsbogen für den Einleger", are filed as terms and conditions, as that sheet is from the other banks; the letter on the new tax on capital gains, dated only "Frankfurt, November 2008", is dated the first of that month; all of 1822direkt's letters are its own, none about the Tagesgeld account.
 
 ### US-89 — Recognize the documents of the small senders
 

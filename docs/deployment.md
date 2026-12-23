@@ -79,13 +79,16 @@ kmymoney = "data/Penger.kmy"
 mapping  = "data/categories.toml"
 
 # The folders of the statements of the banks the app recognizes (DNB, N26, DKB, ING Diba,
-# HypoVereinsbank): every PDF in them and below is taken for one, and `check statements` reports
-# any other as left to file, as for HypoVereinsbank, whose letters share the statements' folder.
+# HypoVereinsbank, 1822direkt): every PDF in them and below is taken for one, and
+# `check statements` reports any other as left to file, as for HypoVereinsbank and 1822direkt,
+# whose letters share the statements' folder.
 statements = ["~/Bank/DNB/Kontoutskrift", "~/Bank/N26/Kontoauszüge", "~/Bank/DKB/Kontoauszüge",
-              "~/Bank/ING Diba/Girokonto", "~/Bank/ING Diba/Extrakonto", "~/Bank/HypoVereinsbank"]
+              "~/Bank/ING Diba/Girokonto", "~/Bank/ING Diba/Extrakonto", "~/Bank/HypoVereinsbank",
+              "~/Bank/1822direkt"]
 
 # The folders of all their documents, statements included. The statements' folders if left out.
-documents = ["~/Bank/DNB", "~/Bank/N26", "~/Bank/DKB", "~/Bank/ING Diba", "~/Bank/HypoVereinsbank"]
+documents = ["~/Bank/DNB", "~/Bank/N26", "~/Bank/DKB", "~/Bank/ING Diba", "~/Bank/HypoVereinsbank",
+             "~/Bank/1822direkt"]
 ```
 
 A relative path is taken from the folder the file is in, `~/` from the home folder. A setting the

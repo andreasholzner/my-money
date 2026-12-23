@@ -1,7 +1,7 @@
 //! Recognizing a bank document (US-21): any other document of DNB, N26,
-//! DKB, ING Diba (US-84) or HypoVereinsbank (US-87) than a statement, by
-//! its bank, the account it names if any, its date and its type. What it
-//! says is not read, only what files it.
+//! DKB, ING Diba (US-84), HypoVereinsbank (US-87) or 1822direkt (US-88)
+//! than a statement, by its bank, the account it names if any, its date and
+//! its type. What it says is not read, only what files it.
 
 use std::sync::LazyLock;
 
@@ -68,6 +68,15 @@ fn bank(lines: &[&str]) -> Option<Bank> {
         (Bank::Dkb, &["Deutsche Kreditbank", "DKB AG", "dkb.de"][..]),
         (Bank::IngDiba, &["ING-DiBa", "ING-DIBA AG"][..]),
         (Bank::Hvb, &["UniCredit Bank AG", "www.hvb.de"][..]),
+        (
+            Bank::Direkt1822,
+            &[
+                "Ihre 1822direkt",
+                "www.1822direkt.",
+                "1822direkt · 60608",
+                "Frankfurter Sparkasse mbH",
+            ][..],
+        ),
     ]
     .into_iter()
     .filter(|(_, marks)| has(marks))
@@ -90,6 +99,9 @@ fn looks_like_a_statement(lines: &[&str]) -> bool {
             || l.starts_with("Ihre Abrechnung vom")
             || (l.starts_with("Kontostand am") && l.contains("Auszug Nr."))
             || *l == "K O N T O A U S Z U G"
+            // 1822direkt's, in both its layouts.
+            || l.starts_with("1822direkt-MEGA")
+            || l.starts_with("1822direkt Monatlicher")
     }) || lines.windows(2).any(|pair| {
         // ING Diba's: "Girokonto Nummer 0123456789", then "Kontoauszug
         // Februar 2021".
@@ -161,6 +173,11 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Vi endrer renten",
         "Ny rente på lånet ditt",
         "die Sollzinssätze anpassen",
+        // 1822direkt's, as the PDF reader reads their umlauts until 2008:
+        // "Zinserh¨ohung" for "Zinserhöhung".
+        "Zinsanpassung beim 1822direkt",
+        "Zinserh¨ohung bei",
+        "Wichtige Zinsinformation",
     ]) {
         InterestChange
     } else if headed(&[
@@ -172,6 +189,11 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "¨nderung unserer Allgemeinen",
         "¨nderung der Sonderbedingungen",
         "1) Anpassung der „Allgemeinen Geschäftsbedingungen“",
+        // 1822direkt's.
+        "Änderung der Allgemeinen Geschäftsbedingungen",
+        "Neue Geschäftsbedingungen zum",
+        "Neue Bedingungen für das Online-Banking",
+        "Einführung der Echtzeit-Überweisung",
     ]) || anywhere(&[
         "ny og enklere prismodell",
         "Endring – ",
@@ -223,6 +245,10 @@ const DATE: &str = r"(\d{1,2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\. ?\p{L}+ 
 /// HypoVereinsbank's letters are dated by the day they were delivered,
 /// "Zugestellt am: 02.03.2017 14:34:26", else by the month they are headed
 /// with, "Mai 2018", as its first day.
+/// 1822direkt's are dated as written in Frankfurt, "Frankfurt, 27. M¨arz
+/// 2007", or on a line of their own, "20. Oktober 2017", whichever comes
+/// first; else by the month they were written in, "Frankfurt, November
+/// 2008", as its first day.
 fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
     static LABELLED: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         patterns(&[
@@ -239,6 +265,27 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
     static DELIVERED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"Zugestellt am: (\d{2}\.\d{2}\.\d{4})\b").expect("a valid pattern")
     });
+    static FRANKFURT: LazyLock<Vec<Regex>> =
+        LazyLock::new(|| patterns(&[&format!(r"\bFrankfurt, {DATE}$"), &format!(r"^{DATE}$")]));
+    static FRANKFURT_MONTH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\bFrankfurt, (\p{L}+) (\d{4})$").expect("a valid pattern"));
+    if bank == Bank::Direkt1822 {
+        // Until 2008 the PDF reader reads "März" as "M¨arz".
+        let lines: Vec<String> = lines.iter().map(|l| l.replace("¨a", "ä")).collect();
+        return lines
+            .iter()
+            .find_map(|line| {
+                let captures = FRANKFURT.iter().find_map(|p| p.captures(line))?;
+                iso_date(&captures[1])
+            })
+            .or_else(|| {
+                lines.iter().find_map(|line| {
+                    let captures = FRANKFURT_MONTH.captures(line)?;
+                    let (first, _) = month_days(&captures[1], &captures[2])?;
+                    Some(first.to_string())
+                })
+            });
+    }
     if bank == Bank::Hvb {
         return lines
             .iter()
@@ -249,8 +296,8 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
     let found = lines.iter().find_map(|line| {
         let mut patterns = dated.iter().chain(match bank {
             Bank::Dnb => DNB.iter(),
-            // HypoVereinsbank's are dated above.
-            Bank::N26 | Bank::Dkb | Bank::IngDiba | Bank::Hvb => [].iter(),
+            // HypoVereinsbank's and 1822direkt's are dated above.
+            Bank::N26 | Bank::Dkb | Bank::IngDiba | Bank::Hvb | Bank::Direkt1822 => [].iter(),
         });
         patterns
             .find_map(|pattern| pattern.captures(line))
@@ -304,12 +351,7 @@ fn month_heading(line: &str) -> Option<String> {
 /// The first and the last day of the month named `name`, in Norwegian or
 /// German, of `year`.
 fn month_days(name: &str, year: &str) -> Option<(time::Date, time::Date)> {
-    let month = time::Month::try_from(month_number(name)?).ok()?;
-    let year: i32 = year.parse().ok()?;
-    Some((
-        time::Date::from_calendar_date(year, month, 1).ok()?,
-        time::Date::from_calendar_date(year, month, month.length(year)).ok()?,
-    ))
+    super::month_days(year.parse().ok()?, month_number(name)?)
 }
 
 /// `patterns`, compiled.
@@ -427,7 +469,7 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
                 })
                 .collect(),
             // ING Diba's are read before, by ing_diba_account.
-            Bank::N26 | Bank::Dkb | Bank::IngDiba | Bank::Hvb => IBAN
+            Bank::N26 | Bank::Dkb | Bank::IngDiba | Bank::Hvb | Bank::Direkt1822 => IBAN
                 .captures_iter(line)
                 .map(|c| AccountNumber {
                     number: c[1].to_string(),

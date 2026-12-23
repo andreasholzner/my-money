@@ -306,6 +306,63 @@ async fn hypovereinsbanks_documents_are_placed_under_its_giro_and_itself() {
 }
 
 #[tokio::test]
+async fn documents_of_1822direkt_are_placed_under_its_tagesgeld_account_by_iban_and_itself() {
+    let mut accounts = accounts();
+    // As KMyMoney has it: by its IBAN alone.
+    accounts.push(crate::history::Account {
+        iban: Some("DE12500502010123456789".into()),
+        ..crate::test_app::account("1822-direkt", "1822direkt", None)
+    });
+    let (ledger, _data) = ledger(accounts).await;
+    let tagesgeld = account(&ledger, "1822-direkt").await;
+
+    let mut places = Vec::new();
+    for (file, bytes) in [
+        ("mega_200801.pdf", sample("1822-mega-2008")),
+        ("Kontoauszug_201501.pdf", sample("1822-2014")),
+        (
+            "zinsanpassung20070401c1.pdf",
+            document_sample("1822-interest-change"),
+        ),
+    ] {
+        places.push(placed(upload(&ledger, file, &bytes).await).place);
+    }
+
+    assert_eq!(
+        places,
+        vec![
+            Where::Filed {
+                filing: statement(
+                    "1822direkt",
+                    Some("1822-direkt"),
+                    "2008-01-01",
+                    "2008-01-31"
+                ),
+                account: Some(tagesgeld),
+            },
+            Where::Filed {
+                filing: statement(
+                    "1822direkt",
+                    Some("1822-direkt"),
+                    "2014-12-30",
+                    "2015-01-31"
+                ),
+                account: Some(tagesgeld),
+            },
+            Where::Filed {
+                filing: Filing {
+                    bank: "1822direkt".into(),
+                    account: None,
+                    kind: Kind::bank_document("2007-03-27", Some(DocumentType::InterestChange)),
+                },
+                account: None,
+            },
+        ]
+    );
+    ledger.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn an_upload_is_already_there_as_the_same_bytes_or_statement_a_bank_document_only_as_its_bytes()
  {
     let (ledger, data) = ledger(accounts()).await;
