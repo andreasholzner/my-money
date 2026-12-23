@@ -287,9 +287,7 @@ fn depot_date(lines: &[&str]) -> Option<String> {
             return iso_date(&captures[1]);
         }
         let captures = MONTH.captures(line)?;
-        let month = time::Month::try_from(month_number(&captures[1])?).ok()?;
-        let year: i32 = captures[2].parse().ok()?;
-        let last = time::Date::from_calendar_date(year, month, month.length(year)).ok()?;
+        let (_, last) = month_days(&captures[1], &captures[2])?;
         Some(last.to_string())
     })
 }
@@ -299,9 +297,19 @@ fn month_heading(line: &str) -> Option<String> {
     static MONTH: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(\p{L}+) (\d{4})$").expect("a valid pattern"));
     let captures = MONTH.captures(line)?;
-    let month = time::Month::try_from(month_number(&captures[1])?).ok()?;
-    let first = time::Date::from_calendar_date(captures[2].parse().ok()?, month, 1).ok()?;
+    let (first, _) = month_days(&captures[1], &captures[2])?;
     Some(first.to_string())
+}
+
+/// The first and the last day of the month named `name`, in Norwegian or
+/// German, of `year`.
+fn month_days(name: &str, year: &str) -> Option<(time::Date, time::Date)> {
+    let month = time::Month::try_from(month_number(name)?).ok()?;
+    let year: i32 = year.parse().ok()?;
+    Some((
+        time::Date::from_calendar_date(year, month, 1).ok()?,
+        time::Date::from_calendar_date(year, month, month.length(year)).ok()?,
+    ))
 }
 
 /// `patterns`, compiled.

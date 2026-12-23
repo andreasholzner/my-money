@@ -764,21 +764,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hypovereinsbank_statement_that_cannot_be_read_is_no_bank_document() {
-        let text = std::fs::read_to_string(format!(
-            "{}/testdata/statements/hvb-giro-2010.txt",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
-        let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with("DE12")).collect();
-        assert_eq!(hvb(&lines), None);
-        assert_eq!(
-            bank_document::recognize(&lines, "612345678_Kontoauszug_20101005.pdf"),
-            None
-        );
-    }
-
-    #[test]
     fn a_statement_is_issued_on_the_date_it_prints_or_else_on_its_periods_last_day() {
         let issued = |name: &str| recognize_statement(&sample(name)).map(|s| s.issued);
         // DNB's "Dato", N26's "Erstellt am", DKB's letter date.
@@ -983,18 +968,28 @@ mod tests {
     }
 
     #[test]
-    fn an_ing_diba_statement_that_cannot_be_read_is_no_bank_document() {
-        let text = std::fs::read_to_string(format!(
-            "{}/testdata/statements/ing-giro.txt",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
-        let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with("IBAN")).collect();
-        assert_eq!(ing_diba(&lines), None);
-        assert_eq!(
-            bank_document::recognize(&lines, "Kontoauszug_20210301.pdf"),
-            None
-        );
+    fn a_statement_that_cannot_be_read_is_no_bank_document() {
+        type Reader = fn(&[&str]) -> Option<Statement>;
+        // Each without its IBAN, so its reader cannot read it.
+        let cases: [(&str, &str, Reader, &str); 2] = [
+            ("ing-giro", "IBAN", ing_diba, "Kontoauszug_20210301.pdf"),
+            (
+                "hvb-giro-2010",
+                "DE12",
+                hvb,
+                "612345678_Kontoauszug_20101005.pdf",
+            ),
+        ];
+        for (name, dropped, reader, file) in cases {
+            let text = std::fs::read_to_string(format!(
+                "{}/testdata/statements/{name}.txt",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with(dropped)).collect();
+            assert_eq!(reader(&lines), None, "{name}");
+            assert_eq!(bank_document::recognize(&lines, file), None, "{name}");
+        }
     }
 
     #[test]
