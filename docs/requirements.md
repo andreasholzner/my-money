@@ -29,9 +29,9 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-79 with US-85–US-89, and US-63, then US-9 and US-10                                          | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-79 with US-86–US-89, and US-63, then US-9 and US-10                                          | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
-| 4    | US-55–US-62, US-69, US-82 | Securities: trades are rare now, so they come after the everyday accounts. |
+| 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
 ## Story index
 
@@ -612,7 +612,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want Minveo's documents recognized and filed, so my Minveo archive is in the app.
 
-**Notes:** 316 PDFs: monthly "Vermögensübersicht" (the depot's statements, US-82), trade notices, Minveo's fee notices, portfolio overviews, annual reports and depot statements (owner, 2026-12-22).
+**Notes:** 316 PDFs: monthly "Vermögensübersicht" (the depot's statements, US-82), trade notices, Minveo's fee notices, portfolio overviews, annual reports and depot statements (owner, 2026-12-22). Done together with US-82, in step 4: KMyMoney holds only the owner's savings into Minveo, not its transactions, so the depot's documents are best recognized when its statements are imported (owner, 2026-12-23).
 
 ### US-86 — Recognize DKB's credit card statements
 
