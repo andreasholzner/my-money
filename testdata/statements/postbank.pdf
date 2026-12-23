@@ -1,0 +1,58 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 1252 >>
+stream
+BT /F1 9 Tf
+1 0 0 1 40 800 Tm (Kontoauszug) Tj
+1 0 0 1 40 789 Tm (Herr) Tj
+1 0 0 1 40 778 Tm (Max Mustermann) Tj
+1 0 0 1 40 767 Tm (Musterstr. 1) Tj
+1 0 0 1 40 756 Tm (83278 Traunstein) Tj
+1 0 0 1 40 745 Tm (Datum 07.02.2007) Tj
+1 0 0 1 40 734 Tm (IBAN) Tj
+1 0 0 1 40 723 Tm (BIC) Tj
+1 0 0 1 40 712 Tm (Kontonummer) Tj
+1 0 0 1 40 701 Tm (DE12 7001 0080 0123 4567 89) Tj
+1 0 0 1 40 690 Tm (PBNKDEFF) Tj
+1 0 0 1 40 679 Tm (0 123 456 789) Tj
+1 0 0 1 40 668 Tm (Auszug 2) Tj
+1 0 0 1 40 657 Tm (Blatt) Tj
+1 0 0 1 40 646 Tm (Anlagen 0) Tj
+1 0 0 1 40 635 Tm (1 von 2) Tj
+1 0 0 1 40 624 Tm (www.postbank.de) Tj
+1 0 0 1 40 613 Tm (Alter Kontostand Euro                1.234,56 +) Tj
+1 0 0 1 40 602 Tm (Zahlungseingänge Euro                1.000,00 +) Tj
+1 0 0 1 40 591 Tm (Zahlungsausgänge Euro                  100,00 -) Tj
+1 0 0 1 40 580 Tm (Neuer Kontostand Euro                2.134,56 +) Tj
+1 0 0 1 40 569 Tm (Buch Wert PN-Nummer Vorgang/Buchungsinformation Umsatz in EUR) Tj
+1 0 0 1 40 558 Tm (11.01. 11.01.    3912 Lastschrift                                                  100,00 -) Tj
+1 0 0 1 40 547 Tm (DB PERSONENVERKEHR GMBH) Tj
+1 0 0 1 40 536 Tm (24.01. 24.01.    3550 Gutschrift                                                 1.000,00 +) Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000338 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1641
+%%EOF

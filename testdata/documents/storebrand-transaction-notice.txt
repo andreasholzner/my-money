@@ -1,0 +1,15 @@
+Vår dato Vår referanse Side
+01.02.2023 1 av 1
+Deres dato Deres referanse
+Storebrand Livsforsikring AS
+Hovedkontor: Professor Kohts vei 9, 1366 Lysaker, Postboks 500, 1327 Lysaker, Telefon 915 08 880 www.storebrand.no
+Max Mustermann
+Storgata 1
+9008 TROMSØ
+Aktørkontonr:
+Avtalenr: 1234567.2
+7654321
+Kvittering egen pensjonskonto
+Utførte transaksjoner
+Kursdato Transaksjoner Antall andeler Basiskurs Beløp (kr)
+31.01.2023 Tegning ved fondsbytte Storebrand Ekstra Offensiv Indeks 8,22930757 1917,3375 15 778,36

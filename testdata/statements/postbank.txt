@@ -1,0 +1,25 @@
+Kontoauszug
+Herr
+Max Mustermann
+Musterstr. 1
+83278 Traunstein
+Datum 07.02.2007
+IBAN
+BIC
+Kontonummer
+DE12 7001 0080 0123 4567 89
+PBNKDEFF
+0 123 456 789
+Auszug 2
+Blatt
+Anlagen 0
+1 von 2
+www.postbank.de
+Alter Kontostand Euro                1.234,56 +
+Zahlungseingänge Euro                1.000,00 +
+Zahlungsausgänge Euro                  100,00 -
+Neuer Kontostand Euro                2.134,56 +
+Buch Wert PN-Nummer Vorgang/Buchungsinformation Umsatz in EUR
+11.01. 11.01.    3912 Lastschrift                                                  100,00 -
+DB PERSONENVERKEHR GMBH
+24.01. 24.01.    3550 Gutschrift                                                 1.000,00 +

@@ -1,0 +1,20 @@
+Seite 1 von 2
+Bank of Scotland - Niederlassung Berlin • Karl-Liebknecht-Str. 5 • 10178 Berlin
+Bank of Scotland • 10886 Berlin
+Herrn
+Max Mustermann
+Musterstraße 1
+80331 München
+Datum: 31.12.2015
+Auszugsnummer: 2015-1
+Alter Saldo: 1.012,34 EUR
+Neuer Saldo: 1.020,00 EUR
+Tagesgeld
+IBAN: DE 1250 2205 0000 0012 3456
+BIC: BOFSDEF1XXX
+KONTOAUSZUG
+Buchungstag Wertstellung Beschreibung Belastungen Gutschriften
+31.12.2015 31.12.2015 Zinsen vor Steuern 7,66
+Gesamtsummen in Euro: 0,00 7,66
+*** RECHNUNGSABSCHLUSS ***
+Der Abschlusssaldo für dieses Konto beträgt per 31.12.2015 1.020,00 Haben

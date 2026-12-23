@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-79 with US-89, and US-63, then US-9 and US-10                                                 | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-79, and US-63, then US-9 and US-10                                                            | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -129,7 +129,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-86](#us-86--recognize-dkbs-credit-card-statements)        | 🚫    | Recognize DKB's credit card statements       | [Statements](#statements)         |
 | [US-87](#us-87--recognize-hypovereinsbanks-documents)         | ✅    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
 | [US-88](#us-88--recognize-1822direkts-documents)              | ✅    | Recognize 1822direkt's documents             | [Statements](#statements)         |
-| [US-89](#us-89--recognize-the-documents-of-the-small-senders) | 📋    | Recognize the documents of the small senders | [Statements](#statements)         |
+| [US-89](#us-89--recognize-the-documents-of-the-small-senders) | ✅    | Recognize the documents of the small senders | [Statements](#statements)         |
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
 
 ### Maintaining this file
@@ -647,9 +647,19 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 ### US-89 — Recognize the documents of the small senders
 
-**Planned 📋** — As the owner, I want the documents of BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot recognized and filed, so their archive is in the app too.
+**Done ✅** — As the owner, I want the documents of BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot recognized and filed, so their archive is in the app too.
 
-**Notes:** About 110 PDFs together: BHW 30, Union Investment 22, Bank of Scotland 22, ATB 18, Storebrand 10, Postbank 7, Wüstenrot 3. One story for all seven, after the large senders, with at least one sample per sender (owner, 2026-12-22).
+**Acceptance criteria:** checked as US-18 and US-21 are: by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per sender; and by a run over the owner's folders of the seven senders.
+- The statements are recognized (US-79), each under the bank's name as KMyMoney has it (BHW Bausparkasse, Bank of Scotland, ATB, Wüstenrot), or as the bank names itself where KMyMoney has none (Postbank):
+  - BHW's yearly statements of the Bausparvertrag: from the day of its "Umsatzverlauf seit dem …" to its "Kontostand per …", the opening balance its "Saldovortrag", issued on the date on a line of its own ("31. Dezember 2021").
+  - Bank of Scotland's yearly statements of the Tagesgeld account: of the year of their "Auszugsnummer: 2013-1" up to their "Datum", the opening balance their "Alter Saldo", issued on their "Datum".
+  - ATB's lists of the account's transactions ("Kontobewegungen"), its only statements: from their "Startdatum" to their "Enddatum", the opening balance their "Anfangssaldo", issued on their "Datum"; they print no IBAN, so they are filed by the account's number alone (US-79).
+  - Postbank's statements of the Girokonto: they print no period, only their "Datum", which they end on and are issued on, so they have no start, as an account's first statement has none (US-18); the opening balance their "Alter Kontostand".
+  - Wüstenrot's yearly statements of the Bausparvertrag, inside its yearly letter: from the day of their opening "Guthaben" to that of "Ihr Guthaben", issued in the month they are dated ("Im Januar 2020"), on its first day.
+- The other documents of the seven are bank documents (US-21), under the account they name where the app reads one (Union Investment's depot by its "UnionDepot" number; the one ATB account a tax summary names), else under the bank; each dated as it is written, else by its file's name (US-79): BHW's letters by their "Datum"; Bank of Scotland's terms by their "Stand:"; Union Investment's by the month they are dated ("Im Februar 2023"), else by a date written out on a line of its own ("31. Dezember 2022"), as a line of digits alone may be a birth date; Storebrand's by their "Vår dato". Tax summaries are of the year they cover; depot reports, transaction notices, terms and letters as the other banks' are.
+- `check statements` files every statement it reads under its account in KMyMoney, BHW Dispo maXX, Bank of Scotland, ATB and Victoria Bauspar, by their IBANs or numbers there; Postbank's statements wait to be filed until the owner gives Postbank Girokonto its number in KMyMoney (US-79); `check documents` lists every other PDF of the seven, and nothing is filed wrong.
+
+**Notes:** About 110 PDFs together: BHW 30, Union Investment 22, Bank of Scotland 22, ATB 18, Storebrand 10, Postbank 7, Wüstenrot 3. One story for all seven, after the large senders, with at least one sample per sender (owner, 2026-12-22). Decided while building it, for the owner to confirm (2026-12-23): ATB's two lists of transactions are its statements, though the first runs over two years and overlaps the second; its list of both accounts from 2010 is left to file. Postbank's statements are of no period but the day they end on. Wüstenrot's yearly letter of 2022 holds only the tax summary, which prints its year apart from its heading, and is left to file. BHW's yearly statements of 2019 and 2020, its tax summary and four more PDFs cannot be read by the PDF reader; BHW's letters are under the bank, as the contract number they print is not that of the account in KMyMoney; one names the owner's account at ING Diba, as the one it debits, and is left to file, as documents naming two banks are. Union Investment's yearly letters on the Riester contract are letters under the depot, as is every document naming the UnionDepot. Storebrand's documents are under the bank, as KMyMoney has no account for the pension. The forms of all seven, the owner's own letters to them and the terms printing no date are left to file. The owner's letters to BHW naming the new account at N26, and a Minveo form naming the old one at ING Diba, were filed as N26's and ING Diba's letters, or would have been: N26 and ING Diba are now told by how they name themselves, "N26 Bank AG", "ING-DiBa AG" and the like, and their own documents are filed as before.
 
 ### US-81 — Import BHW statements
 

@@ -190,6 +190,15 @@ impl Document {
         self.iban.as_deref().unwrap_or_default()
     }
 
+    /// What tells a statement's account: its IBAN, or its number where it
+    /// prints none (US-79).
+    fn account_key(&self) -> Option<&str> {
+        self.iban
+            .as_deref()
+            .filter(|iban| !iban.is_empty())
+            .or(self.number.as_deref())
+    }
+
     /// Its period, as recognized or filed.
     fn period(&self) -> Period {
         Period {
@@ -342,7 +351,8 @@ pub async fn first_waiting_like(
 ) -> sqlx::Result<Option<Placed>> {
     let mut waiting = to_file(ledger).await?;
     waiting.retain(|placed| {
-        placed.document.is_read_statement() && placed.document.iban == statement.iban
+        placed.document.is_read_statement()
+            && placed.document.account_key() == statement.account_key()
     });
     Ok(waiting.into_iter().min_by(|a, b| {
         let key = |placed: &Placed| {

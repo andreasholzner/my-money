@@ -1,0 +1,24 @@
+Herr Max Mustermann
+Musterstrasse 1
+80331 Muenchen
+Deutschland
+Spareinlagen, die bei der Amsterdam Trade Bank N.V. gehalten werden, fallen unter die Niederländische Einlagensicherung. Mehr
+Informationen finden Sie unter http://www.atbank.de/Ueber-uns/Einlagensicherung/.
+Amsterdam Trade Bank N.V Phone +31 (0) 20 5209 209 Chamber of Commerce 1/1
+P.O. Box 16628 Fax +31 (0) 20 5209 219 Amsterdam 33260432
+1001 RC Amsterdam E-mail info@atbank.nl NL8034.23.548.B01
+The Netherlands Web www.atbank.nl BIC ATBANL2A
+Kontobewegungen
+Kontonummer: 9001-123456-100
+Startdatum: 01.01.2018
+Enddatum: 31.12.2018
+Art: Alle Kontobewegungen
+Anfangssaldo 2.000,00 EUR
+Endsaldo 2.007,53 EUR
+Datum: 03.05.2019
+Buchungsdatum Valutadatum Art Verwendungszweck Betrag Kontostand
+31.12.2018 31.12.2018 Haben Interest 6,53 EUR 2.007,53 EUR
+29.11.2018 29.11.2018 Haben Max Mustermann
+DE34500105170123456789
+9001-123456-100
+1,00 EUR 2.001,00 EUR

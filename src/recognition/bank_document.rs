@@ -1,7 +1,8 @@
 //! Recognizing a bank document (US-21): any other document of DNB, N26,
-//! DKB, ING Diba (US-84), HypoVereinsbank (US-87) or 1822direkt (US-88)
-//! than a statement, by its bank, the account it names if any, its date and
-//! its type. What it says is not read, only what files it.
+//! DKB, ING Diba (US-84), HypoVereinsbank (US-87), 1822direkt (US-88) or
+//! one of the small senders (US-89) than a statement, by its bank, the
+//! account it names if any, its date and its type. What it says is not
+//! read, only what files it.
 
 use std::sync::LazyLock;
 
@@ -38,7 +39,7 @@ pub fn recognize(lines: &[&str], file: &str) -> Option<BankDocument> {
     if looks_like_a_statement(lines) {
         return None;
     }
-    let document_type = document_type(lines);
+    let document_type = document_type(bank, lines);
     let date = match document_type {
         DocumentType::TaxSummary => year_end(lines).or_else(|| written_on(bank, lines)),
         DocumentType::DepotReport => written_on(bank, lines).or_else(|| depot_date(lines)),
@@ -64,9 +65,19 @@ fn bank(lines: &[&str]) -> Option<Bank> {
             Bank::Dnb,
             &["DNB Bank ASA", "dnb.no", "DNB Asset Management"][..],
         ),
-        (Bank::N26, &["N26 Bank"][..]),
+        // Not "N26 Bank" alone, as letters to other banks name the
+        // owner's account there.
+        (
+            Bank::N26,
+            &["N26 Bank AG", "N26 Bank SE", "N26 Bank GmbH"][..],
+        ),
         (Bank::Dkb, &["Deutsche Kreditbank", "DKB AG", "dkb.de"][..]),
-        (Bank::IngDiba, &["ING-DiBa", "ING-DIBA AG"][..]),
+        // Not "ING-DiBa" alone, as forms for other banks name the owner's
+        // account there; its own information names it in running text.
+        (
+            Bank::IngDiba,
+            &["ING-DiBa AG", "ING-DIBA AG", "der ING-DiBa", "Die ING-DiBa"][..],
+        ),
         (Bank::Hvb, &["UniCredit Bank AG", "www.hvb.de"][..]),
         (
             Bank::Direkt1822,
@@ -77,6 +88,32 @@ fn bank(lines: &[&str]) -> Option<Bank> {
                 "Frankfurter Sparkasse mbH",
             ][..],
         ),
+        // As senders print themselves, not as a form names its addressee.
+        (
+            Bank::Bhw,
+            &[
+                "BHW Bausparkasse AG · 31781 Hameln",
+                "BHW Bausparkasse AG, Zentrale",
+            ][..],
+        ),
+        (
+            Bank::UnionInvestment,
+            &[
+                "Union Investment Service Bank AG ·",
+                "Union Investment Privatfonds GmbH ·",
+            ][..],
+        ),
+        (
+            Bank::BankOfScotland,
+            &[
+                "Bank of Scotland - Niederlassung Berlin",
+                "Bank of Scotland • 10886 Berlin",
+            ][..],
+        ),
+        (Bank::Atb, &["Amsterdam Trade Bank N.V"][..]),
+        (Bank::Storebrand, &["Storebrand Livsforsikring AS"][..]),
+        (Bank::Postbank, &["Deutsche Postbank AG"][..]),
+        (Bank::Wuestenrot, &["Wüstenrot Bausparkasse AG"][..]),
     ]
     .into_iter()
     .filter(|(_, marks)| has(marks))
@@ -102,6 +139,12 @@ fn looks_like_a_statement(lines: &[&str]) -> bool {
             // 1822direkt's, in both its layouts.
             || l.starts_with("1822direkt-MEGA")
             || l.starts_with("1822direkt Monatlicher")
+            // The small senders' (US-89).
+            || l.starts_with("Umsatzverlauf seit dem")
+            || l.starts_with("Auszugsnummer:")
+            || *l == "Kontobewegungen"
+            || *l == "PBNKDEFF"
+            || *l == "Bauspar-IBAN:"
     }) || lines.windows(2).any(|pair| {
         // ING Diba's: "Girokonto Nummer 0123456789", then "Kontoauszug
         // Februar 2021".
@@ -110,13 +153,35 @@ fn looks_like_a_statement(lines: &[&str]) -> bool {
     })
 }
 
+/// ATB's tax summary's heading, "Jahressteuerbescheinigung 2013": other
+/// banks' documents mention theirs only in passing.
+static ATB_TAX_SUMMARY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^Jahressteuerbescheinigung \d{4}$").expect("a valid pattern"));
+
 /// What the document is about, by the first of its marks found: a line
 /// that starts with one, for the marks a document's heading has, else
-/// anywhere in it.
-fn document_type(lines: &[&str]) -> DocumentType {
+/// anywhere in it. The marks of one sender's documents only count for
+/// that sender's.
+fn document_type(bank: Bank, lines: &[&str]) -> DocumentType {
     use DocumentType::*;
     let headed = |marks: &[&str]| lines.iter().any(|l| marks.iter().any(|m| l.starts_with(m)));
     let anywhere = |marks: &[&str]| lines.iter().any(|l| marks.iter().any(|m| l.contains(m)));
+    // Union Investment's yearly papers of the depot begin with the
+    // explanation of the tax summary among them.
+    if bank == Bank::UnionInvestment && anywhere(&["Jahresabschluss-Unterlagen für Ihr UnionDepot"])
+    {
+        return DepotReport;
+    }
+    // Bank of Scotland's terms, by their titles: a line of them may start
+    // with "Steuerbescheinigung".
+    if bank == Bank::BankOfScotland
+        && lines.iter().any(|l| {
+            ["Bedingungen Tagesgeldkonto", "Grundlegende Informationen"].contains(l)
+                || l.starts_with("Sonderbedingungen für die Teilnahme am Onlinebanking")
+        })
+    {
+        return TermsAndConditions;
+    }
     if headed(&[
         "Årsoppgave",
         "ÅRSOPPGAVE",
@@ -125,7 +190,8 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Steuerbescheinigung",
         "Erläuterungen zur Steuerbescheinigung",
         "Erträgnisaufstellung für",
-    ]) {
+    ]) || bank == Bank::Atb && lines.iter().any(|l| ATB_TAX_SUMMARY.is_match(l))
+    {
         TaxSummary
     } else if headed(&[
         "Entgeltaufstellung",
@@ -137,7 +203,7 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Information über die jährlichen Kosten",
     ]) {
         FeeStatement
-    } else if headed(&[
+    } else if (headed(&[
         "Halvårsoppgave",
         "Fondsoversikt pr.",
         "ENDRINGSMELDING NR.",
@@ -146,7 +212,8 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Vedlagt følger halvårsrapport",
         "Jahresdepotauszug",
         "Depotauszug per",
-    ]) && !headed(&["Transaksjonskvittering"])
+    ]) || bank == Bank::Storebrand && anywhere(&["oversikt over pensjonsbeholdningen"]))
+        && !headed(&["Transaksjonskvittering"])
     {
         DepotReport
     } else if headed(&[
@@ -163,6 +230,9 @@ fn document_type(lines: &[&str]) -> DocumentType {
         "Ertragsgutschrift",
         "Ertragsthesaurierung",
         "*** Storno ***",
+        // Storebrand's.
+        "Kvittering egen pensjonskonto",
+        "Bekreftelse ved fondsbytte",
     ]) || lines.contains(&"Vorabpauschale")
     {
         // ING Diba's settlement of the tax on a fund's gains is headed
@@ -249,6 +319,11 @@ const DATE: &str = r"(\d{1,2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\. ?\p{L}+ 
 /// 2007", or on a line of their own, "20. Oktober 2017", whichever comes
 /// first; else by the month they were written in, "Frankfurt, November
 /// 2008", as its first day.
+/// Of the small senders (US-89): BHW's by the date under the label "Datum";
+/// Union Investment's and Wüstenrot's by the month, "Im Februar 2023", as
+/// its first day, else by the first line that is a date written out, "31.
+/// Dezember 2022"; Bank of Scotland's by their "Stand: 03.11.2009" or as written in
+/// Berlin, "Berlin, 02.01.2014"; Storebrand's by the date under "Vår dato".
 fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
     static LABELLED: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         patterns(&[
@@ -286,6 +361,9 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
                 })
             });
     }
+    if let Some(dated) = small_sender_written_on(bank, lines) {
+        return dated;
+    }
     if bank == Bank::Hvb {
         return lines
             .iter()
@@ -296,14 +374,70 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
     let found = lines.iter().find_map(|line| {
         let mut patterns = dated.iter().chain(match bank {
             Bank::Dnb => DNB.iter(),
-            // HypoVereinsbank's and 1822direkt's are dated above.
-            Bank::N26 | Bank::Dkb | Bank::IngDiba | Bank::Hvb | Bank::Direkt1822 => [].iter(),
+            // HypoVereinsbank's, 1822direkt's and some small senders' are
+            // dated above.
+            Bank::N26
+            | Bank::Dkb
+            | Bank::IngDiba
+            | Bank::Hvb
+            | Bank::Direkt1822
+            | Bank::Bhw
+            | Bank::UnionInvestment
+            | Bank::BankOfScotland
+            | Bank::Atb
+            | Bank::Storebrand
+            | Bank::Postbank
+            | Bank::Wuestenrot => [].iter(),
         });
         patterns
             .find_map(|pattern| pattern.captures(line))
             .and_then(|captures| iso_date(&captures[1]))
     });
     found.or_else(|| vps_date(lines))
+}
+
+/// The day a small sender's document was written, for those dated
+/// otherwise than by [`written_on`]'s labels: `None` for the others,
+/// `Some(None)` for one that prints no such date.
+fn small_sender_written_on(bank: Bank, lines: &[&str]) -> Option<Option<String>> {
+    // Written out: a line of digits alone may be a birth date.
+    static WRITTEN_OUT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(\d{1,2}\. \p{L}+ \d{4})$").expect("a valid pattern"));
+    static IN_MONTH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^Im (\p{L}+) (\d{4})$").expect("a valid pattern"));
+    static BANK_OF_SCOTLAND: LazyLock<Vec<Regex>> =
+        LazyLock::new(|| patterns(&[&format!(r"^Stand: {DATE}$"), &format!(r"\bBerlin, {DATE}$")]));
+    // The first date to start a line among the few after `label`, as the
+    // values of a block of labels follow them.
+    let under = |label: &str| {
+        let at = lines.iter().position(|l| l.starts_with(label))?;
+        lines
+            .iter()
+            .skip(at + 1)
+            .take(6)
+            .find_map(|line| iso_date(line.split_whitespace().next()?))
+    };
+    Some(match bank {
+        Bank::Bhw => under("Datum"),
+        Bank::Storebrand => under("Vår dato"),
+        Bank::UnionInvestment | Bank::Wuestenrot => lines
+            .iter()
+            .find_map(|line| {
+                let captures = IN_MONTH.captures(line)?;
+                let (first, _) = month_days(&captures[1], &captures[2])?;
+                Some(first.to_string())
+            })
+            .or_else(|| {
+                lines
+                    .iter()
+                    .find_map(|line| iso_date(&WRITTEN_OUT.captures(line)?[1]))
+            }),
+        Bank::BankOfScotland => lines.iter().find_map(|line| {
+            let captures = BANK_OF_SCOTLAND.iter().find_map(|p| p.captures(line))?;
+            iso_date(&captures[1])
+        }),
+        _ => return None,
+    })
 }
 
 /// The day the name of a document's file gives: at its end, as ING Diba
@@ -375,11 +509,12 @@ fn vps_date(lines: &[&str]) -> Option<String> {
 /// The last day of the year a tax summary covers: "Årsoppgave for 2022",
 /// "ÅRSOPPGAVE 2023", "Års- og realisasjonsoppgave pr. 31.12.2024",
 /// "für das Kalenderjahr 2016", "Erträgnisaufstellung für das Jahr 2021",
-/// and "für den Zeitraum 01.01.2022 - 11.11.2022" for a year not whole.
+/// "Jahressteuerbescheinigung 2013", and "für den Zeitraum 01.01.2022 -
+/// 11.11.2022" or "für den Zeitraum vom 01.01.2022 bis 31.12.2022".
 fn year_end(lines: &[&str]) -> Option<String> {
     static YEAR: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"^(?:Årsoppgave(?: for| verdipapirer)?|ÅRSOPPGAVE|BEHOLDNINGSOPPGAVE) (\d{4})\b|^Års- og realisasjonsoppgave pr\. \d{2}\.\d{2}\.(\d{4})|Kalenderjahr (\d{4})\b|Erträgnisaufstellung für das Jahr (\d{4})\b|für den Zeitraum \d{2}\.\d{2}\.(\d{4}) - ",
+            r"^(?:Årsoppgave(?: for| verdipapirer)?|ÅRSOPPGAVE|BEHOLDNINGSOPPGAVE) (\d{4})\b|^Års- og realisasjonsoppgave pr\. \d{2}\.\d{2}\.(\d{4})|Kalenderjahr (\d{4})\b|Erträgnisaufstellung für das Jahr (\d{4})\b|für den Zeitraum (?:vom )?\d{2}\.\d{2}\.(\d{4}) (?:-|bis) |^(?:Jahres)?[Ss]teuerbescheinigung (\d{4})$",
         )
         .expect("a valid pattern")
     });
@@ -445,8 +580,16 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
     static OWN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)deres konto\s*:\s*(\d{4}\.\d{2}\.\d{5})\b").expect("a valid pattern")
     });
-    if bank == Bank::IngDiba {
-        return ing_diba_account(lines);
+    match bank {
+        Bank::IngDiba => return ing_diba_account(lines),
+        Bank::UnionInvestment => return union_depot(lines),
+        Bank::Atb => return atb_account(lines),
+        // The accounts their letters name are not those KMyMoney has, or
+        // not the owner's: BHW's name its contract and the account it debits.
+        Bank::Bhw | Bank::BankOfScotland | Bank::Storebrand | Bank::Postbank | Bank::Wuestenrot => {
+            return None;
+        }
+        Bank::Dnb | Bank::N26 | Bank::Dkb | Bank::Hvb | Bank::Direkt1822 => {}
     }
     if bank == Bank::Dnb
         && let Some(own) = lines.iter().find_map(|line| OWN.captures(line))
@@ -468,8 +611,8 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
                     iban: None,
                 })
                 .collect(),
-            // ING Diba's are read before, by ing_diba_account.
-            Bank::N26 | Bank::Dkb | Bank::IngDiba | Bank::Hvb | Bank::Direkt1822 => IBAN
+            // ING Diba's and the small senders' are read before.
+            _ => IBAN
                 .captures_iter(line)
                 .map(|c| AccountNumber {
                     number: c[1].to_string(),
@@ -486,6 +629,39 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
     }
     match <[_; 1]>::try_from(numbers) {
         Ok([only]) => Some(only),
+        Err(_) => None,
+    }
+}
+
+/// The depot a Union Investment document is about: "UnionDepot: 12345678",
+/// not the Riester contract within it, "1234567801".
+fn union_depot(lines: &[&str]) -> Option<AccountNumber> {
+    static DEPOT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\bUnionDepot:? (\d{8})\b").expect("a valid pattern"));
+    let depot = lines.iter().find_map(|line| DEPOT.captures(line))?;
+    Some(AccountNumber {
+        number: depot[1].to_string(),
+        iban: None,
+    })
+}
+
+/// The account an ATB document is about: the only one it names,
+/// "9001-123456-100", as KMyMoney has it, without its dashes.
+fn atb_account(lines: &[&str]) -> Option<AccountNumber> {
+    static NUMBER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\b(\d{4})-(\d{6})-(\d{3})\b").expect("a valid pattern"));
+    let mut numbers: Vec<String> = lines
+        .iter()
+        .flat_map(|line| NUMBER.captures_iter(line))
+        .map(|c| format!("{}{}{}", &c[1], &c[2], &c[3]))
+        .collect();
+    numbers.sort();
+    numbers.dedup();
+    match <[_; 1]>::try_from(numbers) {
+        Ok([only]) => Some(AccountNumber {
+            number: only,
+            iban: None,
+        }),
         Err(_) => None,
     }
 }
@@ -572,6 +748,57 @@ mod tests {
                 "Jahressteuerbescheinigung_20230306.pdf"
             ),
             Some(("2022-12-31".into(), DocumentType::TaxSummary))
+        );
+    }
+
+    #[test]
+    fn a_letter_naming_the_owners_n26_account_is_no_document_of_n26() {
+        let lines = [
+            "BHW Bausparkasse AG",
+            "31781 Hameln",
+            "Zudem bitte ich sie meine Bankverbindung bei der N26 Bank zu ändern.",
+        ];
+        assert_eq!(recognize(&lines, "2022-11-11 Umzug.pdf"), None);
+    }
+
+    #[test]
+    fn a_letter_naming_the_owners_account_at_another_bank_is_left_to_file() {
+        let lines = [
+            "BHW Bausparkasse AG · 31781 Hameln",
+            "Datum",
+            "27.12.2019",
+            "IBAN: DE34 5001 0517 0123 4567 89",
+            "ING-DiBa AG, Frankfurt",
+        ];
+        assert_eq!(recognize(&lines, "x.pdf"), None);
+    }
+
+    #[test]
+    fn a_form_for_a_bank_the_app_does_not_know_naming_ing_diba_is_no_document_of_it() {
+        let lines = [
+            "Änderung des Referenzkontos",
+            "IBAN",
+            "INGDDEFFXXX",
+            "ING-DiBa",
+            "N26 Bank",
+        ];
+        assert_eq!(
+            recognize(&lines, "2022-09-14 Änderung Referenzkonto.pdf"),
+            None
+        );
+    }
+
+    #[test]
+    fn union_investments_papers_are_dated_by_their_month_not_by_a_birth_date() {
+        let lines = [
+            "Union Investment Privatfonds GmbH · 60621 Frankfurt am Main",
+            "Im Februar 2024",
+            "Geburtsdatum",
+            "08.12.1970",
+        ];
+        assert_eq!(
+            recognize(&lines, "x.pdf").map(|read| read.date),
+            Some("2024-02-01".into())
         );
     }
 

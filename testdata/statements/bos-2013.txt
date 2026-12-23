@@ -1,0 +1,18 @@
+Datum: 31.12.2013
+Auszugsnummer: 2013-1
+Alter Saldo:          1.000,00
+Bank of Scotland • 10886 Berlin Neuer Saldo:          1.012,34
+Herrn
+Max Mustermann Tagesgeld
+Musterstraße 1 Kontonummer: 00123456
+80331 München Bankleitzahl:   502 205 00
+IBAN: DE 1250 2205 0000 0012 3456
+BIC: BOFSDEF1XXX
+KONTOAUSZUG
+Buchungstag Wertstellung Beschreibung Belastungen Gutschriften
+31.12.2013 31.12.2013 Zinsen vor Steuern           12,34
+Gesamtsummen in Euro:               0,00              12,34
+*** RECHNUNGSABSCHLUSS ***
+Der Abschlusssaldo für dieses Konto beträgt per 31.12.2013          1.012,34 Haben
+Bank of Scotland - Niederlassung Berlin • Karl-Liebknecht-Str. 5 • 10178 Berlin
+Seite 1 von 1

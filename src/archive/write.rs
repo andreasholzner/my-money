@@ -33,6 +33,7 @@ impl<'a> Read<'a> {
                 kind: "statement",
                 bank: statement.bank.name(),
                 number: Some(&statement.number),
+                // Empty where it prints none: it is filed by its number (US-79).
                 iban: Some(&statement.iban),
                 period: Some(&statement.period),
                 date: None,
@@ -54,11 +55,19 @@ impl<'a> Read<'a> {
         }
     }
 
-    /// Where it goes in the archive: a statement by its bank, IBAN and
-    /// period, a bank document by its bank, the number it names and its date.
+    /// Where it goes in the archive: a statement by its bank, IBAN (or its
+    /// number, if it prints none) and period, a bank document by its bank,
+    /// the number it names and its date.
     fn place(&self) -> String {
         match self.period {
-            Some(period) => statement_path(self.bank, self.iban.unwrap_or_default(), period),
+            Some(period) => statement_path(
+                self.bank,
+                self.iban
+                    .filter(|iban| !iban.is_empty())
+                    .or(self.number)
+                    .unwrap_or_default(),
+                period,
+            ),
             None => bank_document_path(
                 self.bank,
                 self.number,
@@ -211,9 +220,10 @@ async fn already_there(
     sha256: &[u8],
     statement: Option<&Statement>,
 ) -> anyhow::Result<Option<Placed>> {
+    // A statement printing no IBAN is of the account by its number.
     let (iban, start, end) = match statement {
         Some(statement) => (
-            Some(statement.iban.as_str()),
+            Some(statement.account_key()),
             statement.period.start.as_deref(),
             Some(statement.period.end.as_str()),
         ),
@@ -221,7 +231,8 @@ async fn already_there(
     };
     let id: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM document WHERE sha256 = ? \
-            OR (iban = ? AND ifnull(period_start, '') = ifnull(?, '') AND period_end = ?) \
+            OR (kind = 'statement' AND (CASE iban WHEN '' THEN number ELSE iban END) = ? \
+                AND ifnull(period_start, '') = ifnull(?, '') AND period_end = ?) \
          ORDER BY sha256 = ? DESC LIMIT 1",
     )
     .bind(sha256)

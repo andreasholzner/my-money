@@ -220,7 +220,8 @@ async fn new_account(
         bank: document.bank.as_deref(),
         currency: &opening.currency,
         number: document.number.as_deref(),
-        iban: document.iban.as_deref(),
+        // Empty for a statement that prints none (US-79).
+        iban: document.iban.as_deref().filter(|iban| !iban.is_empty()),
         opening: day_before.as_deref().map(|day| (day, opening.amount)),
     };
     Ok(crate::account_number::make(ledger, new)
@@ -251,7 +252,7 @@ async fn under_account(
     // refused there as here.
     let number = AccountNumber {
         number: document.number.clone(),
-        iban: document.iban.clone(),
+        iban: document.iban.clone().filter(|iban| !iban.is_empty()),
     };
     Ok(crate::account_number::give(ledger, account.id, number)
         .await?

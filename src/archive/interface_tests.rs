@@ -363,6 +363,131 @@ async fn documents_of_1822direkt_are_placed_under_its_tagesgeld_account_by_iban_
 }
 
 #[tokio::test]
+async fn statements_of_the_small_senders_are_placed_by_iban_or_by_number_where_they_print_none() {
+    let mut accounts = accounts();
+    // As KMyMoney has them: BHW's by its IBAN, ATB's by its number alone.
+    accounts.push(crate::history::Account {
+        iban: Some("DE12254102001234567801".into()),
+        ..crate::test_app::account("BHW Dispo maXX", "BHW Bausparkasse", None)
+    });
+    accounts.push(crate::test_app::account(
+        "ATB",
+        "ATB",
+        Some("9001123456100"),
+    ));
+    // KMyMoney has neither a bank nor a number for it.
+    accounts.push(crate::history::Account {
+        bank: None,
+        ..crate::test_app::account("Postbank Girokonto", "", None)
+    });
+    let (ledger, data) = ledger(accounts).await;
+    let bhw = account(&ledger, "BHW Dispo maXX").await;
+    let atb = account(&ledger, "ATB").await;
+
+    let mut places = Vec::new();
+    for (file, bytes) in [
+        ("BHW_Jahreskontoauszug_2021.pdf", sample("bhw-2021")),
+        ("transactions_2018.pdf", sample("atb-transactions")),
+        ("kontoauszug_08.02.2007.pdf", sample("postbank")),
+    ] {
+        places.push(placed(upload(&ledger, file, &bytes).await).place);
+    }
+
+    assert_eq!(
+        places,
+        vec![
+            Where::Filed {
+                filing: statement(
+                    "BHW Bausparkasse",
+                    Some("BHW Dispo maXX"),
+                    "2021-01-01",
+                    "2021-12-31"
+                ),
+                account: Some(bhw),
+            },
+            Where::Filed {
+                filing: statement("ATB", Some("ATB"), "2018-01-01", "2018-12-31"),
+                account: Some(atb),
+            },
+            // Until the owner gives the account its number in KMyMoney.
+            Where::ToFile {
+                read: Some(ReadDocument {
+                    bank: "Postbank".into(),
+                    number: "0123456789".into(),
+                    kind: Kind::Statement(Period {
+                        start: None,
+                        end: "2007-02-07".into(),
+                    }),
+                }),
+                was: None,
+            },
+        ]
+    );
+    // By its number, as it prints no IBAN.
+    assert!(
+        files(&data).contains(&"ATB/9001123456100/2018-01-01_2018-12-31.pdf".to_string()),
+        "{:?}",
+        files(&data)
+    );
+    // The same statement again is already there, by its number.
+    let mut again = sample("atb-transactions");
+    again.extend_from_slice(b"\n% uploaded again\n");
+    assert!(matches!(
+        upload(&ledger, "again.pdf", &again).await,
+        Recorded::AlreadyThere(_)
+    ));
+    ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn documents_of_the_small_senders_are_placed_under_the_depot_they_name_or_the_bank() {
+    let mut accounts = accounts();
+    accounts.push(crate::history::Account {
+        depot: true,
+        ..crate::test_app::account("UniProfiRente", "Union Investment", Some("12345678"))
+    });
+    let (ledger, _data) = ledger(accounts).await;
+    let depot = account(&ledger, "UniProfiRente").await;
+
+    let mut places = Vec::new();
+    for (file, bytes) in [
+        (
+            "2023-01-12 Jahresdepotauszug 2022 - UnionDepot 12345678.pdf",
+            document_sample("union-depot-report"),
+        ),
+        (
+            "2024-01-15 Beholdningsoversikt.pdf",
+            document_sample("storebrand-depot-report"),
+        ),
+    ] {
+        places.push(placed(upload(&ledger, file, &bytes).await).place);
+    }
+
+    assert_eq!(
+        places,
+        vec![
+            Where::Filed {
+                filing: Filing {
+                    bank: "Union Investment".into(),
+                    account: Some("UniProfiRente".into()),
+                    kind: Kind::bank_document("2022-12-31", Some(DocumentType::DepotReport)),
+                },
+                account: Some(depot),
+            },
+            Where::Filed {
+                filing: Filing {
+                    bank: "Storebrand".into(),
+                    account: None,
+                    kind: Kind::bank_document("2024-01-04", Some(DocumentType::DepotReport)),
+                },
+                account: None,
+            },
+        ]
+    );
+    ledger.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn an_upload_is_already_there_as_the_same_bytes_or_statement_a_bank_document_only_as_its_bytes()
  {
     let (ledger, data) = ledger(accounts()).await;

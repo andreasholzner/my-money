@@ -40,7 +40,16 @@ pub fn clean(bank: Bank, statement_text: &str) -> String {
         Bank::N26 => n26(&lines),
         Bank::Dkb => dkb(&lines),
         // No importer reads its statements yet (US-63): its first line.
-        Bank::IngDiba | Bank::Hvb | Bank::Direkt1822 => String::new(),
+        Bank::IngDiba
+        | Bank::Hvb
+        | Bank::Direkt1822
+        | Bank::Bhw
+        | Bank::UnionInvestment
+        | Bank::BankOfScotland
+        | Bank::Atb
+        | Bank::Storebrand
+        | Bank::Postbank
+        | Bank::Wuestenrot => String::new(),
     };
     match cleaned.split_whitespace().collect::<Vec<_>>().join(" ") {
         empty if empty.is_empty() => first.to_string(),

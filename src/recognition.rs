@@ -2,10 +2,12 @@
 //! which account and for which period, read from the text the PDF holds;
 //! or which bank's other document, of which account, date and type (US-21).
 //! Documents of DNB, N26, DKB (statements in both its layouts), ING Diba,
-//! HypoVereinsbank and 1822direkt (US-79, US-84, US-87, US-88); anything
-//! else is not recognized.
+//! HypoVereinsbank and 1822direkt (US-79, US-84, US-87, US-88), and of the
+//! small senders: BHW, Union Investment, Bank of Scotland, ATB, Storebrand,
+//! Postbank and Wüstenrot (US-89); anything else is not recognized.
 
 mod bank_document;
+mod small_senders;
 
 pub use bank_document::{AccountNumber, BankDocument};
 
@@ -18,6 +20,13 @@ pub enum Bank {
     IngDiba,
     Hvb,
     Direkt1822,
+    Bhw,
+    UnionInvestment,
+    BankOfScotland,
+    Atb,
+    Storebrand,
+    Postbank,
+    Wuestenrot,
 }
 
 /// A document, as recognized.
@@ -36,7 +45,8 @@ pub struct Statement {
     /// The account's number as the statement prints it, or its IBAN where it
     /// prints no other (N26).
     pub number: String,
-    /// The account's IBAN, without spaces.
+    /// The account's IBAN, without spaces; empty where the statement prints
+    /// none (ATB), which is then filed by its number alone (US-79).
     pub iban: String,
     pub period: Period,
     /// The balance the period starts from, with the account's currency: what
@@ -51,6 +61,17 @@ pub struct Statement {
 
 use my_money_types::{Money, Period};
 
+impl Statement {
+    /// What tells its account apart in the archive: its IBAN, or its
+    /// number where it prints none (US-79).
+    pub fn account_key(&self) -> &str {
+        match self.iban.as_str() {
+            "" => &self.number,
+            iban => iban,
+        }
+    }
+}
+
 impl Bank {
     /// Its recognizer and the recognizer's version, recorded with every
     /// document it recognizes: raised whenever what it reads of the bank's
@@ -63,6 +84,13 @@ impl Bank {
             Bank::IngDiba => "ing-diba-1",
             Bank::Hvb => "hvb-1",
             Bank::Direkt1822 => "1822direkt-1",
+            Bank::Bhw => "bhw-1",
+            Bank::UnionInvestment => "union-investment-1",
+            Bank::BankOfScotland => "bank-of-scotland-1",
+            Bank::Atb => "atb-1",
+            Bank::Storebrand => "storebrand-1",
+            Bank::Postbank => "postbank-1",
+            Bank::Wuestenrot => "wuestenrot-1",
         }
     }
 
@@ -75,6 +103,13 @@ impl Bank {
             Bank::IngDiba,
             Bank::Hvb,
             Bank::Direkt1822,
+            Bank::Bhw,
+            Bank::UnionInvestment,
+            Bank::BankOfScotland,
+            Bank::Atb,
+            Bank::Storebrand,
+            Bank::Postbank,
+            Bank::Wuestenrot,
         ]
         .into_iter()
         .find(|bank| bank.name() == name)
@@ -90,6 +125,14 @@ impl Bank {
             Bank::IngDiba => "ING Diba",
             Bank::Hvb => "HypoVereinsbank",
             Bank::Direkt1822 => "1822direkt",
+            Bank::Bhw => "BHW Bausparkasse",
+            Bank::UnionInvestment => "Union Investment",
+            Bank::BankOfScotland => "Bank of Scotland",
+            Bank::Atb => "ATB",
+            // KMyMoney names no bank for these.
+            Bank::Storebrand => "Storebrand",
+            Bank::Postbank => "Postbank",
+            Bank::Wuestenrot => "Wüstenrot",
         }
     }
 }
@@ -110,7 +153,8 @@ pub fn recognize(pdf: &[u8], file: &str) -> Option<Recognized> {
         .or_else(|| dkb(&lines))
         .or_else(|| ing_diba(&lines))
         .or_else(|| hvb(&lines))
-        .or_else(|| direkt1822(&lines));
+        .or_else(|| direkt1822(&lines))
+        .or_else(|| small_senders::statement(&lines));
     match statement {
         Some(statement) => Some(Recognized::Statement(statement)),
         None => bank_document::recognize(&lines, file).map(Recognized::BankDocument),
@@ -441,7 +485,7 @@ fn direkt1822(lines: &[&str]) -> Option<Statement> {
     if iban.len() != 22 || !iban.starts_with("DE") || iban[4..12] != *CODE {
         return None;
     }
-    let number = iban[12..].to_string();
+    let number = german_number(&iban)?;
     let (start, end, opening) = if let Some(period) = lines
         .iter()
         .find_map(|l| Some(l.split_once("Umsätze vom ")?.1))
@@ -476,6 +520,11 @@ fn direkt1822(lines: &[&str]) -> Option<Statement> {
         }),
         issued: end,
     })
+}
+
+/// The account's number a German IBAN holds: its last ten digits.
+fn german_number(iban: &str) -> Option<String> {
+    (iban.len() == 22 && iban.starts_with("DE")).then(|| iban[12..].to_string())
 }
 
 /// An amount 1822direkt prints after its sign: "+" or "H" for a credit, "-"
@@ -894,6 +943,88 @@ mod tests {
     }
 
     #[test]
+    fn statements_of_the_small_senders_are_recognized() {
+        let eur = |amount: i64| Some(money("EUR", amount));
+        // BHW's yearly statement of the Bausparvertrag.
+        assert_eq!(
+            recognize_statement(&sample("bhw-2021")),
+            Some(Statement {
+                bank: Bank::Bhw,
+                number: "1234567801".into(),
+                iban: "DE12254102001234567801".into(),
+                period: period("2021-01-01", "2021-12-31"),
+                opening: eur(1_234_56),
+                issued: "2021-12-31".into(),
+            })
+        );
+        // Bank of Scotland's, of the year of its number, with its number
+        // printed or not.
+        let tagesgeld = |period: Period, opening: i64, issued: &str| Statement {
+            bank: Bank::BankOfScotland,
+            number: "0000123456".into(),
+            iban: "DE12502205000000123456".into(),
+            period,
+            opening: Some(money("EUR", opening)),
+            issued: issued.into(),
+        };
+        assert_eq!(
+            recognize_statement(&sample("bos-2013")),
+            Some(tagesgeld(
+                period("2013-01-01", "2013-12-31"),
+                1_000_00,
+                "2013-12-31"
+            ))
+        );
+        assert_eq!(
+            recognize_statement(&sample("bos-2015")),
+            Some(tagesgeld(
+                period("2015-01-01", "2015-12-31"),
+                1_012_34,
+                "2015-12-31"
+            ))
+        );
+        // ATB's list of transactions, which prints no IBAN.
+        assert_eq!(
+            recognize_statement(&sample("atb-transactions")),
+            Some(Statement {
+                bank: Bank::Atb,
+                number: "9001123456100".into(),
+                iban: String::new(),
+                period: period("2018-01-01", "2018-12-31"),
+                opening: eur(2_000_00),
+                issued: "2019-05-03".into(),
+            })
+        );
+        // Postbank's prints no period, only the day it ends on.
+        assert_eq!(
+            recognize_statement(&sample("postbank")),
+            Some(Statement {
+                bank: Bank::Postbank,
+                number: "0123456789".into(),
+                iban: "DE12700100800123456789".into(),
+                period: Period {
+                    start: None,
+                    end: "2007-02-07".into()
+                },
+                opening: eur(1_234_56),
+                issued: "2007-02-07".into(),
+            })
+        );
+        // Wüstenrot's, inside its yearly letter, dated by the month.
+        assert_eq!(
+            recognize_statement(&sample("wuestenrot")),
+            Some(Statement {
+                bank: Bank::Wuestenrot,
+                number: "0123456789".into(),
+                iban: "DE12604200000123456789".into(),
+                period: period("2019-01-01", "2019-12-31"),
+                opening: eur(1_000_00),
+                issued: "2020-01-01".into(),
+            })
+        );
+    }
+
+    #[test]
     fn a_statement_is_issued_on_the_date_it_prints_or_else_on_its_periods_last_day() {
         let issued = |name: &str| recognize_statement(&sample(name)).map(|s| s.issued);
         // DNB's "Dato", N26's "Erstellt am", DKB's letter date.
@@ -1071,6 +1202,84 @@ mod tests {
             ),
             // Dated by the month it is written in, "Frankfurt, November 2008".
             ("1822-letter", Bank::Direkt1822, None, "2008-11-01", Letter),
+        ];
+        for (name, bank, account, date, document_type) in cases {
+            assert_eq!(
+                read_bank_document(name),
+                (bank, account, date.to_string(), document_type),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn bank_documents_of_the_small_senders_are_recognized() {
+        use DocumentType::*;
+        let some = |number: &str| Some(number.to_string());
+        let cases = [
+            // By its "Datum" above the letter; the account it debits is
+            // not the owner's at BHW.
+            ("bhw-letter", Bank::Bhw, None, "2019-12-27", Letter),
+            // Of the depot; its yearly papers begin with the tax summary's
+            // explanation, yet are a depot report.
+            (
+                "union-depot-report",
+                Bank::UnionInvestment,
+                some("12345678"),
+                "2022-12-31",
+                DepotReport,
+            ),
+            (
+                "union-tax-summary",
+                Bank::UnionInvestment,
+                some("12345678"),
+                "2022-12-31",
+                TaxSummary,
+            ),
+            // Dated by the month only.
+            (
+                "union-letter",
+                Bank::UnionInvestment,
+                some("12345678"),
+                "2023-02-01",
+                Letter,
+            ),
+            (
+                "bos-tax-summary",
+                Bank::BankOfScotland,
+                None,
+                "2013-12-31",
+                TaxSummary,
+            ),
+            (
+                "bos-terms",
+                Bank::BankOfScotland,
+                None,
+                "2009-11-03",
+                TermsAndConditions,
+            ),
+            // Of the one account it names.
+            (
+                "atb-tax-summary",
+                Bank::Atb,
+                some("9001123456100"),
+                "2016-12-31",
+                TaxSummary,
+            ),
+            (
+                "storebrand-depot-report",
+                Bank::Storebrand,
+                None,
+                "2024-01-04",
+                DepotReport,
+            ),
+            (
+                "storebrand-transaction-notice",
+                Bank::Storebrand,
+                None,
+                "2023-02-01",
+                TransactionNotice,
+            ),
         ];
         for (name, bank, account, date, document_type) in cases {
             assert_eq!(
