@@ -61,6 +61,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             put(account_number::correct),
         )
         .route(backup::LEDGER_PATH, get(backup::ledger_snapshot))
+        .route(backup::BEANCOUNT_PATH, get(backup::beancount))
         .route(backup::DOCUMENTS_PATH, get(backup::documents))
         .route(backup::DOCUMENT_ROUTE, get(backup::document))
         .route(backup::CONFIRMED_PATH, post(backup::confirm))

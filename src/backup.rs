@@ -24,6 +24,11 @@ pub const PATH_PREFIX: &str = "/api/backup/";
 /// A snapshot of the whole ledger.
 pub const LEDGER_PATH: &str = "/api/backup/ledger";
 
+/// The ledger as a beancount file (US-9), to keep in the backup folder
+/// beside the statement archive's documents, which it names by their paths
+/// under [`crate::beancount::ARCHIVE_FOLDER`].
+pub const BEANCOUNT_PATH: &str = "/api/backup/beancount";
+
 /// The list of every statement and bank document in the statement archive.
 pub const DOCUMENTS_PATH: &str = "/api/backup/documents";
 
@@ -72,6 +77,18 @@ async fn snapshot(ledger: &Ledger) -> anyhow::Result<Response> {
     let file = tokio::fs::File::open(&path).await?;
     drop(dir);
     stream(file, SNAPSHOT_CONTENT_TYPE).await
+}
+
+/// GET [`BEANCOUNT_PATH`]: the ledger as a beancount file, of one state of
+/// it, as UTF-8 text.
+pub async fn beancount(State(ledger): State<Ledger>) -> Response {
+    match crate::beancount::export(&ledger).await {
+        Ok(text) => ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response(),
+        Err(error) => {
+            tracing::error!("Exporting the ledger to beancount failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 /// `file` as the response's body, with its length, so the backup binary sees

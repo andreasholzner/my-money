@@ -112,6 +112,17 @@ impl Ledger {
         Ok(changed)
     }
 
+    /// Reads the ledger with no change coming between (see
+    /// [`Ledger::change`]): what `read` reads in several steps is of one
+    /// state of it, though it holds up the changes meanwhile.
+    pub async fn read_still<T>(
+        &self,
+        read: impl AsyncFnOnce(&Ledger) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let _one_at_a_time = self.changing.lock().await;
+        read(self).await
+    }
+
     pub(crate) fn pool(&self) -> &SqlitePool {
         &self.pool
     }

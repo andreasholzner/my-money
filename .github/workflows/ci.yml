@@ -62,6 +62,11 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy -p my-money-types -p my-money-ui --target wasm32-unknown-unknown --locked -- -D warnings
 
+      # beancount's own check, which the tests of the backup's beancount
+      # file run on it (US-9).
+      - name: Install beancount
+        run: pipx install beancount==3.2.3
+
       # `cargo test`, instrumented. cargo-llvm-cov skips doctests on stable;
       # the workspace has none.
       - name: Tests

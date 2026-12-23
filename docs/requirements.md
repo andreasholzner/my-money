@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-9 and US-10                                                                                   | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-10                                                                                            | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -49,7 +49,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-6](#us-6--use-the-app-on-the-phone)                       | ✅    | Use the app on the phone                     | [Platform](#platform)             |
 | [US-7](#us-7--switch-between-german-and-norwegian)            | ✅    | Switch between German and Norwegian          | [Platform](#platform)             |
 | [US-8](#us-8--backup-endpoint)                                | ✅    | Backup endpoint                              | [Platform](#platform)             |
-| [US-9](#us-9--open-format-export-in-the-backup)               | 📋    | Open-format export in the backup             | [Platform](#platform)             |
+| [US-9](#us-9--open-format-export-in-the-backup)               | ✅    | Open-format export in the backup             | [Platform](#platform)             |
 | [US-10](#us-10--backup-binary-on-the-notebook)                | 📋    | Backup binary on the notebook                | [Platform](#platform)             |
 | [US-11](#us-11--things-to-do)                                 | ✅    | Things to do                                 | [Platform](#platform)             |
 | [US-12](#us-12--remind-of-an-overdue-backup)                  | ✅    | Remind of an overdue backup                  | [Platform](#platform)             |
@@ -223,7 +223,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-9 — Open-format export in the backup
 
-**Planned 📋** — As the owner, I want the backup to contain an export of the ledger in an open format, so my data stays readable without the app.
+**Done ✅** — As the owner, I want the backup to contain an export of the ledger in an open format, so my data stays readable without the app.
 
 **Acceptance criteria:** checked by an automated test that runs beancount's own check on a file made from dummy data.
 - The backup contains the ledger as one beancount file that beancount's own check accepts without errors.
@@ -233,7 +233,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 - All account names are German, the root accounts included. Names that beancount does not accept are converted the same way every time, and no two names end up the same.
 - Every statement and bank document is attached to its account on its date, by a path relative to the beancount file, so fava opens it from the backup folder. A bank document that belongs to no account goes on the bank's main account.
 
-**Notes:** The snapshot (US-8) is what a restore uses; the beancount file is the view without the app, opened with fava, so it need not hold what only the app knows, such as review state or which decisions were automatic. Securities appear only as money paid and received; holdings follow in US-69. Moved to the end of step 2, since the app is not used for real before then (owner, 2026-12-18).
+**Notes:** The snapshot (US-8) is what a restore uses; the beancount file is the view without the app, opened with fava, so it need not hold what only the app knows, such as review state or which decisions were automatic. Securities appear only as money paid and received; holdings follow in US-69. Moved to the end of step 2, since the app is not used for real before then (owner, 2026-12-18). A beancount transaction has one date: a transfer whose legs are booked on different days is two entries, one on each day, through an account for money in transit and tied by a link, so every balance assertion holds; an open transfer waits in that account too. The app's categories do not say income or spending: a top category goes with everything under it under income when most of its parts bring money in, otherwise under spending (owner, 2026-12-23). A category the app only proposes counts as not categorized. A bank document of no account goes on the bank itself, the account above the bank's accounts, among the debts if all of them are loans. A statement after a flagged one of its account has no assertion, as the ledger misses its balance from the flagged one on; a difference the owner accepted is booked against an equity account where it arises, so the assertions after it hold. Money paid for securities goes to the depot.
 
 **Decisions:** US-9 → [ADR-0005](adr/0005-backups-pulled-by-a-notebook-binary.md)
 
