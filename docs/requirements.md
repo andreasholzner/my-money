@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 2    | US-79, and US-63, then US-9 and US-10                                                            | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
+| 2    | US-63, then US-9 and US-10                                                                       | Statements: importing, reconciling, categorizing and transfers replace the manual work in KMyMoney, the biggest gain; KMyMoney can be retired after it. The backup comes last in the step: the app is used for real only from then on, and only then does the ledger hold what the beancount export maps. |
 | 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
@@ -119,7 +119,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-76](#us-76--net-worth-only-in-currencies-in-use)          | ✅    | Net worth only in currencies in use          | [Looking back](#looking-back)     |
 | [US-77](#us-77--reload-into-a-new-deployment)                 | ✅    | Reload into a new deployment                 | [Platform](#platform)             |
 | [US-78](#us-78--remind-of-commits-not-deployed)               | ✅    | Remind of commits not deployed               | [Platform](#platform)             |
-| [US-79](#us-79--recognize-documents-of-all-banks)             | 🚧    | Recognize documents of all banks             | [Statements](#statements)         |
+| [US-79](#us-79--recognize-documents-of-all-banks)             | ✅    | Recognize documents of all banks             | [Statements](#statements)         |
 | [US-80](#us-80--accounts-without-imported-statements)         | ✅    | Accounts without imported statements         | [Transfers](#transfers)           |
 | [US-81](#us-81--import-bhw-statements)                        | ⏳    | Import BHW statements                        | [Statements](#statements)         |
 | [US-82](#us-82--import-minveo-statements)                     | 📋    | Import Minveo statements                     | [Securities](#securities)         |
@@ -585,7 +585,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 ### US-79 — Recognize documents of all banks
 
-**In progress 🚧** — As the owner, I want the documents of all my banks, current and past, recognized and filed in the app, so all my bank-related documents are in one place.
+**Done ✅** — As the owner, I want the documents of all my banks, current and past, recognized and filed in the app, so all my bank-related documents are in one place.
 
 **Acceptance criteria:** what all senders share; each sender's documents are recognized by a story of its own (US-84 to US-89), checked as US-18 and US-21 are, on samples and by a run over the owner's folder.
 - Besides DNB, N26 and DKB, the app recognizes the documents of every bank a sender's story adds, under the bank's name as the ledger has it from KMyMoney (ING Diba, HypoVereinsbank, Minveo, …).
@@ -595,7 +595,7 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 - Bank documents of such a bank are recognized as in US-21, with the types found in the owner's folder; one that prints no date of its own is dated by the date in its file's name, as the bank's download names it ("Information_20161215.pdf") or as the owner named it ("2022-11-06 Selbstauskunft.pdf"); a tax summary is never dated so, as it belongs to the year it covers. A bank document the app does not recognize goes into the list of documents to file.
 - The local checks (`check statements`, `check documents`) cover the folders of every sender whose story is done.
 
-**Notes:** The owner's vision: every bank-related document in the app (owner, 2026-12-19). Split off from US-18, which recognizes only statements of DNB, N26 and DKB (owner, 2026-12-19). The owner's folder holds about 1,800 PDFs: by far most from ING Diba, Minveo, DKB, DNB, HypoVereinsbank and 1822direkt, then BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot; statements, credit card statements, annual tax summaries, depot reports and letters. Anything still unrecognized is filed by asking (US-19). The bank documents of DNB, N26 and DKB are US-21. Only filed here: checking old statements against the converted history is US-63. Tax papers and other documents not from a bank are not covered. Statements of the old banks are read as fully as in US-18, so US-63 imports them without reading anything new; one story per large sender, largest first, and one for the seven small senders together, with US-79 keeping what they share (owner, 2026-12-22).
+**Notes:** The owner's vision: every bank-related document in the app (owner, 2026-12-19). Split off from US-18, which recognizes only statements of DNB, N26 and DKB (owner, 2026-12-19). The owner's folder holds about 1,800 PDFs: by far most from ING Diba, Minveo, DKB, DNB, HypoVereinsbank and 1822direkt, then BHW, Union Investment, Bank of Scotland, ATB, Storebrand, Postbank and Wüstenrot; statements, credit card statements, annual tax summaries, depot reports and letters. Anything still unrecognized is filed by asking (US-19). The bank documents of DNB, N26 and DKB are US-21. Only filed here: checking old statements against the converted history is US-63. Tax papers and other documents not from a bank are not covered. Statements of the old banks are read as fully as in US-18, so US-63 imports them without reading anything new; one story per large sender, largest first, and one for the seven small senders together, with US-79 keeping what they share (owner, 2026-12-22). Done without Minveo's documents, which US-85 recognizes together with US-82 in step 4 (owner, 2026-12-23).
 
 ### US-84 — Recognize ING Diba's documents
 
@@ -1075,4 +1075,4 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 
 **Planned 📋** — As the owner, I want the Minveo depot's history from 2020 to its closing in 2025 imported from its monthly statements, so the robo-advisor's trades, fees and return are in the ledger and not only the money paid in and out.
 
-**Notes:** The owner's folder holds a "Vermögensübersicht" for every month from July 2020 to May 2025: a statement of the depot's cash account (Verrechnungskonto, with its own IBAN), with opening balance and every booking (buys, sells, distributions, deposits, Minveo's fee, DAB's charges), and the units and prices of every security at the month end. The units of each trade are in trade notices only for 2020–2021 and May 2024–May 2025; otherwise they come from the month-end differences, and from "Abgeschlossene Geschäfte" for 2023 and 2024. The documents are filed by US-79 first. A single exception to the cutover: these statements replace KMyMoney's Minveo history (deposits, payouts and the gain at closing) and the derived legs of US-80 (owner, 2026-12-20).
+**Notes:** The owner's folder holds a "Vermögensübersicht" for every month from July 2020 to May 2025: a statement of the depot's cash account (Verrechnungskonto, with its own IBAN), with opening balance and every booking (buys, sells, distributions, deposits, Minveo's fee, DAB's charges), and the units and prices of every security at the month end. The units of each trade are in trade notices only for 2020–2021 and May 2024–May 2025; otherwise they come from the month-end differences, and from "Abgeschlossene Geschäfte" for 2023 and 2024. The documents are filed by US-85, together with this story. A single exception to the cutover: these statements replace KMyMoney's Minveo history (deposits, payouts and the gain at closing) and the derived legs of US-80 (owner, 2026-12-20).
