@@ -13,3 +13,7 @@ The five triage roles map onto story states (⏳ Backlog, 📋 Planned, 🚫 De-
 ### Domain docs
 
 Single-context: one root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
+
+### Coding standards
+
+Writing or reviewing code, a migration above all: follow `CODING_STANDARDS.md`.
