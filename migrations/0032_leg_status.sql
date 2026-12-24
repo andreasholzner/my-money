@@ -7,6 +7,8 @@
 -- `not_transfer`, one the owner said is none. `transfer_to` stays with a
 -- leg matched or proposed: what is known of its other account outlives
 -- the status, and so does who said it (`transfer_to_derived`).
+-- The check held off while the column is filled in, as in 0031.
+PRAGMA ignore_check_constraints = ON;
 ALTER TABLE leg ADD COLUMN status TEXT NOT NULL DEFAULT 'plain'
     CHECK (status IN ('plain', 'history', 'matched', 'joined', 'proposed', 'open',
                       'not_transfer')
@@ -27,3 +29,5 @@ UPDATE leg SET status = (
         ELSE 'plain'
     END
     FROM txn WHERE txn.id = leg.txn_id);
+PRAGMA ignore_check_constraints = OFF;
+UPDATE leg SET status = status;
