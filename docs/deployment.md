@@ -328,8 +328,7 @@ my-money-backup [--config <file>]
 ```
 
 Its configuration is `~/.config/my-money/backup.toml` (or under `$XDG_CONFIG_HOME`), or the file
-`--config` names. It holds the API key, so the binary refuses it unless only its owner can read it
-(`chmod 600`):
+`--config` names:
 
 ```toml
 app     = "https://<app>.fly.dev"   # https://, or http:// only to this machine

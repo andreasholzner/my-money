@@ -67,21 +67,9 @@ pub fn default_config_path() -> anyhow::Result<PathBuf> {
 }
 
 impl Config {
-    /// Reads the file at `path`, which only its owner may read, as it holds
-    /// the API key.
+    /// Reads the file at `path`.
     pub fn read(path: &Path) -> anyhow::Result<Config> {
-        use std::os::unix::fs::PermissionsExt;
         let context = || format!("reading the configuration {}", path.display());
-        let mode = std::fs::metadata(path)
-            .with_context(context)?
-            .permissions()
-            .mode();
-        if mode & 0o077 != 0 {
-            bail!(
-                "{} holds the API key, but others may read it; chmod 600 it",
-                path.display()
-            );
-        }
         let text = std::fs::read_to_string(path).with_context(context)?;
         let folder = path.parent().unwrap_or(Path::new(""));
         let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -517,23 +505,6 @@ mod tests {
                 "{allowed}"
             );
         }
-    }
-
-    #[test]
-    fn a_configuration_others_can_read_is_refused_as_it_holds_the_api_key() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("backup.toml");
-        std::fs::write(&path, CONFIG).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-
-        let Err(refused) = Config::read(&path) else {
-            panic!("read")
-        };
-
-        assert!(format!("{refused:#}").contains("chmod 600"), "{refused:#}");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(Config::read(&path).is_ok());
     }
 
     /// Pulls from `served` into `folder`, as the binary does.
