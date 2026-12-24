@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 # exported (`export FLY_APP=…`): a plain shell variable does not reach a script.
 : "${FLY_APP:?export FLY_APP with the Fly app name}"
 
-for tool in fly jq; do
+for tool in fly jq cargo; do
     command -v "$tool" >/dev/null || { echo "Refusing to deploy: $tool is not installed." >&2; exit 1; }
 done
 
@@ -32,6 +32,18 @@ machines=$(grep -c . <<<"$listed" || true)
 if (( machines > 1 )); then
     echo "Refusing to deploy: $FLY_APP has $machines machines, and must have exactly one." >&2
     exit 1
+fi
+
+# This commit's migrations rehearsed on a copy of the deployed ledger,
+# pulled as the backup's snapshot with the backup binary's configuration
+# (docs/deployment.md): a migration that fails on the ledger's data refuses
+# the deploy here, instead of leaving a release that cannot boot. The first
+# deploy has no ledger to rehearse on.
+if (( machines > 0 )); then
+    cargo run --release --quiet --bin my-money-rehearse || {
+        echo "Refusing to deploy: the rehearsal of this commit's migrations failed (see above)." >&2
+        exit 1
+    }
 fi
 
 # A snapshot of the volume before every deploy: migrations run on boot, so

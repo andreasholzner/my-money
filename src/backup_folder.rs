@@ -178,6 +178,14 @@ pub fn pull(config: &Config) -> anyhow::Result<Pulled> {
     Ok(pulled)
 }
 
+/// Only the ledger's snapshot, into the file `to`: what a deploy rehearses
+/// its migrations on (see [`crate::rehearsal`]).
+pub fn pull_ledger(config: &Config, to: &Path) -> anyhow::Result<()> {
+    BackupRoutes::new(config)
+        .download(LEDGER_PATH, to, None)
+        .context("pulling the ledger's snapshot")
+}
+
 /// Every document the app lists, into `incoming`'s archive: from the
 /// previous backup in `folder` if it holds it whole, else downloaded.
 fn pull_documents(app: &BackupRoutes, folder: &Path, incoming: &Path) -> anyhow::Result<Pulled> {
@@ -702,6 +710,33 @@ mod tests {
 
         assert!(format!("{failed:#}").contains("500"), "{failed:#}");
         assert!(!folder.exists());
+        assert_eq!(
+            crate::backup::last_confirmed(&served.app.ledger)
+                .await
+                .unwrap(),
+            None
+        );
+        served.app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_rehearsal_pulls_the_ledger_alone_and_leaves_the_backup_folder_be() {
+        let served = served().await;
+        let disk = tempfile::tempdir().unwrap();
+        let config = Config {
+            app: served.url.clone(),
+            api_key: served.key.clone(),
+            folder: disk.path().join("my-money"),
+        };
+
+        let rehearsed = tokio::task::spawn_blocking(move || crate::rehearsal::rehearse(&config))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(rehearsed.after.is_some());
+        assert_eq!(rehearsed.before, rehearsed.after);
+        assert!(!disk.path().join("my-money").exists());
         assert_eq!(
             crate::backup::last_confirmed(&served.app.ledger)
                 .await

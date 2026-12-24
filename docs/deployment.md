@@ -177,8 +177,9 @@ more. `convert` drops the pairs and what was taken over, so run `take-over` agai
 ## On Fly.io
 
 - **Image** (`Dockerfile`): the static musl binary on Alpine, which adds only a shell and the
-  `sqlite3` CLI. It is built on Fly's remote builder with a pinned Rust version, so the notebook
-  needs `flyctl` and `jq` and nothing else.
+  `sqlite3` CLI. It is built on Fly's remote builder with a pinned Rust version. The notebook
+  needs `flyctl`, `jq` and the Rust toolchain, which builds the rehearsal of the migrations (below)
+  and the backup binary.
 - **Machine** (`fly.toml`): one `shared-cpu-1x` machine with 256 MB in `fra` (Frankfort). It is
   stopped when idle and started by the next request. Stopping sends `SIGTERM`: the server
   finishes the requests in flight and closes the ledger, so its WAL is folded into the database
@@ -238,6 +239,25 @@ scripts/deploy.sh
 It refuses to run with uncommitted changes, because `fly deploy` ships the directory as it is on
 disk. It also refuses to run with more than one machine. It snapshots the volume and waits for the
 snapshot before deploying, so an image can be rolled back past a migration it ran.
+
+Before the snapshot it rehearses the migrations: `my-money-rehearse` pulls a snapshot of the
+deployed ledger over the backup route and runs this commit's migrations on that copy, as the
+server does on boot. Then it checks that the migrated copy passes SQLite's integrity check and has
+no reference to a row that is not there. If any of this fails, the deploy is refused with the
+error, and the running release and its ledger are left as they were. A release that would fail its
+migrations on the real data is caught before it is shipped. The tests build their ledgers from
+nothing, so they never meet a migration with rows already in its tables. The rehearsal uses the
+backup binary's configuration ([below](#the-backup-binary-on-the-notebook-us-10)), its `app` and
+`api_key`; it does not touch the backup folder. It prints which migrations it ran and on which
+app, which must be `$FLY_APP`'s. The copy is kept in a private temporary folder and removed
+afterwards. The very first deploy has no ledger and skips it. To rehearse without deploying:
+
+```sh
+cargo run --release --bin my-money-rehearse [-- --config <file>]
+```
+
+It rehearses only the migrations: what the server does after them on boot, reading the archive's
+statements again, needs the archive, which the copy does not have.
 
 ### Changing the password
 
