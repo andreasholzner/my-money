@@ -307,7 +307,7 @@ backup is pulled may be missing from it; the next backup has them. The ledger's 
 in the machine's temp directory, not on the volume, so that needs room for one copy of the
 ledger; without it the snapshot fails with a 500.
 
-A logged-in browser can open them, but the binary uses the API key, sent as
+A logged-in browser can open them, but the backup binary (below) uses the API key, sent as
 `Authorization: Bearer <key>`: it needs no code from the phone and opens only these routes
 (and the conversion's, below).
 Make it on the settings screen (menu ☰ → *Einstellungen*). It is shown once, so copy it into
@@ -317,6 +317,113 @@ one: do that if the notebook is lost. To check a key by hand:
 ```sh
 curl -fsS -H "Authorization: Bearer $KEY" "https://$FLY_APP.fly.dev/api/backup/documents"
 ```
+
+### The backup binary on the notebook (US-10)
+
+`my-money-backup` pulls the whole backup into a folder on the notebook, which borg backs up. It is
+built with the app (`cargo build --release`; then `target/release/my-money-backup`):
+
+```text
+my-money-backup [--config <file>]
+```
+
+Its configuration is `~/.config/my-money/backup.toml` (or under `$XDG_CONFIG_HOME`), or the file
+`--config` names. It holds the API key, so the binary refuses it unless only its owner can read it
+(`chmod 600`):
+
+```toml
+app     = "https://<app>.fly.dev"   # https://, or http:// only to this machine
+api_key = "<the key from the settings screen>"
+folder  = "/run/media/<owner>/<disk>/my-money"
+```
+
+A relative folder is taken from the configuration's folder, `~/` from the home folder. A setting
+the binary does not know is refused. The folder is laid out as the app's data directory, with the
+beancount file (US-9) beside, so fava opens it there (`fava ledger.beancount`) and a restore copies
+it as it is:
+
+```text
+ledger.db          the ledger's snapshot
+ledger.beancount   the ledger as a beancount file
+archive/…          every statement and bank document
+```
+
+A run builds the new backup in `.<name>.incoming` beside the folder and swaps the two in one step
+(on a disk that cannot, such as vfat or exFAT, in two renames by way of `.<name>.previous`, which the
+next run puts back if a run stopped between them) once everything has arrived whole, each download as long as its `Content-Length` and each document
+as large as the list says. Until then the previous backup is untouched; afterwards the folder holds
+exactly the new one, so a document removed in the app is gone from it, and anything else put in
+the folder is too. borg keeps the older states. A document the previous backup holds at the same
+path with the same size is hard-linked over (copied where the disk has no hard links) rather than
+downloaded again. So the folder's parent must exist and be on the same disk: the folder is a folder
+of its own on the disk, not the disk's mount point. If the parent is missing, as when the disk is
+not mounted, the run fails without pulling anything.
+
+Once the new backup is in place, and before the previous one is deleted, the binary tells the app (`POST /api/backup/confirmed`), which
+shows the moment in the settings and reminds of a backup older than 90 days (US-12). A successful
+run prints nothing. A failed one tells the app nothing, leaves the previous backup as it was, says
+what failed on stderr and ends with an error status, so cron mails it, for example:
+
+```text
+MAILTO=<owner>
+30 12 * * *  $HOME/bin/my-money-backup && borg create … /run/media/<owner>/<disk>/my-money
+```
+
+### Restoring from the backup (US-10)
+
+For when the volume and its snapshots are lost, or the app moves to a fresh Fly app: the backup
+folder (restored by borg if need be) copied onto a fresh volume. The ledger holds the second
+factor, the sessions, the recovery codes and the API key's hash, so the login and the phone's
+codes work as before, the backup binary goes on with the same key, and only the password, a Fly
+secret, is not in the backup.
+
+Into a **fresh app**, first set it up as in "First-time setup" above, the same password secret
+included: `scripts/deploy.sh` makes a machine `M` on an empty volume `V`. Into the **existing app**,
+`M` is its machine and `V` its volume:
+
+```sh
+fly machines list --app "$FLY_APP"; fly volumes list --app "$FLY_APP"    # → M, V
+```
+
+Then make a fresh volume and move the machine onto it, with a placeholder command, so no server
+opens a ledger on the volume while it is filled, and with auto-stop off, since neither sftp nor ssh
+counts as traffic. `--detach`, because nothing listens yet for the health check:
+
+```sh
+du -sh /path/to/my-money      # the volume needs twice this, the backup and its tar, in whole GB → N
+fly volumes create data --size N --region fra --app "$FLY_APP"                                      # → V2
+fly machine clone M --attach-volume V2:/data --override-cmd "sleep 86400" --detach --app "$FLY_APP" # → M2
+fly machine update M2 --autostop=off --skip-health-checks --app "$FLY_APP"
+fly machine destroy M --force --app "$FLY_APP"
+tar -C /path/to/my-money -cf ~/restore.tar ledger.db archive
+fly ssh sftp put ~/restore.tar /data/restore.tar --app "$FLY_APP"
+fly ssh console --app "$FLY_APP"
+```
+
+If `clone` complains about zones, add `--volume-requires-unique-zone=false`. Inside the ssh
+session:
+
+```sh
+rm -rf /data/restore && mkdir /data/restore && tar -xf /data/restore.tar -C /data/restore
+sqlite3 /data/restore/ledger.db 'PRAGMA integrity_check; SELECT count(*) FROM txn; SELECT count(*) FROM document;'
+# "ok" and a count; only then:
+rm -rf /data/ledger.db* /data/archive
+mv /data/restore/ledger.db /data/restore/archive /data/ && rm -rf /data/restore /data/restore.tar
+```
+
+Every step before the `mv` can be repeated. `scripts/deploy.sh` then brings back the server and
+auto-stop from `fly.toml`, and snapshots the restored volume. Check, as after a deployment, that the
+start page shows the ledger's creation date of before; log in with the password and a code from the
+phone; and look through the overview and the statement archive. Then, and only then:
+
+```sh
+fly volumes destroy V --app "$FLY_APP"
+rm ~/restore.tar
+```
+
+An automated test does the same with a pulled backup on the notebook: it copies `ledger.db` and
+`archive/` into an empty data directory, and the app opened on it serves the same ledger and
+documents to the same login.
 
 ### Converting the history from KMyMoney (US-13 to US-15)
 

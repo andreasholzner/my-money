@@ -42,6 +42,9 @@ qrcode        = { version = "0.15", default-features = false, features = ["svg"]
 # streamed from there.
 tempfile   = "3"
 tokio-util = { version = "0.7", features = ["io"] }
+# The backup binary (US-10): the new backup folder swapped in for the old
+# one in one step, so a run never leaves half of each.
+rustix = { version = "1", features = ["fs"] }
 
 # The conversion from KMyMoney (US-13 to US-15), the command on the notebook:
 # its gzipped XML file, the category mapping in TOML, and the converted

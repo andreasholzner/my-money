@@ -50,7 +50,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-7](#us-7--switch-between-german-and-norwegian)            | ✅    | Switch between German and Norwegian          | [Platform](#platform)             |
 | [US-8](#us-8--backup-endpoint)                                | ✅    | Backup endpoint                              | [Platform](#platform)             |
 | [US-9](#us-9--open-format-export-in-the-backup)               | ✅    | Open-format export in the backup             | [Platform](#platform)             |
-| [US-10](#us-10--backup-binary-on-the-notebook)                | 📋    | Backup binary on the notebook                | [Platform](#platform)             |
+| [US-10](#us-10--backup-binary-on-the-notebook)                | 🚧    | Backup binary on the notebook                | [Platform](#platform)             |
 | [US-11](#us-11--things-to-do)                                 | ✅    | Things to do                                 | [Platform](#platform)             |
 | [US-12](#us-12--remind-of-an-overdue-backup)                  | ✅    | Remind of an overdue backup                  | [Platform](#platform)             |
 | [US-13](#us-13--convert-kmymoney-accounts-and-transactions)   | ✅    | Convert KMyMoney accounts and transactions   | [History](#history)               |
@@ -239,7 +239,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 
 ### US-10 — Backup binary on the notebook
 
-**Planned 📋** — As the owner, I want a command-line program on my notebook that pulls the backup into a configured folder, so borg can back it up, by hand or from cron.
+**In progress 🚧** — As the owner, I want a command-line program on my notebook that pulls the backup into a configured folder, so borg can back it up, by hand or from cron.
 
 **Acceptance criteria:**
 - One command pulls the whole backup (the ledger's snapshot, the beancount file and the statement archive) into the configured folder. The app's address, the API key and the folder come from a configuration file.

@@ -12,7 +12,7 @@ use crate::history::{Account, History};
 use crate::ledger::Ledger;
 use crate::totp::{Secret, code_at, unix_now};
 
-const PASSWORD: &str = "correct horse battery staple";
+pub const PASSWORD: &str = "correct horse battery staple";
 const BOUNDARY: &str = "----my-money-test-boundary";
 
 /// The sample statement `name` of `testdata/statements`.

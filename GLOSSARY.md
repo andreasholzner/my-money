@@ -186,6 +186,12 @@ _German_: Sicherungsprogramm
 _Norwegian_: sikkerhetskopiprogram
 _Avoid_: Backup script, backup client, sync
 
+**Backup folder**:
+The folder on the notebook that the backup binary pulls into: it always holds exactly the latest complete backup, the ledger's snapshot, the beancount file and every statement and bank document, laid out so that it can be copied back onto the app's volume as it is. Older states are borg's.
+_German_: Sicherungsordner
+_Norwegian_: sikkerhetskopimappe
+_Avoid_: Target, backup directory, mirror
+
 **API key**:
 A secret the owner gives to one of their own programs, such as the backup binary, so it can do its job in the app without logging in. It opens only what such programs need, never the app itself. There is one at a time: the owner makes it in the app, sees it only once, and making a new one ends the old.
 _German_: API-Schlüssel
