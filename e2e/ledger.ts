@@ -30,13 +30,16 @@ export function fill(dbPath: string) {
     payee: number | null,
     legs: [number, number, string | null][],
     splits: [number, number, string][] = [],
+    // An account's opening balance in KMyMoney, as the conversion keeps it
+    // (US-50).
+    source: "history" | "opening" = "history",
   ) => {
     txn += 1;
     db.prepare("INSERT INTO txn (id, date, payee_id) VALUES (?, ?, ?)").run(txn, date, payee);
     for (const [account, amount, text] of legs) {
       db.prepare(
-        "INSERT INTO leg (txn_id, account_id, amount, statement_text, source) VALUES (?, ?, ?, ?, 'history')",
-      ).run(txn, account, amount, text);
+        "INSERT INTO leg (txn_id, account_id, amount, statement_text, source) VALUES (?, ?, ?, ?, ?)",
+      ).run(txn, account, amount, text, source);
     }
     for (const [category, amount, currency] of splits) {
       db.prepare(
@@ -60,20 +63,20 @@ export function fill(dbPath: string) {
       [1, -100_00, "NOK"],
     ],
   );
-  add("2020-01-01", null, [[n26, 1_000_00, null]]);
+  add("2020-01-01", null, [[n26, 1_000_00, null]], [], "opening");
   // 500 EUR at the bank's rate, 5,750 NOK on the other side.
   add("2020-05-02", null, [
     [n26, -500_00, "Überweisung an DNB"],
     [dnbCurrent, 5_750_00, "Overføring fra N26"],
   ]);
-  add("2020-01-01", null, [[dnbSavings, 10_000_00, null]]);
-  add("2020-01-01", null, [[cash, 20_00, null]]);
-  add("2004-12-30", null, [[oldSavings, 10_00, null]]);
+  add("2020-01-01", null, [[dnbSavings, 10_000_00, null]], [], "opening");
+  add("2020-01-01", null, [[cash, 20_00, null]], [], "opening");
+  add("2004-12-30", null, [[oldSavings, 10_00, null]], [], "opening");
   add("2005-01-10", null, [[oldSavings, -10_00, null]]);
   // A currency only a closed account is in (US-76).
   add("2008-03-01", null, [[oldDollars, 75_00, null]]);
   add("2009-06-30", null, [[oldDollars, -75_00, null]]);
-  add("2020-01-01", null, [[houseLoan, -2_000_000_00, null]]);
+  add("2020-01-01", null, [[houseLoan, -2_000_000_00, null]], [], "opening");
   db.exec("COMMIT");
   db.close();
 }

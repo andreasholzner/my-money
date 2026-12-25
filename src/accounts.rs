@@ -663,6 +663,7 @@ mod tests {
             legs,
             splits: vec![],
             trades: vec![],
+            opening: false,
         }
     }
 

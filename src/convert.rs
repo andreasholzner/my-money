@@ -238,6 +238,7 @@ fn convert_transaction(
         legs: Vec::new(),
         splits: Vec::new(),
         trades: Vec::new(),
+        opening: false,
     };
     for split in &transaction.splits {
         let account = accounts.get(&split.account)?;
@@ -290,8 +291,9 @@ fn convert_transaction(
                     currency: transaction.commodity.clone(),
                 });
             }
-            // The other side of an opening balance: the leg keeps the money.
-            AccountKind::Equity => {}
+            // The other side of an opening balance: the leg keeps the money,
+            // as an opening balance.
+            AccountKind::Equity => converted.opening = true,
             AccountKind::Investment => {
                 bail!(
                     "the transaction {id} moves money on the depot {:?}",
@@ -681,6 +683,27 @@ mod tests {
             ]
         );
         assert!(transfer.splits.is_empty());
+    }
+
+    #[test]
+    fn an_opening_balance_booked_against_equity_is_marked_as_one() {
+        let history = convert(&file(), &mapping()).unwrap().history;
+
+        let opening: Vec<(&str, i64)> = history
+            .transactions
+            .iter()
+            .filter(|t| t.opening)
+            .map(|t| {
+                (
+                    history.accounts[t.legs[0].account].name.as_str(),
+                    t.legs[0].amount,
+                )
+            })
+            .collect();
+        assert_eq!(
+            opening,
+            [("Altes Sparbuch", 1_000_00), ("Huslån", -2_000_000_00)]
+        );
     }
 
     #[test]

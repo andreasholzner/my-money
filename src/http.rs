@@ -45,6 +45,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(my_money_types::DEVICE_PATH, get(accounts::device))
         .route(my_money_types::OVERVIEW_PATH, get(accounts::overview))
         .route(
+            my_money_types::SPENDING_REPORT_PATH,
+            get(crate::report::spending),
+        )
+        .route(
             my_money_types::REPORTING_CURRENCY_PATH,
             put(crate::reporting_currency::switch),
         )
@@ -193,6 +197,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(auth::FLAGGED_PATH, get(spa_page))
         .route(auth::PAYEES_PATH, get(spa_page))
         .route(auth::CATEGORIES_PATH, get(spa_page))
+        .route(auth::SPENDING_REPORT_PATH, get(spa_page))
         .route(auth::REVIEW_PATH, get(spa_page))
         .route(auth::TRANSFERS_PATH, get(spa_page))
         .route(auth::OPEN_TRANSFERS_PATH, get(spa_page))
@@ -273,7 +278,7 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
 /// it: those a plain `GET` shows. Not the recovery codes, shown only once:
 /// switching would lose them. The app's screens too, see
 /// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 16] = [
+const SWITCHABLE_SCREENS: [&str; 17] = [
     "/",
     auth::LOGIN_PATH,
     auth::SETUP_PATH,
@@ -286,6 +291,7 @@ const SWITCHABLE_SCREENS: [&str; 16] = [
     auth::FLAGGED_PATH,
     auth::PAYEES_PATH,
     auth::CATEGORIES_PATH,
+    auth::SPENDING_REPORT_PATH,
     auth::REVIEW_PATH,
     auth::TRANSFERS_PATH,
     auth::OPEN_TRANSFERS_PATH,

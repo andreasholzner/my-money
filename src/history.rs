@@ -86,6 +86,11 @@ pub struct Transaction {
     pub legs: Vec<Leg>,
     pub splits: Vec<Split>,
     pub trades: Vec<Trade>,
+    /// An account's opening balance in KMyMoney, booked against its equity:
+    /// neither income nor spending (US-50). Its legs are kept as opening
+    /// balances, as that of an account made from its first statement.
+    #[serde(default)]
+    pub opening: bool,
 }
 
 /// What a transaction does to one of the owner's accounts, in its currency.

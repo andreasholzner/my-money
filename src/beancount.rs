@@ -524,16 +524,12 @@ fn category_names(data: &Data, names: &mut Names) -> HashMap<i64, String> {
         .iter()
         .map(|category| (category.id, category.parent_id))
         .collect();
-    let top = |mut id: i64| {
-        while let Some(Some(up)) = parent.get(&id) {
-            id = *up;
-        }
-        id
-    };
-    let mut leaning: HashMap<i64, i64> = HashMap::new();
-    for split in &data.splits {
-        *leaning.entry(top(split.category_id)).or_default() += split.amount.signum();
-    }
+    let income = crate::report::income_tops(
+        &parent,
+        data.splits
+            .iter()
+            .map(|split| (split.category_id, split.amount)),
+    );
     let mut full: HashMap<i64, String> = HashMap::new();
     let mut children: BTreeMap<Option<i64>, Vec<&Category>> = BTreeMap::new();
     for category in &data.categories {
@@ -547,7 +543,7 @@ fn category_names(data: &Data, names: &mut Names) -> HashMap<i64, String> {
     while let Some(category) = todo.pop() {
         let parent = match category.parent_id {
             Some(id) => full[&id].clone(),
-            None if leaning.get(&category.id).copied().unwrap_or(0) > 0 => INCOME.into(),
+            None if income.contains(&category.id) => INCOME.into(),
             None => EXPENSES.into(),
         };
         full.insert(category.id, names.unique(&parent, &category.name_de));
@@ -989,6 +985,7 @@ mod tests {
                     .into_iter()
                     .collect(),
                 trades: vec![],
+                opening: false,
             }
         }
 

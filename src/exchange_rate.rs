@@ -198,6 +198,65 @@ impl ExchangeRates {
                 day,
             })
     }
+
+    /// Fetches the rates of `currency` for every day from `from` through
+    /// `through` in one request, unless the ledger keeps all of those over:
+    /// for a report over many days (US-50), which then finds each kept.
+    /// Fails only when Norges Bank cannot be reached.
+    pub async fn prefetch(
+        &self,
+        ledger: &Ledger,
+        currency: &str,
+        from: Date,
+        through: Date,
+    ) -> Result<(), NoRate> {
+        let yesterday = OffsetDateTime::now_utc().date().previous_day();
+        let last_over = match yesterday {
+            Some(yesterday) if yesterday < through => yesterday,
+            _ => through,
+        };
+        if currency == "NOK" || last_over < from {
+            return Ok(());
+        }
+        let days = (last_over - from).whole_days() + 1;
+        let kept: Result<i64, anyhow::Error> = async {
+            Ok(sqlx::query_scalar(
+                "SELECT count(*) FROM exchange_rate WHERE currency = ? AND day BETWEEN ? AND ?",
+            )
+            .bind(currency)
+            .bind(from.format(DAY_FORMAT)?)
+            .bind(last_over.format(DAY_FORMAT)?)
+            .fetch_one(ledger.pool())
+            .await?)
+        }
+        .await;
+        match kept {
+            Ok(kept) if kept >= days => return Ok(()),
+            Ok(_) => {}
+            Err(error) => tracing::error!("Reading the rates of {currency} failed: {error:#}"),
+        }
+        let start = from - LOOK_BACK;
+        let source = Arc::clone(&self.source);
+        let asked = currency.to_string();
+        let fetched =
+            tokio::task::spawn_blocking(move || source.fetch(&asked, start, through)).await;
+        let mut published = match fetched {
+            Ok(Ok(published)) => published,
+            failed => {
+                tracing::warn!("Fetching the rates of {currency} failed: {failed:?}");
+                return Err(NoRate::Unreachable {
+                    currency: currency.to_string(),
+                    day: from,
+                });
+            }
+        };
+        published.retain(|(banking_day, _)| (start..=through).contains(banking_day));
+        published.sort_by_key(|(banking_day, _)| *banking_day);
+        if let Err(error) = keep(ledger, currency, start, through, &published).await {
+            tracing::error!("Keeping the rates of {currency} failed: {error:#}");
+        }
+        Ok(())
+    }
 }
 
 /// No source of rates: what [`ExchangeRates::without_source`] asks.

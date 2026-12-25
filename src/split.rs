@@ -948,6 +948,7 @@ mod tests {
                 currency: "NOK".into(),
             }],
             trades: Vec::new(),
+            opening: false,
         };
         let app = app_with(vec![bill("2024-10-31"), bill("2024-11-29")]).await;
         let payment = row(&app, -472_91).await;

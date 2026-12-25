@@ -64,48 +64,87 @@ pub async fn convert_all(
     currency: ReportingCurrency,
     day: Date,
 ) -> BTreeMap<String, i64> {
-    let mut reachable = true;
-    let mut rates: BTreeMap<String, Option<Rate>> = BTreeMap::new();
+    let mut converter = Converter::new(ledger, currency);
     let mut converted = BTreeMap::new();
     for money in amounts {
-        if money.amount == 0 || money.currency == currency.code() {
-            converted.insert(money.currency.clone(), money.amount);
-            continue;
+        if let Some(amount) = converter.convert(money.amount, &money.currency, day).await {
+            converted.insert(money.currency.clone(), amount);
         }
-        let mut rate_of = async |code: &str| -> Option<Rate> {
-            if let Some(rate) = rates.get(code) {
-                return *rate;
-            }
-            let rate = if reachable {
-                match ledger.exchange_rates().nok_per(ledger, code, day).await {
-                    Ok(rate) => Some(rate),
-                    Err(NoRate::Unreachable { .. }) => {
-                        reachable = false;
-                        None
-                    }
-                    Err(NoRate::NotPublished { .. }) => None,
-                }
-            } else {
-                ledger
-                    .exchange_rates()
-                    .kept_nok_per(ledger, code, day)
-                    .await
-            };
-            rates.insert(code.to_string(), rate);
-            rate
-        };
-        let (Some(from), Some(to)) = (
-            rate_of(&money.currency).await,
-            rate_of(currency.code()).await,
-        ) else {
-            continue;
-        };
-        converted.insert(
-            money.currency.clone(),
-            Rate::convert(money.amount, from, to),
-        );
     }
     converted
+}
+
+/// Converts amounts into the reporting currency for one look at a screen:
+/// each rate asked once, and once Norges Bank cannot be reached, only those
+/// the ledger keeps.
+pub struct Converter<'a> {
+    ledger: &'a Ledger,
+    currency: ReportingCurrency,
+    reachable: bool,
+    rates: BTreeMap<(String, Date), Option<Rate>>,
+}
+
+impl<'a> Converter<'a> {
+    /// A converter into `currency`, reading and keeping rates in `ledger`.
+    pub fn new(ledger: &'a Ledger, currency: ReportingCurrency) -> Converter<'a> {
+        Converter {
+            ledger,
+            currency,
+            reachable: true,
+            rates: BTreeMap::new(),
+        }
+    }
+
+    /// Has the rates of `code` and of the reporting currency for every day
+    /// from `from` through `through` fetched at once, for a report over them.
+    pub async fn prefetch(&mut self, code: &str, from: Date, through: Date) {
+        for code in [code, self.currency.code()] {
+            if !self.reachable {
+                return;
+            }
+            let fetched = self
+                .ledger
+                .exchange_rates()
+                .prefetch(self.ledger, code, from, through)
+                .await;
+            if fetched.is_err() {
+                self.reachable = false;
+            }
+        }
+    }
+
+    /// `amount` of the currency `code` in the reporting currency at the
+    /// rates of `day`; `None` if a rate is missing. An amount already in it,
+    /// or of zero, needs none.
+    pub async fn convert(&mut self, amount: i64, code: &str, day: Date) -> Option<i64> {
+        if amount == 0 || code == self.currency.code() {
+            return Some(amount);
+        }
+        let from = self.rate(code, day).await?;
+        let to = self.rate(self.currency.code(), day).await?;
+        Some(Rate::convert(amount, from, to))
+    }
+
+    async fn rate(&mut self, code: &str, day: Date) -> Option<Rate> {
+        if let Some(rate) = self.rates.get(&(code.to_string(), day)) {
+            return *rate;
+        }
+        let rates = self.ledger.exchange_rates();
+        let rate = if self.reachable {
+            match rates.nok_per(self.ledger, code, day).await {
+                Ok(rate) => Some(rate),
+                Err(NoRate::Unreachable { .. }) => {
+                    self.reachable = false;
+                    None
+                }
+                Err(NoRate::NotPublished { .. }) => None,
+            }
+        } else {
+            rates.kept_nok_per(self.ledger, code, day).await
+        };
+        self.rates.insert((code.to_string(), day), rate);
+        rate
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +198,7 @@ mod tests {
                         }],
                         splits: vec![],
                         trades: vec![],
+                        opening: false,
                     })
                     .collect(),
                 ..History::default()

@@ -311,6 +311,7 @@ mod tests {
                 })
                 .collect(),
             trades: Vec::new(),
+            opening: false,
         }
     }
 

@@ -1,11 +1,13 @@
 //! The start screen (US-70): every open account with its balance, grouped by
 //! bank, a loan under its bank (US-75), and the net worth in each currency
 //! an open account is in, or with the closed ones shown, any (US-76), and
-//! above it one total in the reporting currency (US-53).
+//! above it one total in the reporting currency (US-53); below it, this
+//! month's spending beside the months before (US-50).
 
 use dioxus::prelude::*;
 use my_money_types::Overview;
 
+use crate::report::SpendingThisMonth;
 use crate::{ReportingCurrencySwitch, Route, api, use_language, use_reporting_currency};
 
 #[component]
@@ -48,6 +50,7 @@ fn Accounts(overview: Overview) -> Element {
                 }
             }
         }
+        SpendingThisMonth {}
         for group in overview.groups.iter() {
             if show_closed() || group.accounts.iter().any(|account| !account.closed) {
                 section { class: "group",

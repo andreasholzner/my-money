@@ -498,6 +498,13 @@ pub(crate) const TRANSFER_TARGET: &str =
 /// list for SQL's `IN`: see [`LegStatus::in_transfer`].
 pub(crate) const IN_TRANSFER: &str = "('history', 'matched', 'joined')";
 
+/// The statuses of a leg that is income or spending, as a list for SQL's
+/// `IN`: nothing said of it, or said by the owner to be no transfer.
+pub(crate) const INCOME_OR_SPENDING: &str = "('plain', 'not_transfer')";
+
+/// A leg, a row `leg`, proposed as a transfer (US-47).
+pub(crate) const PROPOSED_TRANSFER: &str = "leg.status = 'proposed'";
+
 /// What says what the owner may do with a leg ([`may`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LegFacts {

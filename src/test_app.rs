@@ -93,6 +93,7 @@ pub fn history_with_bhw(balance: i64) -> History {
             }],
             splits: vec![],
             trades: vec![],
+            opening: false,
         }],
         ..history(accounts)
     }

@@ -63,6 +63,21 @@ pub async fn overview(currency: ReportingCurrency) -> Result<Overview, Failed> {
     get(&format!("{OVERVIEW_PATH}?{query}")).await
 }
 
+/// The report of income and spending per category (US-50) over `period`,
+/// in `currency`.
+pub async fn spending_report(
+    period: &my_money_types::ReportPeriod,
+    currency: ReportingCurrency,
+) -> Result<my_money_types::SpendingReport, Failed> {
+    let query = serde_urlencoded::to_string(my_money_types::ReportQuery {
+        from: period.from(),
+        through: period.through(),
+        currency,
+    })
+    .map_err(|_| Failed)?;
+    get(&format!("{}?{query}", my_money_types::SPENDING_REPORT_PATH)).await
+}
+
 /// Switches the device to the reporting currency `currency` (US-53).
 pub async fn switch_reporting_currency(currency: ReportingCurrency) -> Result<(), Failed> {
     let response = Request::put(REPORTING_CURRENCY_PATH)

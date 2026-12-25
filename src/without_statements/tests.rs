@@ -313,6 +313,7 @@ fn paid_in() -> Vec<Transaction> {
         legs: vec![leg(DNB, -1_000_00), leg(SPACE, 1_000_00)],
         splits: vec![],
         trades: vec![],
+        opening: false,
     }]
 }
 
@@ -470,6 +471,7 @@ async fn no_result_is_booked_within_the_history() {
         legs: vec![leg(SPACE, -400_00), leg(DNB, 400_00)],
         splits: vec![],
         trades: vec![],
+        opening: false,
     });
     let app = app_with(true, history).await;
     mark(&app, "N26 Space", true, None).await;

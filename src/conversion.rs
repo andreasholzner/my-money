@@ -301,12 +301,17 @@ async fn write(
         for leg in &transaction.legs {
             sqlx::query(
                 "INSERT INTO leg (txn_id, account_id, amount, statement_text, source) \
-                 VALUES (?, ?, ?, ?, 'history')",
+                 VALUES (?, ?, ?, ?, ?)",
             )
             .bind(txn)
             .bind(accounts[leg.account])
             .bind(leg.amount)
             .bind(&leg.statement_text)
+            .bind(if transaction.opening {
+                "opening"
+            } else {
+                "history"
+            })
             .execute(&mut *tx)
             .await?;
         }
@@ -524,6 +529,7 @@ mod tests {
                         currency: "NOK".into(),
                     }],
                     trades: vec![],
+                    opening: false,
                 },
                 Transaction {
                     date: "2024-02-01".into(),
@@ -542,6 +548,7 @@ mod tests {
                     ],
                     splits: vec![],
                     trades: vec![],
+                    opening: false,
                 },
                 Transaction {
                     date: "2024-03-01".into(),
@@ -560,6 +567,7 @@ mod tests {
                         amount: 200_00,
                         currency: "EUR".into(),
                     }],
+                    opening: false,
                 },
             ],
         }

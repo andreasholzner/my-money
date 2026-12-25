@@ -566,6 +566,7 @@ mod http_tests {
             }],
             splits: vec![],
             trades: vec![],
+            opening: false,
         };
         History {
             transactions: vec![
@@ -815,6 +816,7 @@ mod http_tests {
             }],
             splits: vec![],
             trades: vec![],
+            opening: false,
         });
         let app = app(&history).await;
         let january = sample("dnb-current");

@@ -294,3 +294,39 @@ body:has(.transactions) { max-width: 80rem; }
   .transactions .category { grid-column: 2; }
   .transactions .balance { grid-column: 3; }
 }
+
+/* The report of income and spending per category (US-50). */
+.period { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0.5rem 0 1rem; }
+.period-kind { display: inline-flex; }
+.period-kind button { padding: 0.4rem 0.9rem; border: 1px solid #888; background: #fff; }
+.period-kind button[aria-pressed="true"] { background: #333; color: #fff; }
+.period .step { display: inline-flex; align-items: center; gap: 0.5rem; }
+.period .step button { padding: 0.3rem 0.8rem; font-size: 1.1rem; }
+.period .period-name { min-width: 8rem; text-align: center; font-weight: bold; }
+.period .days { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.missing-rate { color: #a33; }
+.report-totals { display: grid; grid-template-columns: repeat(3, auto); gap: 0.5rem 2rem; justify-content: start; margin: 0 0 1rem; }
+.report-totals dt { color: #555; }
+.report-totals dd { margin: 0; font-size: 1.2rem; font-weight: bold; }
+.report-side h2 { margin-bottom: 0.25rem; }
+.report-categories ul { padding-left: 1.25rem; }
+.report-categories .line { display: flex; gap: 0.75rem; align-items: baseline; flex: 1; }
+.report-categories .line .name { flex: 1; }
+.report-categories .line .share { color: #555; min-width: 3rem; text-align: right; }
+.report-categories .line .amount { min-width: 8rem; text-align: right; white-space: nowrap; }
+.report-categories .leaf, .report-categories summary, .report-categories .without-category { display: flex; flex-wrap: wrap; padding: 0.5rem 0; border-bottom: 1px solid #eee; }
+.report-categories summary { cursor: pointer; list-style: none; }
+.report-categories summary::-webkit-details-marker { display: none; }
+.report-categories summary::before { content: "›"; display: inline-block; width: 1rem; color: #888; transition: transform 0.15s; }
+.report-categories details[open] > summary::before { transform: rotate(90deg); }
+.report-categories .leaf { padding-left: 1rem; }
+.report-categories .without-category { padding-left: 1rem; font-style: italic; }
+.report-categories .proposed { width: 100%; padding-left: 1rem; color: #555; font-size: 0.9rem; }
+.this-month .spent { display: inline-block; font-size: 1.4rem; font-weight: bold; margin: 0.25rem 0; }
+.this-month .average { color: #555; margin: 0.25rem 0; }
+@media (max-width: 40rem) {
+  .report-totals { grid-template-columns: 1fr; gap: 0.25rem; }
+  .report-totals > div { display: flex; justify-content: space-between; }
+  .report-categories .line .amount { min-width: 0; }
+  .report-categories .line .share { min-width: 2.5rem; }
+}

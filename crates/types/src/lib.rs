@@ -6,6 +6,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod report;
+pub use report::*;
+
 /// Where the SPA learns the device's language: the cookie that keeps it is
 /// out of the page's reach.
 pub const DEVICE_PATH: &str = "/api/device";

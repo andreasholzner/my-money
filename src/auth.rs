@@ -82,6 +82,9 @@ pub const FLAGGED_PATH: &str = "/flagged";
 pub const PAYEES_PATH: &str = "/payees";
 /// The categories (US-43), a screen of the single-page app.
 pub const CATEGORIES_PATH: &str = "/categories";
+/// The report of income and spending per category (US-50), a screen of the
+/// single-page app.
+pub const SPENDING_REPORT_PATH: &str = "/reports/spending";
 /// The transactions to review (US-40), a screen of the single-page app.
 pub const REVIEW_PATH: &str = "/review";
 /// The proposed transfers (US-47), a screen of the single-page app.

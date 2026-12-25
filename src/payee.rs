@@ -1346,6 +1346,7 @@ mod in_the_app {
                 }],
                 splits: Vec::new(),
                 trades: Vec::new(),
+                opening: false,
             }],
             ..History::default()
         })
@@ -1386,6 +1387,7 @@ mod in_the_app {
                     }],
                     splits: Vec::new(),
                     trades: Vec::new(),
+                    opening: false,
                 },
                 Transaction {
                     date: "2024-12-03".into(),
@@ -1397,6 +1399,7 @@ mod in_the_app {
                     }],
                     splits: Vec::new(),
                     trades: Vec::new(),
+                    opening: false,
                 },
             ],
             ..History::default()

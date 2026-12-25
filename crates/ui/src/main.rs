@@ -18,6 +18,7 @@ mod not_imported;
 mod overview;
 mod payees;
 mod read_again;
+mod report;
 mod review;
 mod settings;
 mod split;
@@ -35,6 +36,7 @@ use not_imported::NotImportedScreen;
 use overview::OverviewScreen;
 use payees::PayeesScreen;
 use read_again::ReadAgainScreen;
+use report::SpendingScreen;
 use review::ReviewScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
@@ -92,6 +94,9 @@ enum Route {
         /// The payees, to rename and merge (US-37).
         #[route("/payees")]
         PayeesScreen {},
+        /// Income and spending per category (US-50).
+        #[route("/reports/spending")]
+        SpendingScreen {},
         /// The categories, to create, change, merge and delete (US-43).
         #[route("/categories")]
         CategoriesScreen {},
@@ -264,6 +269,7 @@ fn Frame() -> Element {
                 nav { id: "menu",
                     Link { to: Route::UploadScreen {}, onclick: move |_| menu_open.set(false), {texts.upload} }
                     Link { to: Route::ArchiveScreen { account: String::new() }, onclick: move |_| menu_open.set(false), {texts.archive} }
+                    Link { to: Route::SpendingScreen {}, onclick: move |_| menu_open.set(false), {texts.spending_report} }
                     Link { to: Route::ReviewScreen {}, onclick: move |_| menu_open.set(false), {texts.review_title} }
                     Link { to: Route::PayeesScreen {}, onclick: move |_| menu_open.set(false), {texts.payees} }
                     Link { to: Route::CategoriesScreen {}, onclick: move |_| menu_open.set(false), {texts.categories} }

@@ -116,3 +116,22 @@ test("at phone width the header holds the menu button and the name, and the menu
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+// US-50 at phone width: the report fits the screen.
+test("at phone width the report fits the screen, its totals one below the other", async ({ page }) => {
+  await page.goto("/reports/spending");
+  await page.getByRole("button", { name: "Jahr" }).click();
+  for (let year = new Date().getFullYear(); year > 2020; year--) {
+    await page.getByRole("button", { name: "Zurück" }).click();
+  }
+  await expect(page.locator(".period-name")).toHaveText("2020");
+  await page.locator(".report-side.spending summary").first().click();
+  await expect(page.locator(".report-side.spending .line:visible")).toHaveCount(3);
+
+  const [income, spending] = await Promise.all(
+    [0, 1].map(async (i) => (await page.locator(".report-totals > div").nth(i).boundingBox())!),
+  );
+  expect(spending.y).toBeGreaterThan(income.y + income.height - 1);
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
