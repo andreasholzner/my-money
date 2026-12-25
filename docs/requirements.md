@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 3    | US-50–US-53 | Looking back: reports need the categorized transactions of step 2. |
+| 3    | US-53, then US-50–US-52 | Looking back: reports need the categorized transactions of step 2; the reporting currency comes first, so every report is in one currency from the start. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
 ## Story index
@@ -954,23 +954,57 @@ Decisions taken while building it, for the owner to confirm (2026-12-22): the le
 
 **Planned 📋** — As the owner, I want income and spending per category for a month, a year or a custom period, so I can see where my money went.
 
-**Notes:** Adds to the overview (US-70) this month's spending against the months before. A category's transactions count together with those of its subcategories, at every level, here and in US-51; moved here from US-43, as there were no reports yet (2026-12-21).
+**Acceptance criteria:**
+- A report in the menu shows income and spending per category for a month, a year or a period from a chosen first to a chosen last day, in the reporting currency (US-53). It opens on the current month. A transaction counts in the period its booking date falls in, from the history from KMyMoney on as for imported ones.
+- The categories form a tree: a category's total includes those of its subcategories, at every level. Opening a category shows its subcategories with their totals.
+- A category's total is its money in minus its money out, of whole transactions and of split parts (US-42) alike, so a refund lowers its spending.
+- A top category, with everything under it, counts as income when most of its parts bring money in, and otherwise as spending, as in the beancount export (US-9). The report shows the total income, the total spending and the difference between them; each category shows its share of all income or of all spending.
+- A proposed category (US-39) counts in that category, and the category shows how much of its total is only proposed.
+- Transactions without a category are on a line "Without category" of their own: their money in on the income side, their money out on the spending side.
+- Transfers count neither as income nor as spending: matched, open (US-48) or derived (US-80). Neither do legs proposed as a transfer (US-47); the report says how many there are. The result booked when an account without imported statements is closed (US-80) counts in its category.
+- The overview (US-70) shows this month's spending so far beside the monthly average of the 12 full months before it; a tap opens the report for this month.
+- The report works on the phone.
+
+**Notes:** Adds to the overview (US-70) this month's spending against the months before. A category's transactions count together with those of its subcategories, at every level, here and in US-51; moved here from US-43, as there were no reports yet (2026-12-21). Refined (owner, 2026-12-25): net per category rather than by direction, so a refund is no income; a proposed category counts, as the transaction list shows it; only each category's share, as change over time is US-52's.
 
 ### US-51 — Drill down into a category
 
 **Planned 📋** — As the owner, I want to open a category's transactions from a report, so I can see what is behind a number.
 
+**Acceptance criteria:**
+- Every total in a report, that of "Without category" included, opens the transactions behind it: those in the category and its subcategories in the report's period, of all accounts, the newest first. Their sum is the report's number.
+- Each line shows the date, the account, the payee, the category and the amount in its account's currency and in the reporting currency. Of a split transaction only the parts in the category show, each with its own amount.
+- On each line, the category can be set or changed with the control of US-41, a split included. The report's numbers follow at once.
+- Each transaction leads to its row on its account (US-16).
+- It works on the phone.
+
+**Notes:** The category is set right there, as a wrong one is most often found in a report (owner, 2026-12-25).
+
 ### US-52 — Category trends
 
 **Planned 📋** — As the owner, I want chosen categories per month or per year over all years as a chart and a table, so I can see how my spending changes.
 
-**Notes:** Sure's preview "Category trends" was the starting point; it should be better.
+**Acceptance criteria:**
+- A screen in the menu shows up to six chosen categories, at any level, per month or per year, from the first transaction in the ledger to today, in the reporting currency (US-53). A category counts with its subcategories, and as income or as spending, as in US-50. The choice is remembered on the device.
+- The chart has one line per category in its own colour. Per month, each category also has its moving average over 12 months, so the seasons do not hide the trend.
+- Below the chart, a table holds the same numbers: a row per month or year, a column per category.
+- The current month or year is marked as not complete.
+- A month or year of a category, in the chart or the table, leads to its transactions (US-51).
+- It works on the phone; the table scrolls sideways.
+
+**Notes:** Sure's preview "Category trends" was the starting point; it should be better. One line per category rather than stacked bars, so each category's own change can be followed (owner, 2026-12-25).
 
 ### US-53 — Switch the reporting currency
 
 **Planned 📋** — As the owner, I want to switch reports between NOK and EUR, every amount converted at its own day's rate, so totals over currencies are right.
 
-**Notes:** Wealthfolio's one rate per report was 4.7% off over 2022–2025. Adds to the overview (US-70) one total over all accounts in the chosen currency.
+**Acceptance criteria:**
+- The overview and every report have a control that switches between NOK and EUR. The switch takes effect at once and is remembered on the device, as the language is (US-7); until it is first used, the app shows NOK.
+- Every amount in another currency is converted at the rate of Norges Bank (US-45) of its own day: a transaction at that of its booking date, a balance at that of the day it is shown for. EUR and other currencies are converted through NOK.
+- Above the net worth per currency (US-76), the overview shows one total of the net worth in the reporting currency, at the latest rate. When the closed accounts are shown, it includes them.
+- An amount whose rate cannot be fetched, or in a currency Norges Bank has no rate for, is left out, and the total it is missing from says which currency is missing. Once the rate can be fetched, the total is complete again.
+
+**Notes:** Wealthfolio's one rate per report was 4.7% off over 2022–2025. Adds to the overview (US-70) one total over all accounts in the chosen currency. Comes first in step 3, so every report is in one currency from the start; switched on each report, not only in the settings, with the per-currency net worth kept below the total as its breakdown (owner, 2026-12-25).
 
 ### US-67 — Richer visualizations
 
