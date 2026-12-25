@@ -92,7 +92,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-50](#us-50--spending-by-category)                         | 📋    | Spending by category                         | [Looking back](#looking-back)     |
 | [US-51](#us-51--drill-down-into-a-category)                   | 📋    | Drill down into a category                   | [Looking back](#looking-back)     |
 | [US-52](#us-52--category-trends)                              | 📋    | Category trends                              | [Looking back](#looking-back)     |
-| [US-53](#us-53--switch-the-reporting-currency)                | 📋    | Switch the reporting currency                | [Looking back](#looking-back)     |
+| [US-53](#us-53--switch-the-reporting-currency)                | 🚧    | Switch the reporting currency                | [Looking back](#looking-back)     |
 | [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
 | [US-55](#us-55--import-vps-statements)                        | 📋    | Import VPS statements                        | [Securities](#securities)         |
 | [US-56](#us-56--import-union-investment-statements)           | 📋    | Import Union Investment statements           | [Securities](#securities)         |
@@ -996,7 +996,7 @@ Decisions taken while building it, for the owner to confirm (2026-12-22): the le
 
 ### US-53 — Switch the reporting currency
 
-**Planned 📋** — As the owner, I want to switch reports between NOK and EUR, every amount converted at its own day's rate, so totals over currencies are right.
+**In progress 🚧** — As the owner, I want to switch reports between NOK and EUR, every amount converted at its own day's rate, so totals over currencies are right.
 
 **Acceptance criteria:**
 - The overview and every report have a control that switches between NOK and EUR. The switch takes effect at once and is remembered on the device, as the language is (US-7); until it is first used, the app shows NOK.
@@ -1005,6 +1005,8 @@ Decisions taken while building it, for the owner to confirm (2026-12-22): the le
 - An amount whose rate cannot be fetched, or in a currency Norges Bank has no rate for, is left out, and the total it is missing from says which currency is missing. Once the rate can be fetched, the total is complete again.
 
 **Notes:** Wealthfolio's one rate per report was 4.7% off over 2022–2025. Adds to the overview (US-70) one total over all accounts in the chosen currency. Comes first in step 3, so every report is in one currency from the start; switched on each report, not only in the settings, with the per-currency net worth kept below the total as its breakdown (owner, 2026-12-25).
+
+Decisions taken while building it, for the owner to confirm (2026-12-25): the latest rate is that of yesterday, the last day that is over, as only such a day's rate is kept (US-45): today's would be asked of Norges Bank on every look at the overview. So far the overview is the only screen with the switch; the reports of US-50–US-52 take it up, each converting a transaction at the rate of its booking date. An amount already in the reporting currency, or of zero, needs no rate. A total missing a currency says "Ohne SEK: kein Wechselkurs von Norges Bank.", the same whether Norges Bank cannot be reached or has no rate for it; once it cannot be reached, it is not asked again for the rest of that look at the overview.
 
 ### US-67 — Richer visualizations
 

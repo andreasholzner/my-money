@@ -1063,6 +1063,59 @@ pub struct Settings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub language: Language,
+    /// The currency the overview and the reports are shown in (US-53).
+    #[serde(default)]
+    pub reporting_currency: ReportingCurrency,
+}
+
+/// Where the device switches its reporting currency (US-53): a `PUT` of a
+/// [`ReportingCurrency`], answered `204` with the cookie that keeps it.
+pub const REPORTING_CURRENCY_PATH: &str = "/api/reporting-currency";
+
+/// The currency the overview and the reports are shown in (US-53), every
+/// amount in another converted into it. NOK until the device switches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ReportingCurrency {
+    #[default]
+    #[serde(rename = "NOK")]
+    Nok,
+    #[serde(rename = "EUR")]
+    Eur,
+}
+
+impl ReportingCurrency {
+    /// Every one, in the order the switch offers them.
+    pub const ALL: [ReportingCurrency; 2] = [ReportingCurrency::Nok, ReportingCurrency::Eur];
+
+    /// The currency's code, as amounts carry it.
+    pub fn code(self) -> &'static str {
+        match self {
+            ReportingCurrency::Nok => "NOK",
+            ReportingCurrency::Eur => "EUR",
+        }
+    }
+
+    /// The reporting currency with the code `code`, if it is one.
+    pub fn from_code(code: &str) -> Option<ReportingCurrency> {
+        ReportingCurrency::ALL
+            .into_iter()
+            .find(|currency| currency.code() == code)
+    }
+}
+
+/// Which reporting currency the overview is asked in (US-53); NOK without.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OverviewQuery {
+    #[serde(default)]
+    pub currency: ReportingCurrency,
+}
+
+/// The net worth in the reporting currency (US-53), and the currencies left
+/// out of it, as their rate is missing, in alphabetical order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Total {
+    pub amount: Money,
+    pub missing: Vec<String>,
 }
 
 /// The start screen's data (US-70): the owner's accounts with their
@@ -1077,6 +1130,14 @@ pub struct Overview {
     /// account's balance added up, a loan's being negative. Depots are left
     /// out.
     pub net_worth: Vec<Money>,
+    /// The currency asked for (US-53).
+    #[serde(default)]
+    pub reporting_currency: ReportingCurrency,
+    /// The net worth of each currency, by its code, in the reporting
+    /// currency at the latest rate (US-53); a currency whose rate is missing
+    /// is not in it.
+    #[serde(default)]
+    pub converted: std::collections::BTreeMap<String, i64>,
 }
 
 impl Overview {
@@ -1097,6 +1158,27 @@ impl Overview {
                         .any(|account| !account.closed && account.currency == total.currency)
             })
             .collect()
+    }
+
+    /// The net worth shown, `with_closed` accounts or not, as one total in
+    /// the reporting currency (US-53), without the currencies whose rate is
+    /// missing, which it names.
+    pub fn total(&self, with_closed: bool) -> Total {
+        let mut amount = 0;
+        let mut missing = Vec::new();
+        for net_worth in self.net_worth_shown(with_closed) {
+            match self.converted.get(&net_worth.currency) {
+                Some(converted) => amount += converted,
+                None => missing.push(net_worth.currency.clone()),
+            }
+        }
+        Total {
+            amount: Money {
+                currency: self.reporting_currency.code().to_string(),
+                amount,
+            },
+            missing,
+        }
     }
 }
 
@@ -2250,6 +2332,8 @@ mod tests {
                 },
             ],
             net_worth: vec![money("EUR", 20_00), money("NOK", 5_00), money("USD", 0)],
+            reporting_currency: ReportingCurrency::Nok,
+            converted: Default::default(),
         };
 
         assert_eq!(
@@ -2260,6 +2344,65 @@ mod tests {
             overview.net_worth_shown(true),
             vec![&money("EUR", 20_00), &money("NOK", 5_00), &money("USD", 0)]
         );
+    }
+
+    #[test]
+    fn the_total_adds_up_the_net_worth_shown_and_names_the_currencies_missing() {
+        let overview = Overview {
+            groups: vec![Group {
+                kind: GroupKind::NoBank,
+                accounts: vec![
+                    account("NOK", false),
+                    account("EUR", false),
+                    account("SEK", false),
+                    account("USD", true),
+                    account("DKK", true),
+                ],
+            }],
+            net_worth: vec![
+                money("DKK", 10_00),
+                money("EUR", 20_00),
+                money("NOK", 5_00),
+                money("SEK", 1_00),
+                money("USD", 3_00),
+            ],
+            reporting_currency: ReportingCurrency::Eur,
+            converted: [("EUR", 20_00), ("NOK", 43), ("USD", 2_50)]
+                .into_iter()
+                .map(|(currency, amount)| (currency.to_string(), amount))
+                .collect(),
+        };
+
+        assert_eq!(
+            overview.total(false),
+            Total {
+                amount: money("EUR", 20_43),
+                missing: vec!["SEK".into()],
+            }
+        );
+        assert_eq!(
+            overview.total(true),
+            Total {
+                amount: money("EUR", 22_93),
+                missing: vec!["DKK".into(), "SEK".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn the_reporting_currency_is_nok_until_switched_and_written_by_its_code() {
+        assert_eq!(ReportingCurrency::default(), ReportingCurrency::Nok);
+        assert_eq!(
+            serde_json::to_string(&ReportingCurrency::Eur).unwrap(),
+            r#""EUR""#
+        );
+        for currency in ReportingCurrency::ALL {
+            assert_eq!(
+                ReportingCurrency::from_code(currency.code()),
+                Some(currency)
+            );
+        }
+        assert_eq!(ReportingCurrency::from_code("SEK"), None);
     }
 
     fn row(payee: Option<&str>, statement_text: Option<&str>) -> TransactionRow {

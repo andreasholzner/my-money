@@ -126,6 +126,11 @@ ul.read-again > li { padding: 0.5rem 0; border-bottom: 1px solid #eee; }
 
 ul { list-style: none; padding: 0; margin: 0; }
 .net-worth li { font-size: 1.2rem; font-weight: bold; }
+.net-worth .total { font-size: 1.4rem; font-weight: bold; margin: 0.25rem 0; }
+.net-worth .missing-rate { color: #a33; margin: 0.25rem 0; }
+.reporting-currency { display: inline-flex; margin-bottom: 0.5rem; }
+.reporting-currency button { padding: 0.4rem 0.9rem; border: 1px solid #888; background: #fff; }
+.reporting-currency button[aria-pressed="true"] { background: #333; color: #fff; }
 .accounts li a { display: flex; justify-content: space-between; gap: 1rem; padding: 0.6rem 0; border-bottom: 1px solid #eee; text-decoration: none; color: inherit; }
 .accounts li.closed { color: #777; }
 .show-closed { margin-top: 1rem; }

@@ -432,6 +432,18 @@ pub fn cookie_token(headers: &HeaderMap) -> Option<&str> {
     cookie_value(headers, COOKIE_NAME)
 }
 
+/// How long a device remembers a choice of its own, such as its language:
+/// ten years, as good as for good.
+const DEVICE_CHOICE_MAX_AGE_SECS: u64 = 10 * 365 * 24 * 60 * 60;
+
+/// `Set-Cookie` that makes the device remember `value` as its choice
+/// `name`, with the session cookie's attributes: no script needs to read it.
+pub fn device_choice_cookie(name: &str, value: &str) -> String {
+    format!(
+        "{name}={value}; Max-Age={DEVICE_CHOICE_MAX_AGE_SECS}; Path=/; HttpOnly; Secure; SameSite=Lax"
+    )
+}
+
 /// The value of the cookie `name` from the `Cookie` header, if it holds one.
 pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers

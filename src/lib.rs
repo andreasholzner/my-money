@@ -34,6 +34,7 @@ pub mod pdf_reader;
 pub mod recognition;
 pub mod recovery;
 pub mod rehearsal;
+pub mod reporting_currency;
 pub mod review;
 pub mod split;
 pub mod statements;

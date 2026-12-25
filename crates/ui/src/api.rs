@@ -8,17 +8,18 @@ use my_money_types::{
     CategoryChoice, CategoryChoices, CategoryMerge, CategoryNames, CategorySet, CategoryTree,
     Check, DEVICE_PATH, Device, FLAGGED_PATH, FileAs, FilingProblem, FlaggedStatements,
     MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NotImported, NumberProblem,
-    OPEN_TRANSFERS_PATH, OVERVIEW_PATH, OpenTransfers, Overview, PAYEE_LIST_PATH, PAYEES_PATH,
-    PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice, PayeeGeneric, PayeeList, PayeeMerge,
-    PayeeName, Payees, ProposedTransfers, READ_AGAIN_PATH, RESULT_CATEGORY_PATH,
-    REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, Review, ReviewConfirmation, SETTINGS_PATH,
-    STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH,
-    TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
-    TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD, Upload, Version, WithoutStatements,
-    accepted_path, account_number_path, category_merge_path, category_path, category_tree_path,
-    dismiss_path, document_path, filing_path, not_transfer_path, payee_generic_path,
-    payee_merge_path, payee_name_path, payee_path, split_path, transactions_path,
-    transfer_candidates_path, transfer_path, transfer_to_path, without_statements_path,
+    OPEN_TRANSFERS_PATH, OVERVIEW_PATH, OpenTransfers, Overview, OverviewQuery, PAYEE_LIST_PATH,
+    PAYEES_PATH, PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice, PayeeGeneric, PayeeList,
+    PayeeMerge, PayeeName, Payees, ProposedTransfers, READ_AGAIN_PATH, REPORTING_CURRENCY_PATH,
+    RESULT_CATEGORY_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, ReportingCurrency, Review,
+    ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet,
+    THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain,
+    TransactionPage, TransactionQuery, TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD,
+    Upload, Version, WithoutStatements, accepted_path, account_number_path, category_merge_path,
+    category_path, category_tree_path, dismiss_path, document_path, filing_path, not_transfer_path,
+    payee_generic_path, payee_merge_path, payee_name_path, payee_path, split_path,
+    transactions_path, transfer_candidates_path, transfer_path, transfer_to_path,
+    without_statements_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -56,8 +57,21 @@ pub async fn device() -> Result<Device, Failed> {
     get(DEVICE_PATH).await
 }
 
-pub async fn overview() -> Result<Overview, Failed> {
-    get(OVERVIEW_PATH).await
+/// The overview, its net worth in `currency` too (US-53).
+pub async fn overview(currency: ReportingCurrency) -> Result<Overview, Failed> {
+    let query = serde_urlencoded::to_string(OverviewQuery { currency }).map_err(|_| Failed)?;
+    get(&format!("{OVERVIEW_PATH}?{query}")).await
+}
+
+/// Switches the device to the reporting currency `currency` (US-53).
+pub async fn switch_reporting_currency(currency: ReportingCurrency) -> Result<(), Failed> {
+    let response = Request::put(REPORTING_CURRENCY_PATH)
+        .json(&currency)
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
 }
 
 /// The things to do for this app: the server compares the version it was

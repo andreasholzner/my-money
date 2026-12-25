@@ -73,6 +73,18 @@ impl Rate {
         i128::from(amount) * i128::from(self.digits) * 10i128.pow(scale.saturating_sub(self.scale))
     }
 
+    /// `amount` of a currency worth `from` NOK a unit, in minor units of one
+    /// worth `to` (US-53): through NOK, to the nearest minor unit, a half
+    /// away from zero. Both have two decimals, as every currency the app
+    /// shows.
+    pub fn convert(amount: i64, from: Rate, to: Rate) -> i64 {
+        let numerator = i128::from(amount) * i128::from(from.digits) * 10i128.pow(to.scale);
+        let denominator = i128::from(to.digits) * 10i128.pow(from.scale);
+        let rounded = (2 * numerator.abs() + denominator) / (2 * denominator);
+        let rounded = if numerator < 0 { -rounded } else { rounded };
+        i64::try_from(rounded).unwrap_or(if rounded < 0 { i64::MIN } else { i64::MAX })
+    }
+
     /// How many digits of the rate follow the decimal point.
     pub fn scale(self) -> u32 {
         self.scale
@@ -341,6 +353,7 @@ async fn keep(
 }
 
 #[cfg(test)]
+#[allow(clippy::inconsistent_digit_grouping)]
 pub(crate) mod tests {
     use super::*;
     use crate::ledger::Ledger;
@@ -537,6 +550,23 @@ pub(crate) mod tests {
             (date!(2025 - 04 - 14), Rate::parse("1.0921", 0).unwrap())
         );
         assert_eq!(sek[0].1.to_string(), "1.0921");
+    }
+
+    #[test]
+    fn an_amount_is_converted_through_nok_to_the_nearest_minor_unit() {
+        let rate = |text| Rate::parse(text, 0).unwrap();
+        assert_eq!(Rate::convert(100_00, rate("11.7"), Rate::ONE), 1_170_00);
+        assert_eq!(Rate::convert(1_000_00, Rate::ONE, rate("11.7")), 85_47);
+        // 100 SEK are 109.21 NOK, which are 9.0853 EUR.
+        assert_eq!(Rate::convert(100_00, rate("1.0921"), rate("12.0205")), 9_09);
+        assert_eq!(
+            Rate::convert(-100_00, rate("1.0921"), rate("12.0205")),
+            -9_09
+        );
+        // A half rounds away from zero.
+        assert_eq!(Rate::convert(5, Rate::ONE, rate("10")), 1);
+        assert_eq!(Rate::convert(-5, Rate::ONE, rate("10")), -1);
+        assert_eq!(Rate::convert(4, Rate::ONE, rate("10")), 0);
     }
 
     /// Asks Norges Bank itself: `cargo test -- --ignored`, with a connection.

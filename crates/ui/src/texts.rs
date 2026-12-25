@@ -23,6 +23,14 @@ pub struct Texts {
     pub settings: &'static str,
     pub menu: &'static str,
     pub net_worth: &'static str,
+    /// The label of the switch of the reporting currency (US-53).
+    pub reporting_currency: &'static str,
+    /// The net worth as one total in the reporting currency (US-53).
+    pub total: &'static str,
+    /// What a total missing currencies says before naming them.
+    pub without: &'static str,
+    /// Why: their exchange rate could not be had.
+    pub rate_missing: &'static str,
     pub no_bank: &'static str,
     pub show_closed: &'static str,
     pub hide_closed: &'static str,
@@ -429,6 +437,10 @@ const GERMAN: Texts = Texts {
     settings: "Einstellungen",
     menu: "Menü",
     net_worth: "Vermögen",
+    reporting_currency: "Währung",
+    total: "Gesamt",
+    without: "Ohne",
+    rate_missing: "kein Wechselkurs von Norges Bank",
     no_bank: "Ohne Bank",
     show_closed: "Aufgelöste Konten zeigen",
     hide_closed: "Aufgelöste Konten ausblenden",
@@ -795,6 +807,10 @@ const NORWEGIAN: Texts = Texts {
     settings: "Innstillinger",
     menu: "Meny",
     net_worth: "Formue",
+    reporting_currency: "Valuta",
+    total: "Totalt",
+    without: "Uten",
+    rate_missing: "ingen valutakurs fra Norges Bank",
     no_bank: "Uten bank",
     show_closed: "Vis avsluttede kontoer",
     hide_closed: "Skjul avsluttede kontoer",

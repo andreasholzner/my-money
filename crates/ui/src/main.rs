@@ -4,7 +4,7 @@
 //! once are the server's own.
 
 use dioxus::prelude::*;
-use my_money_types::{Language, Line, TaskKind};
+use my_money_types::{Language, Line, ReportingCurrency, TaskKind};
 use wasm_bindgen::{JsCast, closure::Closure};
 
 mod account;
@@ -113,21 +113,24 @@ fn App() -> Element {
     // The device's language, kept by the server: nothing is shown before it
     // is known, so no screen flickers from one language to the other.
     let device = use_resource(api::device);
-    let language = device
-        .read()
-        .as_ref()
-        .map(|device| device.as_ref().map(|d| d.language).unwrap_or_default());
+    let device = device.read().as_ref().map(|device| {
+        device
+            .as_ref()
+            .map(|d| (d.language, d.reporting_currency))
+            .unwrap_or_default()
+    });
     rsx! {
         document::Stylesheet { href: APP_CSS }
-        if let Some(language) = language {
-            LanguageProvider { language }
+        if let Some((language, reporting_currency)) = device {
+            DeviceProvider { language, reporting_currency }
         }
     }
 }
 
 #[component]
-fn LanguageProvider(language: Language) -> Element {
+fn DeviceProvider(language: Language, reporting_currency: ReportingCurrency) -> Element {
     use_context_provider(|| language);
+    use_context_provider(|| Signal::new(reporting_currency));
     use_context_provider(screen_line);
     rsx! { Router::<Route> {} }
 }
@@ -155,6 +158,39 @@ fn screen_line() -> Signal<Line> {
 /// The line the screen has room for.
 fn use_line() -> Line {
     use_context::<Signal<Line>>()()
+}
+
+/// The device's reporting currency (US-53), as the overview and every
+/// report read it and [`ReportingCurrencySwitch`] sets it.
+fn use_reporting_currency() -> Signal<ReportingCurrency> {
+    use_context::<Signal<ReportingCurrency>>()
+}
+
+/// The switch between the reporting currencies (US-53), on the overview and
+/// on every report: it takes effect at once, and the device remembers it.
+#[component]
+fn ReportingCurrencySwitch() -> Element {
+    let (_, texts) = use_language();
+    let mut chosen = use_reporting_currency();
+    rsx! {
+        div { class: "reporting-currency", role: "group", aria_label: texts.reporting_currency,
+            for currency in ReportingCurrency::ALL {
+                button {
+                    r#type: "button",
+                    aria_pressed: chosen() == currency,
+                    onclick: move |_| {
+                        chosen.set(currency);
+                        // Shown at once; kept for the next visit once the
+                        // server has it.
+                        spawn(async move {
+                            let _ = api::switch_reporting_currency(currency).await;
+                        });
+                    },
+                    {currency.code()}
+                }
+            }
+        }
+    }
 }
 
 /// The device's language, as every screen reads it.

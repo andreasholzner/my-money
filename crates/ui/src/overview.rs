@@ -1,18 +1,21 @@
 //! The start screen (US-70): every open account with its balance, grouped by
 //! bank, a loan under its bank (US-75), and the net worth in each currency
-//! an open account is in, or with the closed ones shown, any (US-76).
+//! an open account is in, or with the closed ones shown, any (US-76), and
+//! above it one total in the reporting currency (US-53).
 
 use dioxus::prelude::*;
 use my_money_types::Overview;
 
-use crate::{Route, api, use_language};
+use crate::{ReportingCurrencySwitch, Route, api, use_language, use_reporting_currency};
 
 #[component]
 pub fn OverviewScreen() -> Element {
     let (_, texts) = use_language();
-    let overview = use_resource(api::overview);
+    let currency = use_reporting_currency();
+    let overview = use_resource(move || api::overview(currency()));
     rsx! {
         h1 { {texts.overview} }
+        ReportingCurrencySwitch {}
         match &*overview.read() {
             None => rsx! { p { {texts.loading} } },
             Some(Err(_)) => rsx! { p { role: "alert", {texts.failed} } },
@@ -26,9 +29,19 @@ fn Accounts(overview: Overview) -> Element {
     let (language, texts) = use_language();
     let mut show_closed = use_signal(|| false);
     let any_closed = overview.accounts().any(|account| account.closed);
+    let total = overview.total(show_closed());
     rsx! {
         section { class: "net-worth",
             h2 { {texts.net_worth} }
+            p { class: "total amount",
+                "{texts.total}: "
+                {language.format_money(total.amount.amount, &total.amount.currency)}
+            }
+            if !total.missing.is_empty() {
+                p { class: "missing-rate", role: "status",
+                    "{texts.without} {total.missing.join(\", \")}: {texts.rate_missing}."
+                }
+            }
             ul {
                 for total in overview.net_worth_shown(show_closed()) {
                     li { class: "amount", {language.format_money(total.amount, &total.currency)} }

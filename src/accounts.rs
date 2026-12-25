@@ -5,31 +5,43 @@
 use axum::{
     Json,
     extract::{Path, Query, State, rejection::QueryRejection},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use std::{cmp::Ordering, collections::BTreeMap};
 
 use my_money_types::{
     AccountName, AccountSummary, Categorized, Device, Facts, Group, GroupKind, Money, OtherSide,
-    Overview, SplitLine, TransactionPage, TransactionQuery, TransactionRow,
+    Overview, OverviewQuery, ReportingCurrency, SplitLine, TransactionPage, TransactionQuery,
+    TransactionRow,
 };
 
 use crate::language::Language;
 use crate::ledger::Ledger;
+use crate::reporting_currency;
 use crate::split::{AUTOMATIC, By};
 
-/// GET [`my_money_types::DEVICE_PATH`]: the device's language.
-pub async fn device(language: Language) -> Json<Device> {
+/// GET [`my_money_types::DEVICE_PATH`]: the device's language and
+/// reporting currency (US-53).
+pub async fn device(language: Language, headers: HeaderMap) -> Json<Device> {
     Json(Device {
         language: language.shared(),
+        reporting_currency: reporting_currency::of_device(&headers),
     })
 }
 
 /// GET [`my_money_types::OVERVIEW_PATH`], its names ordered as the device's
-/// language orders them.
-pub async fn overview(State(ledger): State<Ledger>, language: Language) -> Response {
-    match read_overview(&ledger, language).await {
+/// language orders them, its net worth converted into the reporting
+/// currency of an [`OverviewQuery`] (US-53).
+pub async fn overview(
+    State(ledger): State<Ledger>,
+    language: Language,
+    query: Result<Query<OverviewQuery>, QueryRejection>,
+) -> Response {
+    let Ok(Query(query)) = query else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    match read_overview(&ledger, language, query.currency).await {
         Ok(overview) => Json(overview).into_response(),
         Err(error) => {
             tracing::error!("Reading the overview failed: {error:#}");
@@ -44,7 +56,14 @@ pub async fn overview(State(ledger): State<Ledger>, language: Language) -> Respo
 /// months, the most first, then by name; within a group the accounts come the
 /// same way, then by balance, the higher first, then by name. The net worth
 /// adds up all of them per currency, a loan's negative balance included.
-async fn read_overview(ledger: &Ledger, language: Language) -> anyhow::Result<Overview> {
+///
+/// The net worth of each currency is converted into `currency` at the
+/// latest rate (US-53).
+async fn read_overview(
+    ledger: &Ledger,
+    language: Language,
+    currency: ReportingCurrency,
+) -> anyhow::Result<Overview> {
     let mut rows: Vec<OverviewRow> = sqlx::query_as(&format!(
         "SELECT account.id, account.name, account.currency, account.bank, account.closed, \
                 coalesce(sum(leg.amount), 0) AS balance, \
@@ -115,12 +134,22 @@ async fn read_overview(ledger: &Ledger, language: Language) -> anyhow::Result<Ov
         (GroupKind::NoBank, GroupKind::Bank(_)) => Ordering::Greater,
         (GroupKind::NoBank, GroupKind::NoBank) => Ordering::Equal,
     });
+    let net_worth: Vec<Money> = net_worth
+        .into_iter()
+        .map(|(currency, amount)| Money { currency, amount })
+        .collect();
+    let converted = reporting_currency::convert_all(
+        ledger,
+        &net_worth,
+        currency,
+        reporting_currency::latest_day(),
+    )
+    .await;
     Ok(Overview {
         groups,
-        net_worth: net_worth
-            .into_iter()
-            .map(|(currency, amount)| Money { currency, amount })
-            .collect(),
+        net_worth,
+        reporting_currency: currency,
+        converted,
     })
 }
 

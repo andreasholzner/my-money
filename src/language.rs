@@ -13,9 +13,6 @@ use crate::auth;
 /// its own, and the login screen speaks it too.
 pub const COOKIE_NAME: &str = "my_money_language";
 
-/// How long a device remembers the language: ten years, as good as for good.
-const COOKIE_MAX_AGE_SECS: u64 = 10 * 365 * 24 * 60 * 60;
-
 /// A language of the app. German until the device switches.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Language {
@@ -58,13 +55,9 @@ impl Language {
         }
     }
 
-    /// `Set-Cookie` that makes the device remember this language, with the
-    /// session cookie's attributes: no script needs to read it.
+    /// `Set-Cookie` that makes the device remember this language.
     pub fn set_cookie(self) -> String {
-        format!(
-            "{COOKIE_NAME}={}; Max-Age={COOKIE_MAX_AGE_SECS}; Path=/; HttpOnly; Secure; SameSite=Lax",
-            self.code()
-        )
+        auth::device_choice_cookie(COOKIE_NAME, self.code())
     }
 
     /// Every text the app shows, in this language.
