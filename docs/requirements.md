@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 3    | US-53, then US-50–US-52 | Looking back: reports need the categorized transactions of step 2; the reporting currency comes first, so every report is in one currency from the start. |
+| 3    | US-53, then US-51–US-52 | Looking back: reports need the categorized transactions of step 2; the reporting currency comes first, so every report is in one currency from the start. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
 ## Story index
@@ -89,7 +89,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-47](#us-47--review-proposed-transfers)                    | ✅    | Review proposed transfers                    | [Transfers](#transfers)           |
 | [US-48](#us-48--open-transfers)                               | ✅    | Open transfers                               | [Transfers](#transfers)           |
 | [US-49](#us-49--record-the-exchange-cost)                     | 🚫    | Record the exchange cost                     | [Transfers](#transfers)           |
-| [US-50](#us-50--spending-by-category)                         | 🚧    | Spending by category                         | [Looking back](#looking-back)     |
+| [US-50](#us-50--spending-by-category)                         | ✅    | Spending by category                         | [Looking back](#looking-back)     |
 | [US-51](#us-51--drill-down-into-a-category)                   | 📋    | Drill down into a category                   | [Looking back](#looking-back)     |
 | [US-52](#us-52--category-trends)                              | 📋    | Category trends                              | [Looking back](#looking-back)     |
 | [US-53](#us-53--switch-the-reporting-currency)                | 🚧    | Switch the reporting currency                | [Looking back](#looking-back)     |
@@ -952,7 +952,7 @@ Decisions taken while building it, for the owner to confirm (2026-12-22): the le
 
 ### US-50 — Spending by category
 
-**In progress 🚧** — As the owner, I want income and spending per category for a month, a year or a custom period, so I can see where my money went.
+**Done ✅** — As the owner, I want income and spending per category for a month, a year or a custom period, so I can see where my money went.
 
 **Acceptance criteria:**
 - A report in the menu shows income and spending per category for a month, a year or a period from a chosen first to a chosen last day, in the reporting currency (US-53). It opens on the current month. A transaction counts in the period its booking date falls in, from the history from KMyMoney on as for imported ones.
@@ -969,7 +969,7 @@ Decisions taken while building it, for the owner to confirm (2026-12-22): the le
 
 KMyMoney's opening balances, booked against its equity, are neither income nor spending: converting (US-13) keeps them as opening balances, as an account made from its first statement has one; this takes effect once the history is converted again (owner, 2026-12-25).
 
-Decisions taken while building it, for the owner to confirm (2026-12-25): spending is shown as the amount spent, so a category with more refunds than purchases shows a negative amount; the difference is income less spending. Each amount is converted at its own day's rate and rounded on its own, so a total is the sum of the amounts US-51 will show. A category's side is decided by its parts the owner, the history or KMyMoney set, not by those the app only proposes, as in the export. A category with money of its own beside its subcategories shows that money on a line "… direkt" among them, so they add up to it. The number of legs proposed as a transfer leads to their list (US-47). The month and the year are those of the device's day. A result booked at closing (US-80) without a category chosen for results is on the line "Without category".
+Confirmed by the owner after building it (owner, 2026-12-25): spending is shown as the amount spent, so a category with more refunds than purchases shows a negative amount; the difference is income less spending. Each amount is converted at its own day's rate and rounded on its own, so a total is the sum of the amounts US-51 will show. A category's side is decided by its parts the owner, the history or KMyMoney set, not by those the app only proposes, as in the export. A category with money of its own beside its subcategories shows that money on a line "… direkt" among them, so they add up to it. The number of legs proposed as a transfer leads to their list (US-47). The month and the year are those of the device's day. A result booked at closing (US-80) without a category chosen for results is on the line "Without category".
 
 ### US-51 — Drill down into a category
 
