@@ -1,12 +1,67 @@
 //! The report of income and spending per category (US-50): for a month, a
 //! year or chosen days, in the reporting currency (US-53), opening on the
 //! current month; and, on the overview (US-70), the spending this month
-//! beside the monthly average of the twelve months before.
+//! beside the monthly average of the twelve months before. Every total
+//! opens the transactions behind it (US-51), whose categories are set
+//! there.
 
 use dioxus::prelude::*;
-use my_money_types::{CategoryTotal, ReportPeriod, SpendingReport, share};
+use my_money_types::{
+    CategoryTotal, Direction, Guess, ReportLine, ReportPeriod, ReportTransactionsQuery,
+    SpendingReport, share,
+};
 
+use crate::category::CategoryPicker;
+use crate::split::SplitForm;
 use crate::{ReportingCurrencySwitch, Route, api, use_language, use_reporting_currency};
+
+/// A total of the report opened (US-51): what it is called, which total,
+/// and the sign it is shown with, as on its line.
+#[derive(Clone, Debug, PartialEq)]
+struct Opened {
+    name: String,
+    query: ReportTransactionsQuery,
+    sign: i64,
+}
+
+impl Opened {
+    /// A category's total, or only its own with `own`.
+    fn category(name: String, category: i64, own: bool, sign: i64) -> Opened {
+        Opened {
+            name,
+            query: ReportTransactionsQuery {
+                category: Some(category),
+                own,
+                ..Opened::blank()
+            },
+            sign,
+        }
+    }
+
+    /// The money in or out without a category.
+    fn without(name: String, direction: Direction, sign: i64) -> Opened {
+        Opened {
+            name,
+            query: ReportTransactionsQuery {
+                direction: Some(direction),
+                ..Opened::blank()
+            },
+            sign,
+        }
+    }
+
+    /// The days and currency are the report's, filled in when asked.
+    fn blank() -> ReportTransactionsQuery {
+        ReportTransactionsQuery {
+            from: String::new(),
+            through: String::new(),
+            currency: Default::default(),
+            category: None,
+            own: false,
+            direction: None,
+        }
+    }
+}
 
 /// Today on the device, `YYYY-MM-DD`: the owner's day, not the server's.
 fn today() -> String {
@@ -30,7 +85,8 @@ pub fn SpendingScreen() -> Element {
     let (_, texts) = use_language();
     let currency = use_reporting_currency();
     let period = use_signal(this_month);
-    let report = use_resource(move || {
+    let opened = use_signal(|| None::<Opened>);
+    let mut report = use_resource(move || {
         let period = period();
         let currency = currency();
         async move { api::spending_report(&period, currency).await }
@@ -42,7 +98,12 @@ pub fn SpendingScreen() -> Element {
         match &*report.read() {
             None => rsx! { p { {texts.loading} } },
             Some(Err(_)) => rsx! { p { role: "alert", {texts.failed} } },
-            Some(Ok(report)) => rsx! { Report { report: report.clone() } },
+            Some(Ok(report)) => rsx! { Report { report: report.clone(), opened } },
+        }
+        // Outside the report, so that it stays open while the report is
+        // read again.
+        if opened.read().is_some() {
+            Behind { opened, period, changed: move |_| report.restart() }
         }
     }
 }
@@ -171,9 +232,10 @@ fn PeriodChoice(period: Signal<ReportPeriod>) -> Element {
     }
 }
 
-/// The report's totals and its two sides, or that the period has nothing.
+/// The report's totals and its two sides, or that the period has nothing;
+/// while a total is `opened`, its transactions stand in for the sides.
 #[component]
-fn Report(report: SpendingReport) -> Element {
+fn Report(report: SpendingReport, opened: Signal<Option<Opened>>) -> Element {
     let (language, texts) = use_language();
     let code = report.currency.code();
     let money = move |amount: i64| language.format_money(amount, code);
@@ -195,9 +257,9 @@ fn Report(report: SpendingReport) -> Element {
                 }
             }
         }
-        if empty {
+        if empty && opened.read().is_none() {
             p { {texts.nothing_in_period} }
-        } else {
+        } else if !empty {
             dl { class: "report-totals",
                 div { dt { {texts.income} } dd { class: "amount", {money(income)} } }
                 div { dt { {texts.spending} } dd { class: "amount", {money(spending)} } }
@@ -206,6 +268,8 @@ fn Report(report: SpendingReport) -> Element {
                     dd { class: "amount", {money(report.difference())} }
                 }
             }
+        }
+        if !empty && opened.read().is_none() {
             Side {
                 title: texts.income,
                 class: "income",
@@ -214,6 +278,7 @@ fn Report(report: SpendingReport) -> Element {
                 whole: income,
                 sign: 1,
                 code: code.to_string(),
+                opened,
             }
             Side {
                 title: texts.spending,
@@ -223,6 +288,7 @@ fn Report(report: SpendingReport) -> Element {
                 whole: spending,
                 sign: -1,
                 code: code.to_string(),
+                opened,
             }
         }
     }
@@ -240,14 +306,20 @@ fn Side(
     whole: i64,
     sign: i64,
     code: String,
+    opened: Signal<Option<Opened>>,
 ) -> Element {
     let (_, texts) = use_language();
+    let direction = if sign > 0 {
+        Direction::In
+    } else {
+        Direction::Out
+    };
     rsx! {
         section { class: "report-side {class}",
             h2 { {title} }
             ul { class: "report-categories",
                 for category in categories {
-                    CategoryLine { key: "{category.id}", category, whole, sign, code: code.clone() }
+                    CategoryLine { key: "{category.id}", category, whole, sign, code: code.clone(), opened }
                 }
                 if without != 0 {
                     li { class: "without-category",
@@ -256,6 +328,8 @@ fn Side(
                             shown: sign * without,
                             whole,
                             code: code.clone(),
+                            opens: Opened::without(texts.without_category.to_string(), direction, sign),
+                            opened,
                         }
                     }
                 }
@@ -266,7 +340,13 @@ fn Side(
 
 /// A category with its total and share; opened, its subcategories.
 #[component]
-fn CategoryLine(category: CategoryTotal, whole: i64, sign: i64, code: String) -> Element {
+fn CategoryLine(
+    category: CategoryTotal,
+    whole: i64,
+    sign: i64,
+    code: String,
+    opened: Signal<Option<Opened>>,
+) -> Element {
     let (language, texts) = use_language();
     // What is in the category itself, not in one of its subcategories.
     let own = category.total
@@ -276,7 +356,14 @@ fn CategoryLine(category: CategoryTotal, whole: i64, sign: i64, code: String) ->
             .map(|sub| sub.total)
             .sum::<i64>();
     let line = rsx! {
-        Line { name: category.name.clone(), shown: sign * category.total, whole, code: code.clone() }
+        Line {
+            name: category.name.clone(),
+            shown: sign * category.total,
+            whole,
+            code: code.clone(),
+            opens: Opened::category(category.name.clone(), category.id, false, sign),
+            opened,
+        }
         if category.proposed != 0 {
             span { class: "proposed",
                 "{texts.of_it_proposed}: "
@@ -293,7 +380,7 @@ fn CategoryLine(category: CategoryTotal, whole: i64, sign: i64, code: String) ->
                     summary { {line} }
                     ul {
                         for sub in category.subcategories.clone() {
-                            CategoryLine { key: "{sub.id}", category: sub, whole, sign, code: code.clone() }
+                            CategoryLine { key: "{sub.id}", category: sub, whole, sign, code: code.clone(), opened }
                         }
                         // So that the lines below add up to the category's.
                         if own != 0 {
@@ -304,6 +391,13 @@ fn CategoryLine(category: CategoryTotal, whole: i64, sign: i64, code: String) ->
                                         shown: sign * own,
                                         whole,
                                         code: code.clone(),
+                                        opens: Opened::category(
+                                            format!("{} {}", category.name, texts.directly),
+                                            category.id,
+                                            true,
+                                            sign,
+                                        ),
+                                        opened,
                                     }
                                 }
                             }
@@ -315,17 +409,227 @@ fn CategoryLine(category: CategoryTotal, whole: i64, sign: i64, code: String) ->
     }
 }
 
-/// A name, the amount shown and its share of `whole`.
+/// A name, the amount shown and its share of `whole`; the amount `opens`
+/// the transactions behind it.
 #[component]
-fn Line(name: String, shown: i64, whole: i64, code: String) -> Element {
-    let (language, _) = use_language();
+fn Line(
+    name: String,
+    shown: i64,
+    whole: i64,
+    code: String,
+    opens: Opened,
+    opened: Signal<Option<Opened>>,
+) -> Element {
+    let (language, texts) = use_language();
+    let label = (texts.transactions_of)(&name);
     rsx! {
         span { class: "line",
             span { class: "name", {name} }
             span { class: "share",
                 if let Some(percent) = share(shown, whole) { "{percent} %" }
             }
-            span { class: "amount", {language.format_money(shown, &code)} }
+            button {
+                r#type: "button",
+                class: "amount",
+                title: "{label}",
+                aria_label: "{label}",
+                // Not the subcategories' opening or closing, in a summary.
+                onclick: move |event| {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    opened.set(Some(opens.clone()));
+                },
+                {language.format_money(shown, &code)}
+            }
+        }
+    }
+}
+
+/// The transactions behind the total `opened`, over the days of `period`,
+/// in the reporting currency; their categories set right there, after
+/// which `changed` is called, so the report follows.
+#[component]
+fn Behind(
+    opened: Signal<Option<Opened>>,
+    period: Signal<ReportPeriod>,
+    changed: EventHandler,
+) -> Element {
+    let (language, texts) = use_language();
+    let currency = use_reporting_currency();
+    let mut list = use_resource(move || {
+        let (opened, period, currency) = (opened(), period(), currency());
+        async move {
+            match opened {
+                Some(opened) => api::report_transactions(&period, currency, opened.query)
+                    .await
+                    .map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    // The line whose category, or split, is being changed.
+    let mut picking = use_signal(|| None::<usize>);
+    let mut splitting = use_signal(|| None::<usize>);
+    let Some(shown) = opened() else {
+        return rsx! {};
+    };
+    let done = move |set: bool| {
+        picking.set(None);
+        splitting.set(None);
+        if set {
+            list.restart();
+            changed.call(());
+        }
+    };
+    rsx! {
+        section { class: "report-transactions",
+            div { class: "heading",
+                h2 { {(texts.transactions_of)(&shown.name)} }
+                button { r#type: "button", class: "back", onclick: move |_| opened.set(None), {texts.back_to_report} }
+            }
+            match &*list.read() {
+                None => rsx! { p { {texts.loading} } },
+                Some(Err(_)) => rsx! { p { role: "alert", {texts.failed} } },
+                Some(Ok(None)) => rsx! {},
+                Some(Ok(Some(behind))) => {
+                    let code = behind.currency.code();
+                    rsx! {
+                        p { class: "behind-total",
+                            "{texts.total}: "
+                            span { class: "amount", {language.format_money(shown.sign * behind.total, code)} }
+                        }
+                        if !behind.missing.is_empty() {
+                            p { class: "missing-rate", role: "status",
+                                "{texts.without} {behind.missing.join(\", \")}: {texts.rate_missing}."
+                            }
+                        }
+                        if behind.lines.is_empty() {
+                            p { {texts.no_transactions} }
+                        }
+                        ol { class: "report-lines",
+                            for (at, line) in behind.lines.iter().cloned().enumerate() {
+                                TransactionLine {
+                                    key: "{at}-{line.row_id}",
+                                    line,
+                                    code: code.to_string(),
+                                    sign: shown.sign,
+                                    picking: picking() == Some(at),
+                                    splitting: splitting() == Some(at),
+                                    onpick: move |pick: bool| {
+                                        splitting.set(None);
+                                        picking.set(pick.then_some(at));
+                                    },
+                                    onsplitting: move |split: bool| {
+                                        picking.set(None);
+                                        splitting.set(split.then_some(at));
+                                    },
+                                    done,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A transaction behind a total, or a part of it, leading to its row on
+/// its account, its amounts shown as `sign` times them, as its total is;
+/// its category, or its split, is the control that changes it (US-41,
+/// US-42). `done` says whether it was changed.
+#[component]
+fn TransactionLine(
+    line: ReportLine,
+    /// The reporting currency's.
+    code: String,
+    /// So that spending shows what was spent, as on the report.
+    sign: i64,
+    picking: bool,
+    splitting: bool,
+    onpick: EventHandler<bool>,
+    onsplitting: EventHandler<bool>,
+    done: EventHandler<bool>,
+) -> Element {
+    let (language, texts) = use_language();
+    let row_id = line.row_id;
+    let split = line.splits.len() > 1;
+    let named = rsx! {
+        match &line.category {
+            Some(name) => rsx! { {name.clone()} },
+            None => rsx! { span { class: "choose", {texts.choose_category} } },
+        }
+        if let Some(guess) = line.category_guess {
+            span { class: "origin",
+                match guess {
+                    Guess::Automatic => " · {texts.automatic}",
+                    Guess::Proposed => " · {texts.proposed}",
+                }
+            }
+        }
+        if split {
+            span { class: "origin", " · {line.splits.len()} {texts.parts}" }
+        }
+    };
+    let payee = line.payee.clone().unwrap_or_else(|| {
+        line.statement_text
+            .as_deref()
+            .unwrap_or_default()
+            .lines()
+            .collect::<Vec<_>>()
+            .join(" · ")
+    });
+    rsx! {
+        li {
+            Link { class: "to-row", to: Route::AccountScreen { id: line.account_id, at: row_id.to_string() },
+                span { class: "date", {language.format_date(&line.date)} }
+                span { class: "account", {line.account_name.clone()} }
+                span { class: "payee", {payee} }
+                span { class: "amount", {language.format_money(sign * line.amount, &line.currency)} }
+                span { class: if line.currency == code { "converted amount same" } else { "converted amount" },
+                    match line.converted {
+                        Some(converted) => language.format_money(sign * converted, &code),
+                        None => "–".to_string(),
+                    }
+                }
+            }
+            if line.may.category {
+                button {
+                    r#type: "button",
+                    class: "category",
+                    title: texts.change_category,
+                    "aria-expanded": if picking { "true" } else { "false" },
+                    onclick: move |_| onpick.call(!picking),
+                    {named}
+                }
+            } else if line.may.split && split {
+                button {
+                    r#type: "button",
+                    class: "category",
+                    title: texts.change_split,
+                    "aria-expanded": if splitting { "true" } else { "false" },
+                    onclick: move |_| onsplitting.call(!splitting),
+                    {named}
+                }
+            } else {
+                span { class: "category", {named} }
+            }
+            if picking {
+                CategoryPicker {
+                    row_id,
+                    done: move |set: Option<(i64, String)>| done.call(set.is_some()),
+                    onsplit: line.may.split.then_some(EventHandler::new(move |_| onsplitting.call(true))),
+                }
+            }
+            if splitting {
+                SplitForm {
+                    row_id,
+                    amount: line.transaction_amount,
+                    currency: line.currency.clone(),
+                    splits: line.splits.clone(),
+                    done: move |changed: Option<crate::split::Split>| done.call(changed.is_some()),
+                }
+            }
         }
     }
 }

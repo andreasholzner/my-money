@@ -1,6 +1,7 @@
 // US-50: income and spending per category for a month, a year or chosen
 // days, in the reporting currency; and this month's spending on the overview.
 import { expect, type Page, test } from "@playwright/test";
+import { ACCOUNTS } from "../fixture";
 
 const MONTHS = [
   "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
@@ -104,4 +105,78 @@ test("the overview shows this month's spending beside the monthly average and le
   await expect(page).toHaveURL(/\/reports\/spending$/);
   await expect(page.locator(".period-name")).toHaveText("März 2020");
   await expect(totals(page).nth(1)).toHaveText("3.100,00 NOK");
+});
+
+// US-51: every total opens the transactions behind it.
+const behind = (page: Page) => page.locator(".report-transactions");
+const behindLines = (page: Page) => behind(page).locator(".report-lines > li");
+
+const year2020 = async (page: Page) => {
+  await page.goto("/reports/spending");
+  await page.getByRole("button", { name: "Jahr" }).click();
+  for (let year = new Date().getFullYear(); year > 2020; year--) {
+    await page.getByRole("button", { name: "Zurück" }).click();
+  }
+  await expect(page.locator(".period-name")).toHaveText("2020");
+};
+
+test("a category's total opens its transactions and its subcategories', newest first, adding up to it", async ({
+  page,
+}) => {
+  await year2020(page);
+  await page.getByRole("button", { name: "Buchungen: Haushalt", exact: true }).click();
+
+  await expect(behind(page).locator("h2")).toHaveText("Buchungen: Haushalt");
+  await expect(behind(page).locator(".behind-total")).toHaveText("Gesamt: 12.300,00 NOK");
+  // 120 purchases, and of Kiwi's split both parts, each with its amount.
+  await expect(behindLines(page)).toHaveCount(122);
+  const newest = behindLines(page).first();
+  await expect(newest.locator(".date")).toHaveText("30.04.2020");
+  await expect(newest.locator(".account")).toHaveText("DNB brukskonto");
+  await expect(newest.locator(".payee")).toHaveText("Rema 1000");
+  await expect(newest.locator(".category")).toHaveText("Haushalt › Lebensmittel");
+  // Spending is shown as what was spent, as on the report.
+  await expect(newest.locator(".to-row .amount").first()).toHaveText("100,00 NOK");
+  await expect(newest.locator(".converted")).toHaveText("100,00 NOK");
+  const kiwi = behindLines(page).filter({ hasText: "Kiwi" });
+  await expect(kiwi.locator(".category")).toHaveText([
+    "Haushalt › Lebensmittel · 2 Teile",
+    "Haushalt · 2 Teile",
+  ]);
+  await expect(kiwi.locator(".to-row .amount:not(.converted)")).toHaveText(["200,00 NOK", "100,00 NOK"]);
+  // The report's totals stay above; its sides come back.
+  await expect(totals(page)).toHaveText(["50.000,00 NOK", "12.300,00 NOK", "37.700,00 NOK"]);
+  await page.getByRole("button", { name: "Zurück zum Bericht" }).click();
+  await expect(behind(page)).toHaveCount(0);
+  await expect(lines(page, "spending")).toHaveText([/Haushalt\s*100 %\s*12.300,00\sNOK/]);
+});
+
+test("a category's own line opens only its own, and a transaction leads to its row on its account", async ({
+  page,
+}) => {
+  await year2020(page);
+  await page.locator(".report-side.spending summary").first().click();
+  await page.getByRole("button", { name: "Buchungen: Haushalt direkt" }).click();
+
+  await expect(behindLines(page)).toHaveCount(1);
+  await expect(behindLines(page).locator(".payee")).toHaveText("Kiwi");
+  await behindLines(page).locator(".to-row").click();
+  await expect(page).toHaveURL(new RegExp(`/accounts/${ACCOUNTS.dnbCurrent}\\?at=\\d+$`));
+  await expect(page.locator(".transactions li.chosen .payee")).toHaveText("Kiwi");
+});
+
+test("in euros each transaction shows its amount in its account's currency and in euros", async ({ page }) => {
+  await year2020(page);
+  await page.getByRole("button", { name: "Monat" }).click();
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await expect(page.locator(".period-name")).toHaveText("Februar 2020");
+  await page.getByRole("button", { name: "EUR" }).click();
+  await page.getByRole("button", { name: "Buchungen: Haushalt", exact: true }).click();
+
+  await expect(behind(page).locator(".behind-total")).toHaveText("Gesamt: 272,32 EUR");
+  const newest = behindLines(page).first();
+  await expect(newest.locator(".to-row .amount:not(.converted)")).toHaveText("100,00 NOK");
+  await expect(newest.locator(".converted")).toHaveText("8,51 EUR");
+  await page.getByRole("button", { name: "NOK" }).click();
+  await expect(behind(page).locator(".behind-total")).toHaveText("Gesamt: 3.200,00 NOK");
 });

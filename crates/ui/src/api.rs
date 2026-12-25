@@ -150,6 +150,27 @@ pub async fn choose_payee(row_id: i64, name: &str) -> Result<String, Failed> {
     Ok(chosen.name)
 }
 
+/// The transactions behind one of a report's totals (US-51): `query` with
+/// the period's days and `currency` filled in.
+pub async fn report_transactions(
+    period: &my_money_types::ReportPeriod,
+    currency: ReportingCurrency,
+    query: my_money_types::ReportTransactionsQuery,
+) -> Result<my_money_types::ReportTransactions, Failed> {
+    let query = serde_urlencoded::to_string(my_money_types::ReportTransactionsQuery {
+        from: period.from(),
+        through: period.through(),
+        currency,
+        ..query
+    })
+    .map_err(|_| Failed)?;
+    get(&format!(
+        "{}?{query}",
+        my_money_types::REPORT_TRANSACTIONS_PATH
+    ))
+    .await
+}
+
 /// The categories to choose from for the transaction of the row `row_id`
 /// (US-41).
 pub async fn category_choices(row_id: i64) -> Result<CategoryChoices, Failed> {

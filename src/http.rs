@@ -49,6 +49,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             get(crate::report::spending),
         )
         .route(
+            my_money_types::REPORT_TRANSACTIONS_PATH,
+            get(crate::report::transactions),
+        )
+        .route(
             my_money_types::REPORTING_CURRENCY_PATH,
             put(crate::reporting_currency::switch),
         )

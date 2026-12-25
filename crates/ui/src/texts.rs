@@ -43,6 +43,11 @@ pub struct Texts {
     /// After a category's name: what is in it itself, not in one of its
     /// subcategories.
     pub directly: &'static str,
+    /// What a total opens (US-51): the transactions behind it, of the
+    /// category or line named.
+    pub transactions_of: fn(&str) -> String,
+    /// Closes the transactions behind a total.
+    pub back_to_report: &'static str,
     /// The kinds of period a report covers, beside `month` and `year`.
     pub days: &'static str,
     pub kind_of_period: &'static str,
@@ -474,6 +479,8 @@ const GERMAN: Texts = Texts {
     without_category: "Ohne Kategorie",
     of_it_proposed: "davon vorgeschlagen",
     directly: "direkt",
+    transactions_of: |name| format!("Buchungen: {name}"),
+    back_to_report: "Zurück zum Bericht",
     days: "Zeitraum",
     kind_of_period: "Zeitraum wählen",
     previous: "Zurück",
@@ -864,6 +871,8 @@ const NORWEGIAN: Texts = Texts {
     without_category: "Uten kategori",
     of_it_proposed: "herav foreslått",
     directly: "direkte",
+    transactions_of: |name| format!("Transaksjoner: {name}"),
+    back_to_report: "Tilbake til rapporten",
     days: "Periode",
     kind_of_period: "Velg periode",
     previous: "Forrige",

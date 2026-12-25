@@ -322,6 +322,22 @@ body:has(.transactions) { max-width: 80rem; }
 .report-categories .leaf { padding-left: 1rem; }
 .report-categories .without-category { padding-left: 1rem; font-style: italic; }
 .report-categories .proposed { width: 100%; padding-left: 1rem; color: #555; font-size: 0.9rem; }
+.report-categories .line button.amount { padding: 0; border: none; background: none; font: inherit; color: #1a5fb4; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+/* The transactions behind a total (US-51). */
+.report-transactions .heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1rem; }
+.report-transactions .heading h2 { margin: 0.5rem 0; }
+.report-transactions .behind-total { font-weight: bold; }
+.report-lines { list-style: none; padding: 0; margin: 0; }
+.report-lines > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid #eee; }
+.report-lines .to-row { display: flex; flex: 1 1 32rem; gap: 0 0.75rem; color: inherit; text-decoration: none; }
+.report-lines .to-row .date { min-width: 5.5rem; }
+.report-lines .to-row .account { min-width: 9rem; color: #555; }
+.report-lines .to-row .payee { flex: 1; }
+.report-lines .to-row .amount { min-width: 7.5rem; text-align: right; white-space: nowrap; }
+.report-lines .category { min-width: 12rem; text-align: left; }
+.report-lines button.category { padding: 0.2rem 0.5rem; border: 1px solid #ccc; background: #fff; }
+.report-lines .origin { color: #555; font-size: 0.9em; }
+.report-lines .category-picker, .report-lines .split-form { flex-basis: 100%; }
 .this-month .spent { display: inline-block; font-size: 1.4rem; font-weight: bold; margin: 0.25rem 0; }
 .this-month .average { color: #555; margin: 0.25rem 0; }
 @media (max-width: 40rem) {
@@ -329,4 +345,17 @@ body:has(.transactions) { max-width: 80rem; }
   .report-totals > div { display: flex; justify-content: space-between; }
   .report-categories .line .amount { min-width: 0; }
   .report-categories .line .share { min-width: 2.5rem; }
+  /* Each transaction in two lines: date, payee and amount; then the
+     account, the amount in the reporting currency and the category. The
+     link's parts stay in it, and lead to the row. */
+  .report-lines .to-row { display: contents; }
+  .report-lines > li::before { content: ""; order: 4; flex-basis: 100%; height: 0; }
+  .report-lines .to-row .date { order: 1; min-width: 0; }
+  .report-lines .to-row .payee { order: 2; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .report-lines .to-row .amount { order: 3; min-width: 0; }
+  .report-lines .to-row .account { order: 5; flex: 1 1 0; min-width: 0; font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .report-lines .to-row .converted { order: 6; font-size: 0.9em; color: #555; }
+  .report-lines .to-row .converted.same { display: none; }
+  .report-lines .category { order: 7; min-width: 0; font-size: 0.9em; }
+  .report-lines .category-picker, .report-lines .split-form { order: 8; }
 }

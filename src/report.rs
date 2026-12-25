@@ -27,6 +27,9 @@ use crate::reporting_currency::Converter;
 use crate::split::PROPOSED;
 use crate::transfer::{INCOME_OR_SPENDING, PROPOSED_TRANSFER};
 
+mod transactions;
+pub use transactions::transactions;
+
 const DAY_FORMAT: &[time::format_description::FormatItem<'static>] =
     format_description!("[year]-[month]-[day]");
 
@@ -41,15 +44,9 @@ pub async fn spending(
     let Ok(Query(query)) = query else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let (Ok(from), Ok(through)) = (
-        Date::parse(&query.from, DAY_FORMAT),
-        Date::parse(&query.through, DAY_FORMAT),
-    ) else {
+    let Some((from, through)) = days(&query.from, &query.through) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    if through < from {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
     match read(&ledger, language, from, through, query.currency).await {
         Ok(report) => Json(report).into_response(),
         Err(error) => {
@@ -57,6 +54,14 @@ pub async fn spending(
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
+}
+
+/// The days `from` through `through`, `YYYY-MM-DD`; `None` for days that
+/// are none, or a last before the first.
+fn days(from: &str, through: &str) -> Option<(Date, Date)> {
+    let from = Date::parse(from, DAY_FORMAT).ok()?;
+    let through = Date::parse(through, DAY_FORMAT).ok()?;
+    (from <= through).then_some((from, through))
 }
 
 /// The top category of `id`, following `parent` up; at most as many steps
@@ -92,10 +97,11 @@ pub(crate) fn income_tops(
 
 /// The legs of a transaction without a category that count: neither in a
 /// transfer nor proposed as one, nor derived, an opening balance, on a depot
-/// or of a trade; `?1` and `?2` bind the first and last day.
-fn without_category() -> String {
+/// or of a trade; `?1` and `?2` bind the first and last day. Of each, what
+/// `select` names.
+fn without_category(select: &str) -> String {
     format!(
-        "SELECT leg.amount, account.currency, coalesce(leg.date, txn.date) \
+        "SELECT {select} \
      FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
      WHERE coalesce(leg.date, txn.date) BETWEEN ?1 AND ?2 \
        AND leg.status IN {INCOME_OR_SPENDING} \
@@ -142,11 +148,13 @@ pub async fn read(
     .bind(&last)
     .fetch_all(ledger.pool())
     .await?;
-    let without: Vec<(i64, String, String)> = sqlx::query_as(&without_category())
-        .bind(&first)
-        .bind(&last)
-        .fetch_all(ledger.pool())
-        .await?;
+    let without: Vec<(i64, String, String)> = sqlx::query_as(&without_category(
+        "leg.amount, account.currency, coalesce(leg.date, txn.date)",
+    ))
+    .bind(&first)
+    .bind(&last)
+    .fetch_all(ledger.pool())
+    .await?;
     let proposed_transfers: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM leg JOIN txn ON txn.id = leg.txn_id \
          WHERE {PROPOSED_TRANSFER} AND coalesce(leg.date, txn.date) BETWEEN ?1 AND ?2",
@@ -273,7 +281,7 @@ fn totals(
 mod tests {
     use std::sync::Arc;
 
-    use my_money_types::{CategoryTotal, SpendingReport};
+    use my_money_types::{CategoryTotal, ReportTransactions, SpendingReport};
     use time::macros::date;
 
     use crate::exchange_rate::{ExchangeRates, tests::Bank};
@@ -580,6 +588,249 @@ mod tests {
         app.ledger.close().await.unwrap();
     }
 
+    /// The transactions behind the total `of`, a query's end, over the
+    /// days `from` through `through` in `currency`.
+    async fn transactions(
+        app: &App,
+        from: &str,
+        through: &str,
+        currency: &str,
+        of: &str,
+    ) -> ReportTransactions {
+        get_json(
+            app,
+            &format!(
+                "{}?from={from}&through={through}&currency={currency}{of}",
+                my_money_types::REPORT_TRANSACTIONS_PATH
+            ),
+        )
+        .await
+    }
+
+    /// The id of the category of the German name `name_de`.
+    async fn category_id(app: &App, name_de: &str) -> i64 {
+        sqlx::query_scalar("SELECT id FROM category WHERE name_de = ?")
+            .bind(name_de)
+            .fetch_one(app.ledger.pool())
+            .await
+            .unwrap()
+    }
+
+    /// A line's date, category, amount in its account's currency and in the
+    /// reporting currency.
+    type Shown<'a> = (&'a str, Option<&'a str>, i64, &'a str, Option<i64>);
+
+    /// Each line as [`Shown`].
+    fn shown(lines: &ReportTransactions) -> Vec<Shown<'_>> {
+        lines
+            .lines
+            .iter()
+            .map(|line| {
+                (
+                    line.date.as_str(),
+                    line.category.as_deref(),
+                    line.amount,
+                    line.currency.as_str(),
+                    line.converted,
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_categorys_transactions_hold_its_subcategories_and_of_a_split_only_its_parts_in_it() {
+        let app = app(&bank()).await;
+        let haushalt = category_id(&app, "Haushalt").await;
+
+        let march = transactions(
+            &app,
+            "2024-03-01",
+            "2024-03-31",
+            "NOK",
+            &format!("&category={haushalt}"),
+        )
+        .await;
+
+        let food = Some("Haushalt › Lebensmittel");
+        assert_eq!(
+            shown(&march),
+            [
+                ("2024-03-12", food, -10_00, "EUR", Some(-115_00)),
+                ("2024-03-10", food, 50_00, "NOK", Some(50_00)),
+                ("2024-03-07", food, -200_00, "NOK", Some(-200_00)),
+                (
+                    "2024-03-07",
+                    Some("Haushalt"),
+                    -100_00,
+                    "NOK",
+                    Some(-100_00)
+                ),
+                (
+                    "2024-03-06",
+                    Some("Haushalt › Lebensmittel › Obst"),
+                    -100_00,
+                    "NOK",
+                    Some(-100_00)
+                ),
+                ("2024-03-05", food, -500_00, "NOK", Some(-500_00)),
+            ]
+        );
+        let report = report(&app, "2024-03-01", "2024-03-31", "NOK").await;
+        assert_eq!(march.total, report.spending[0].total);
+        let n26 = &march.lines[0];
+        assert_eq!(n26.account_name, "N26 Konto");
+        assert_eq!(n26.transaction_amount, -10_00);
+        let split = &march.lines[2];
+        assert_eq!(split.transaction_amount, -300_00);
+        assert_eq!(split.splits.len(), 2);
+        assert_eq!(split.row_id, march.lines[3].row_id);
+        assert!(split.may.split && !split.may.category);
+        assert!(march.lines[1].may.category);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_transactions_without_a_category_are_those_of_each_side_transfers_left_out() {
+        let app = app(&bank()).await;
+        let without = async |direction: &str| {
+            transactions(
+                &app,
+                "2024-03-01",
+                "2024-03-31",
+                "NOK",
+                &format!("&direction={direction}"),
+            )
+            .await
+        };
+
+        let (money_in, money_out) = (without("in").await, without("out").await);
+
+        // Neither the transfer nor the savings account's opening balance.
+        assert_eq!(
+            shown(&money_in),
+            [("2024-03-15", None, 200_00, "NOK", Some(200_00))]
+        );
+        assert_eq!(
+            shown(&money_out),
+            [("2024-03-16", None, -80_00, "NOK", Some(-80_00))]
+        );
+        let report = report(&app, "2024-03-01", "2024-03-31", "NOK").await;
+        assert_eq!(money_in.total, report.without_category_in);
+        assert_eq!(money_out.total, report.without_category_out);
+        assert_eq!(money_in.lines[0].account_name, "Brukskonto");
+        assert!(money_in.lines[0].may.category);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_categorys_own_transactions_leave_out_those_of_its_subcategories() {
+        let app = app(&bank()).await;
+        let haushalt = category_id(&app, "Haushalt").await;
+
+        let own = transactions(
+            &app,
+            "2024-03-01",
+            "2024-03-31",
+            "NOK",
+            &format!("&category={haushalt}&own=true"),
+        )
+        .await;
+
+        assert_eq!(
+            shown(&own),
+            [(
+                "2024-03-07",
+                Some("Haushalt"),
+                -100_00,
+                "NOK",
+                Some(-100_00)
+            )]
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn in_euros_the_lines_add_up_to_the_reports_number_each_at_its_own_days_rate() {
+        let app = app(&bank()).await;
+        let food = category_id(&app, "Lebensmittel").await;
+        let of = format!("&category={food}");
+
+        let march = transactions(&app, "2024-03-01", "2024-03-31", "EUR", &of).await;
+
+        let converted: Vec<Option<i64>> = march.lines.iter().map(|l| l.converted).collect();
+        // -500, -200, +50 kroner at 11 to the euro; the 10 euros as they are.
+        assert_eq!(
+            converted,
+            [
+                Some(-10_00),
+                Some(4_55),
+                Some(-18_18),
+                Some(-9_09),
+                Some(-45_45)
+            ]
+        );
+        let report = report(&app, "2024-03-01", "2024-03-31", "EUR").await;
+        assert_eq!(march.total, report.spending[0].subcategories[0].total);
+        assert_eq!(march.currency, my_money_types::ReportingCurrency::Eur);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_line_whose_rate_cannot_be_fetched_is_shown_but_left_out_of_the_total() {
+        let bank = bank();
+        bank.reachable(false);
+        let app = app(&bank).await;
+        let food = category_id(&app, "Lebensmittel").await;
+
+        let march = transactions(
+            &app,
+            "2024-03-01",
+            "2024-03-31",
+            "NOK",
+            &format!("&category={food}"),
+        )
+        .await;
+
+        assert_eq!(march.lines.len(), 5);
+        assert_eq!(march.lines[0].converted, None);
+        assert_eq!(march.missing, ["EUR"]);
+        assert_eq!(march.total, -500_00 - 200_00 + 50_00 - 100_00);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_total_no_report_has_is_refused_and_no_such_category_not_found() {
+        let app = app(&bank()).await;
+        let path = |query: &str| {
+            format!(
+                "{}?from=2024-03-01&through=2024-03-31&{query}",
+                my_money_types::REPORT_TRANSACTIONS_PATH
+            )
+        };
+        for (query, status) in [
+            ("category=1&direction=in", 400),
+            ("own=true", 400),
+            ("currency=NOK", 400),
+            ("category=März", 400),
+            ("category=999", 404),
+        ] {
+            let response = test_app::request(&app, "GET", &path(query), None).await;
+            assert_eq!(response.status().as_u16(), status, "{query}");
+        }
+        let response = test_app::request(
+            &app,
+            "GET",
+            &format!(
+                "{}?from=2024-03-31&through=2024-03-01",
+                my_money_types::REPORT_TRANSACTIONS_PATH
+            ),
+            None,
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), 400);
+        app.ledger.close().await.unwrap();
+    }
+
     mod imported {
         use super::*;
         use crate::test_app::{changed_all, sample};
@@ -667,6 +918,39 @@ mod tests {
                 .find(|c| c.name == "Lebensmittel")
                 .unwrap();
             assert_eq!((food.total, food.proposed), (-209_70, -209_70));
+            app.ledger.close().await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_proposed_category_is_marked_and_set_on_its_row_moves_to_the_other_category() {
+            let app = app().await;
+            let (food, power) = (
+                category_id(&app, "Lebensmittel").await,
+                category_id(&app, "Strom").await,
+            );
+            let of = |category: i64| format!("&category={category}");
+
+            let january = transactions(&app, "2025-01-01", "2025-01-31", "NOK", &of(food)).await;
+            let jula = &january.lines[0];
+            assert_eq!(jula.payee.as_deref(), Some("Jula Tromsø AS"));
+            assert_eq!(jula.category_guess, Some(my_money_types::Guess::Proposed));
+            assert_eq!(jula.account_name, "DNB brukskonto");
+
+            test_app::set_category(&app, jula.row_id, "Strom").await;
+
+            let food_after = transactions(&app, "2025-01-01", "2025-01-31", "NOK", &of(food)).await;
+            let power_after =
+                transactions(&app, "2025-01-01", "2025-01-31", "NOK", &of(power)).await;
+            assert_eq!(food_after.total, january.total - jula.amount);
+            let moved = power_after
+                .lines
+                .iter()
+                .find(|line| line.row_id == jula.row_id)
+                .expect("Jula's transaction in Strom");
+            assert_eq!(moved.category_guess, None);
+            let report = report(&app, "2025-01-01", "2025-01-31", "NOK").await;
+            let strom = report.spending.iter().find(|c| c.name == "Strom").unwrap();
+            assert_eq!(power_after.total, strom.total);
             app.ledger.close().await.unwrap();
         }
 

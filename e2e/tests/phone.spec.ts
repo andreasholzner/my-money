@@ -135,3 +135,34 @@ test("at phone width the report fits the screen, its totals one below the other"
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+// US-51 at phone width: the transactions behind a total, each in two lines.
+test("at phone width the transactions behind a total fit the screen, each in two lines", async ({ page }) => {
+  await page.goto("/reports/spending");
+  await page.getByRole("button", { name: "Jahr" }).click();
+  for (let year = new Date().getFullYear(); year > 2020; year--) {
+    await page.getByRole("button", { name: "Zurück" }).click();
+  }
+  await expect(page.locator(".period-name")).toHaveText("2020");
+  await page.getByRole("button", { name: "Buchungen: Haushalt", exact: true }).click();
+  const line = page.locator(".report-lines > li").first();
+  await expect(line.locator(".payee")).toHaveText("Rema 1000");
+
+  const box = async (part: string) => (await line.locator(part).boundingBox())!;
+  const [date, payee, amount, account, category] = await Promise.all(
+    [".date", ".payee", ".to-row .amount >> nth=0", ".account", ".category"].map(box),
+  );
+  // Date, payee and amount on the first line; the account and the
+  // category below.
+  expect(Math.abs(payee.y - date.y)).toBeLessThan(4);
+  expect(Math.abs(amount.y - date.y)).toBeLessThan(4);
+  expect(account.y).toBeGreaterThan(date.y + date.height - 1);
+  expect(category.y).toBeLessThan(account.y + account.height);
+  expect(category.y + category.height).toBeGreaterThan(account.y);
+  // In kroner, the amount in the reporting currency is the same again.
+  await expect(line.locator(".converted")).toBeHidden();
+  await line.locator(".category").click();
+  await expect(line.locator(".category-picker")).toBeVisible();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});

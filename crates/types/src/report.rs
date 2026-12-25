@@ -157,6 +157,96 @@ pub struct CategoryTotal {
     pub subcategories: Vec<CategoryTotal>,
 }
 
+/// Where the transactions behind a report's total come from (US-51), asked
+/// with a [`ReportTransactionsQuery`] and answered with
+/// [`ReportTransactions`].
+pub const REPORT_TRANSACTIONS_PATH: &str = "/api/reports/transactions";
+
+/// Which money in or out of the transactions without a category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    /// Money in: income.
+    In,
+    /// Money out: spending.
+    Out,
+}
+
+/// The total of a report whose transactions to send: over the days of a
+/// report, in its currency.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReportTransactionsQuery {
+    /// The first day, `YYYY-MM-DD`.
+    pub from: String,
+    /// The last day.
+    pub through: String,
+    #[serde(default)]
+    pub currency: crate::ReportingCurrency,
+    /// The category, with its subcategories at every level; without one,
+    /// the transactions without a category.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<i64>,
+    /// Only the category's own, none of its subcategories': the report's
+    /// line "… direkt".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    /// Of the transactions without a category, the money in or the money
+    /// out, as the report's two sides have them: one of them always.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<Direction>,
+}
+
+/// The transactions behind a report's total (US-51), the newest first.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReportTransactions {
+    /// The reporting currency, which `total` is in.
+    pub currency: crate::ReportingCurrency,
+    /// The newest first.
+    pub lines: Vec<ReportLine>,
+    /// The lines' amounts in the reporting currency added up: the report's
+    /// number.
+    pub total: i64,
+    /// The currencies of the lines left out of the total, as their rate is
+    /// missing (US-53), in alphabetical order.
+    pub missing: Vec<String>,
+}
+
+/// A transaction behind a report's total; of a split transaction, one of
+/// its parts in the category.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReportLine {
+    /// The transaction's row on its account, which it leads to and whose
+    /// category is set by it.
+    pub row_id: i64,
+    /// The account of that row.
+    pub account_id: i64,
+    pub account_name: String,
+    /// The booking date, `YYYY-MM-DD`.
+    pub date: String,
+    /// The transaction's payee, if it has one.
+    pub payee: Option<String>,
+    /// For a transaction without a payee, what names it.
+    pub statement_text: Option<String>,
+    /// The part's category, `Parent › Name` in the device's language; none
+    /// without one.
+    pub category: Option<String>,
+    /// Whether the app set it automatically (US-38) or only proposed it
+    /// (US-39).
+    pub category_guess: Option<crate::Guess>,
+    /// The part's amount, or the transaction's, in its account's currency.
+    pub amount: i64,
+    /// The currency the part was made in: its account's.
+    pub currency: String,
+    /// The same in the reporting currency; none if its rate is missing.
+    pub converted: Option<i64>,
+    /// The whole transaction's amount on the account, which a split divides.
+    pub transaction_amount: i64,
+    /// All the transaction's parts, to change its split by (US-42).
+    pub splits: Vec<crate::SplitLine>,
+    /// What the owner may do with it (ADR-0010).
+    pub may: crate::May,
+}
+
 impl SpendingReport {
     /// All income: the income categories and the money in without a
     /// category.

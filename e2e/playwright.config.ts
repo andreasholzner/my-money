@@ -20,7 +20,8 @@ export default defineConfig({
   // change them; the review (US-40) changes payees and categories;
   // setting categories (US-41) changes categories; splitting (US-42)
   // changes them too; the category tree (US-43) changes categories; and
-  // the transfers (US-47) run last.
+  // the transfers (US-47); and setting categories from a report (US-51)
+  // runs last.
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",
@@ -33,7 +34,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: /phone|upload|to-file|dismissing|archive|refile|flagging|payee|review|categor|split|transfers/,
+      testIgnore: /phone|upload|to-file|dismissing|archive|refile|flagging|payee|review|categor|split|transfers|drill/,
     },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /phone/ },
     {
@@ -107,6 +108,12 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /transfers/,
       dependencies: ["category tree"],
+    },
+    {
+      name: "drill-down",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /drill/,
+      dependencies: ["transfers"],
     },
   ],
 });

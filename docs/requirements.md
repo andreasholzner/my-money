@@ -90,7 +90,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-48](#us-48--open-transfers)                               | ✅    | Open transfers                               | [Transfers](#transfers)           |
 | [US-49](#us-49--record-the-exchange-cost)                     | 🚫    | Record the exchange cost                     | [Transfers](#transfers)           |
 | [US-50](#us-50--spending-by-category)                         | ✅    | Spending by category                         | [Looking back](#looking-back)     |
-| [US-51](#us-51--drill-down-into-a-category)                   | 📋    | Drill down into a category                   | [Looking back](#looking-back)     |
+| [US-51](#us-51--drill-down-into-a-category)                   | 🚧    | Drill down into a category                   | [Looking back](#looking-back)     |
 | [US-52](#us-52--category-trends)                              | 📋    | Category trends                              | [Looking back](#looking-back)     |
 | [US-53](#us-53--switch-the-reporting-currency)                | 🚧    | Switch the reporting currency                | [Looking back](#looking-back)     |
 | [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
@@ -973,7 +973,7 @@ Confirmed by the owner after building it (owner, 2026-12-25): spending is shown 
 
 ### US-51 — Drill down into a category
 
-**Planned 📋** — As the owner, I want to open a category's transactions from a report, so I can see what is behind a number.
+**In progress 🚧** — As the owner, I want to open a category's transactions from a report, so I can see what is behind a number.
 
 **Acceptance criteria:**
 - Every total in a report, that of "Without category" included, opens the transactions behind it: those in the category and its subcategories in the report's period, of all accounts, the newest first. Their sum is the report's number.
@@ -983,6 +983,8 @@ Confirmed by the owner after building it (owner, 2026-12-25): spending is shown 
 - It works on the phone.
 
 **Notes:** The category is set right there, as a wrong one is most often found in a report (owner, 2026-12-25).
+
+Decisions taken while building it, for the owner to confirm (2026-12-25): the amount of each category, of each line "… direkt" and of "Without category" on either side opens its transactions; the report's three totals at the top (income, spending, difference) do not. The transactions take the place of the report's two sides, below its totals, until "Zurück zum Bericht"; they stay open while the report follows a change. On the spending side the amounts show what was spent, as the report does, so the lines add up to the total shown. On the phone each transaction takes two lines, and the amount in the reporting currency is left out where it is the account's own. A split transaction's category opens its split, as on the account. A transaction on more than one account leads to its row on the first one that is not a depot.
 
 ### US-52 — Category trends
 
