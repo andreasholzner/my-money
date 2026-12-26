@@ -2,6 +2,7 @@
 //! against NOK, fetched when a match or a view needs one and kept for good.
 //! Nothing is scheduled (ADR-0007).
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use time::{Date, Duration, OffsetDateTime, macros::format_description};
@@ -103,19 +104,8 @@ impl std::fmt::Display for Rate {
     }
 }
 
-/// Why there is no rate for a day.
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-pub enum NoRate {
-    /// Norges Bank could not be reached: the rate comes once it can.
-    #[error("Norges Bank could not be reached for the rate of {currency} on {day}")]
-    Unreachable { currency: String, day: Date },
-    /// Norges Bank publishes none for the currency on or shortly before the day.
-    #[error("Norges Bank has no rate of {currency} on {day}")]
-    NotPublished { currency: String, day: Date },
-}
-
-/// The exchange rates: kept in the ledger, fetched from `source` when one
-/// is missing. Clones share the source.
+/// Where the exchange rates the ledger does not keep come from; they are
+/// had through a [`Session`]. Clones share the source.
 #[derive(Clone)]
 pub struct ExchangeRates {
     source: Arc<dyn Source>,
@@ -133,130 +123,178 @@ impl ExchangeRates {
     pub fn without_source() -> ExchangeRates {
         ExchangeRates::new(NoSource)
     }
+}
 
-    /// NOK for one unit of `currency` on `day` as kept in the ledger, without
-    /// asking Norges Bank.
-    pub async fn kept_nok_per(&self, ledger: &Ledger, currency: &str, day: Date) -> Option<Rate> {
-        if currency == "NOK" {
-            return Some(Rate::ONE);
+/// The exchange rates for one look at a screen or one change to the ledger
+/// ([`Ledger::rates`]): each currency asked of Norges Bank at most once a
+/// batch, unless the ledger keeps every day the batch needs, and then from
+/// the first of them through yesterday at least, so later looks find theirs
+/// kept.
+/// Once Norges Bank cannot be reached, it is not asked again: only the rates
+/// kept are had, until the next look takes a new session.
+pub struct Session<'a> {
+    ledger: &'a Ledger,
+    reachable: bool,
+}
+
+/// The rates of currencies on days a [`Session::look_up`] was asked for.
+#[derive(Debug, Default)]
+pub struct LookedUp {
+    pub known: HashMap<(String, Date), Rate>,
+    /// Those Norges Bank could not be reached for: they come once it can.
+    pub unreachable: BTreeSet<(String, Date)>,
+}
+
+/// What a session found for a currency on a day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Found {
+    Rate(Rate),
+    /// Norges Bank could not be reached: the rate comes once it can.
+    Unreachable,
+    /// Norges Bank publishes none on or shortly before the day.
+    NotPublished,
+}
+
+impl<'a> Session<'a> {
+    pub(crate) fn new(ledger: &'a Ledger) -> Session<'a> {
+        Session {
+            ledger,
+            reachable: true,
         }
-        kept(ledger, currency, day).await.unwrap_or_else(|error| {
-            tracing::error!("Reading the rate of {currency} failed: {error:#}");
-            None
-        })
     }
 
-    /// NOK for one unit of `currency` on `day`: Norges Bank's rate of that
-    /// day, or on a day without one that of the last banking day before it.
-    /// Taken from the ledger, or fetched and kept there.
-    pub async fn nok_per(
-        &self,
-        ledger: &Ledger,
-        currency: &str,
-        day: Date,
-    ) -> Result<Rate, NoRate> {
-        let unreachable = || NoRate::Unreachable {
-            currency: currency.to_string(),
-            day,
+    /// Each of `amounts` (in minor units, the code of its currency, its day)
+    /// in the currency `to` at the rates of its own day, through NOK; `None`
+    /// where a rate is missing. An amount of zero, or one already in `to`,
+    /// needs none.
+    pub async fn convert(&mut self, amounts: &[(i64, &str, Date)], to: &str) -> Vec<Option<i64>> {
+        let needs_rate = |(amount, code, _): &(i64, &str, Date)| *amount != 0 && *code != to;
+        let needed = amounts
+            .iter()
+            .filter(|amount| needs_rate(amount))
+            .flat_map(|(_, code, day)| [(code.to_string(), *day), (to.to_string(), *day)]);
+        let found = self.find(needed).await;
+        let rate = |code: &str, day: Date| match found.get(&(code.to_string(), day)) {
+            Some(Found::Rate(rate)) => Some(*rate),
+            _ => None,
         };
-        if currency == "NOK" {
-            return Ok(Rate {
-                digits: 1,
-                scale: 0,
-            });
-        }
-        match kept(ledger, currency, day).await {
-            Ok(Some(rate)) => return Ok(rate),
-            Ok(None) => {}
-            Err(error) => tracing::error!("Reading the rate of {currency} failed: {error:#}"),
-        }
-        let from = day - LOOK_BACK;
-        let source = Arc::clone(&self.source);
-        let asked = currency.to_string();
-        let fetched = tokio::task::spawn_blocking(move || source.fetch(&asked, from, day)).await;
-        let mut published = match fetched {
-            Ok(Ok(published)) => published,
-            Ok(Err(error)) => {
-                tracing::warn!("Fetching the rates of {currency} failed: {error:#}");
-                return Err(unreachable());
-            }
-            Err(error) => {
-                tracing::error!("Fetching the rates of {currency} failed: {error}");
-                return Err(unreachable());
-            }
-        };
-        published.retain(|(banking_day, _)| (from..=day).contains(banking_day));
-        published.sort_by_key(|(banking_day, _)| *banking_day);
-        if let Err(error) = keep(ledger, currency, from, day, &published).await {
-            tracing::error!("Keeping the rates of {currency} failed: {error:#}");
-        }
-        published
-            .last()
-            .map(|(_, rate)| *rate)
-            .ok_or_else(|| NoRate::NotPublished {
-                currency: currency.to_string(),
-                day,
+        amounts
+            .iter()
+            .map(|amount @ (value, code, day)| {
+                if !needs_rate(amount) {
+                    return Some(*value);
+                }
+                Some(Rate::convert(*value, rate(code, *day)?, rate(to, *day)?))
             })
+            .collect()
     }
 
-    /// Fetches the rates of `currency` for every day from `from` through
-    /// `through` in one request, unless the ledger keeps all of those over:
-    /// for a report over many days (US-50), which then finds each kept.
-    /// Fails only when Norges Bank cannot be reached.
-    pub async fn prefetch(
-        &self,
-        ledger: &Ledger,
-        currency: &str,
-        from: Date,
-        through: Date,
-    ) -> Result<(), NoRate> {
-        let yesterday = OffsetDateTime::now_utc().date().previous_day();
-        let last_over = match yesterday {
-            Some(yesterday) if yesterday < through => yesterday,
-            _ => through,
-        };
-        if currency == "NOK" || last_over < from {
-            return Ok(());
-        }
-        let days = (last_over - from).whole_days() + 1;
-        let kept: Result<i64, anyhow::Error> = async {
-            Ok(sqlx::query_scalar(
-                "SELECT count(*) FROM exchange_rate WHERE currency = ? AND day BETWEEN ? AND ?",
-            )
-            .bind(currency)
-            .bind(from.format(DAY_FORMAT)?)
-            .bind(last_over.format(DAY_FORMAT)?)
-            .fetch_one(ledger.pool())
-            .await?)
-        }
-        .await;
-        match kept {
-            Ok(kept) if kept >= days => return Ok(()),
-            Ok(_) => {}
-            Err(error) => tracing::error!("Reading the rates of {currency} failed: {error:#}"),
-        }
-        let start = from - LOOK_BACK;
-        let source = Arc::clone(&self.source);
-        let asked = currency.to_string();
-        let fetched =
-            tokio::task::spawn_blocking(move || source.fetch(&asked, start, through)).await;
-        let mut published = match fetched {
-            Ok(Ok(published)) => published,
-            failed => {
-                tracing::warn!("Fetching the rates of {currency} failed: {failed:?}");
-                return Err(NoRate::Unreachable {
-                    currency: currency.to_string(),
-                    day: from,
-                });
+    /// The rates of the currencies on the days `needed`, for matching
+    /// transfers between currencies (US-46): those had, and those Norges Bank
+    /// could not be reached for. A currency it publishes no rate for is in
+    /// neither.
+    pub async fn look_up(&mut self, needed: impl IntoIterator<Item = (String, Date)>) -> LookedUp {
+        let mut looked_up = LookedUp::default();
+        for (needed, found) in self.find(needed).await {
+            match found {
+                Found::Rate(rate) => {
+                    looked_up.known.insert(needed, rate);
+                }
+                Found::Unreachable => {
+                    looked_up.unreachable.insert(needed);
+                }
+                Found::NotPublished => {}
             }
-        };
-        published.retain(|(banking_day, _)| (start..=through).contains(banking_day));
-        published.sort_by_key(|(banking_day, _)| *banking_day);
-        if let Err(error) = keep(ledger, currency, start, through, &published).await {
-            tracing::error!("Keeping the rates of {currency} failed: {error:#}");
         }
-        Ok(())
+        looked_up
     }
+
+    /// The rate of each currency on each of its days in `needed`.
+    async fn find(
+        &mut self,
+        needed: impl IntoIterator<Item = (String, Date)>,
+    ) -> HashMap<(String, Date), Found> {
+        let mut by_currency: BTreeMap<String, BTreeSet<Date>> = BTreeMap::new();
+        for (currency, day) in needed {
+            by_currency.entry(currency).or_default().insert(day);
+        }
+        let mut found = HashMap::new();
+        for (currency, days) in by_currency {
+            let (Some(&first), Some(&last)) = (days.first(), days.last()) else {
+                continue;
+            };
+            if currency == "NOK" {
+                found.extend(
+                    days.iter()
+                        .map(|day| ((currency.clone(), *day), Found::Rate(Rate::ONE))),
+                );
+                continue;
+            }
+            let kept = kept_over(self.ledger, &currency, first, last)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::error!("Reading the rates of {currency} failed: {error:#}");
+                    BTreeMap::new()
+                });
+            let published = if days.iter().all(|day| kept.contains_key(day)) || !self.reachable {
+                None
+            } else {
+                // Through yesterday at least: a later look needing a day
+                // since then finds it kept.
+                let yesterday = OffsetDateTime::now_utc().date() - Duration::days(1);
+                let through = last.max(yesterday);
+                let published = fetch(self.ledger, &currency, first - LOOK_BACK, through).await;
+                if published.is_none() {
+                    self.reachable = false;
+                }
+                published
+            };
+            for day in days {
+                let rate = match (kept.get(&day), &published) {
+                    (Some(rate), _) => Found::Rate(*rate),
+                    (None, Some(published)) => published
+                        .iter()
+                        .rev()
+                        .find(|(banking_day, _)| (day - LOOK_BACK..=day).contains(banking_day))
+                        .map_or(Found::NotPublished, |(_, rate)| Found::Rate(*rate)),
+                    (None, None) => Found::Unreachable,
+                };
+                found.insert((currency.clone(), day), rate);
+            }
+        }
+        found
+    }
+}
+
+/// The rates of `currency` Norges Bank publishes from `from` through
+/// `through`, in order, kept in `ledger` for each day that is over; `None`
+/// when Norges Bank cannot be reached.
+async fn fetch(
+    ledger: &Ledger,
+    currency: &str,
+    from: Date,
+    through: Date,
+) -> Option<Vec<(Date, Rate)>> {
+    let source = Arc::clone(&ledger.exchange_rates().source);
+    let asked = currency.to_string();
+    let fetched = tokio::task::spawn_blocking(move || source.fetch(&asked, from, through)).await;
+    let mut published = match fetched {
+        Ok(Ok(published)) => published,
+        Ok(Err(error)) => {
+            tracing::warn!("Fetching the rates of {currency} failed: {error:#}");
+            return None;
+        }
+        Err(error) => {
+            tracing::error!("Fetching the rates of {currency} failed: {error}");
+            return None;
+        }
+    };
+    published.retain(|(banking_day, _)| (from..=through).contains(banking_day));
+    published.sort_by_key(|(banking_day, _)| *banking_day);
+    if let Err(error) = keep(ledger, currency, from, through, &published).await {
+        tracing::error!("Keeping the rates of {currency} failed: {error:#}");
+    }
+    Some(published)
 }
 
 /// No source of rates: what [`ExchangeRates::without_source`] asks.
@@ -361,15 +399,24 @@ impl Source for NorgesBank {
     }
 }
 
-/// The rate kept for `currency` on `day`.
-async fn kept(ledger: &Ledger, currency: &str, day: Date) -> anyhow::Result<Option<Rate>> {
-    let kept: Option<String> =
-        sqlx::query_scalar("SELECT nok_per_unit FROM exchange_rate WHERE currency = ? AND day = ?")
-            .bind(currency)
-            .bind(day.format(DAY_FORMAT)?)
-            .fetch_optional(ledger.pool())
-            .await?;
-    kept.map(|rate| Rate::parse(&rate, 0)).transpose()
+/// The rates kept for `currency` from `from` through `through`, by day.
+async fn kept_over(
+    ledger: &Ledger,
+    currency: &str,
+    from: Date,
+    through: Date,
+) -> anyhow::Result<BTreeMap<Date, Rate>> {
+    let kept: Vec<(String, String)> = sqlx::query_as(
+        "SELECT day, nok_per_unit FROM exchange_rate WHERE currency = ? AND day BETWEEN ? AND ?",
+    )
+    .bind(currency)
+    .bind(from.format(DAY_FORMAT)?)
+    .bind(through.format(DAY_FORMAT)?)
+    .fetch_all(ledger.pool())
+    .await?;
+    kept.into_iter()
+        .map(|(day, rate)| Ok((Date::parse(&day, DAY_FORMAT)?, Rate::parse(&rate, 0)?)))
+        .collect()
 }
 
 /// Keeps the rate of every day from `from` through `through` that follows
@@ -473,45 +520,166 @@ pub(crate) mod tests {
         }
     }
 
-    async fn rates() -> (ExchangeRates, Arc<Bank>, Ledger, tempfile::TempDir) {
+    /// A ledger fetching its rates from a fake Norges Bank.
+    async fn ledger() -> (Ledger, Arc<Bank>, tempfile::TempDir) {
         let data = tempfile::tempdir().unwrap();
-        let ledger = Ledger::open(data.path()).await.unwrap();
         let bank = Arc::new(Bank::default());
-        (ExchangeRates::new(bank.clone()), bank, ledger, data)
+        let ledger = Ledger::open(data.path())
+            .await
+            .unwrap()
+            .with_exchange_rates(ExchangeRates::new(bank.clone()));
+        (ledger, bank, data)
     }
 
     #[tokio::test]
-    async fn a_rate_is_fetched_once_and_kept() {
-        let (rates, bank, ledger, _data) = rates().await;
-        bank.publish("EUR", date!(2025 - 04 - 14), "12.0205");
+    async fn amounts_over_many_days_are_converted_at_each_days_rate_with_one_request() {
+        let (ledger, bank, _data) = ledger().await;
+        bank.publish("EUR", date!(2025 - 03 - 03), "11.70");
+        bank.publish("EUR", date!(2025 - 03 - 31), "11.40");
 
-        let rate = rates
-            .nok_per(&ledger, "EUR", date!(2025 - 04 - 14))
-            .await
-            .unwrap();
-        assert_eq!(rate.to_string(), "12.0205");
-        let after_a_restart = ExchangeRates::new(bank.clone());
-        let again = after_a_restart
-            .nok_per(&ledger, "EUR", date!(2025 - 04 - 14))
-            .await
-            .unwrap();
-        assert_eq!(again.to_string(), "12.0205");
+        let converted = ledger
+            .rates()
+            .convert(
+                &[
+                    (100_00, "EUR", date!(2025 - 03 - 03)),
+                    (-10_00, "EUR", date!(2025 - 03 - 17)),
+                    (100_00, "EUR", date!(2025 - 03 - 31)),
+                ],
+                "NOK",
+            )
+            .await;
+
+        assert_eq!(converted, [Some(1_170_00), Some(-117_00), Some(1_140_00)]);
         assert_eq!(bank.requests(), 1);
+        let again = ledger
+            .rates()
+            .convert(&[(1_00, "EUR", date!(2025 - 03 - 20))], "NOK")
+            .await;
+        assert_eq!(again, [Some(11_70)]);
+        assert_eq!(bank.requests(), 1, "a later look finds the rates kept");
+    }
+
+    #[tokio::test]
+    async fn an_amount_is_converted_through_nok_and_a_later_look_finds_the_rates_kept() {
+        let (ledger, bank, _data) = ledger().await;
+        bank.publish("EUR", date!(2025 - 04 - 14), "12.0205");
+        bank.publish("SEK", date!(2025 - 04 - 14), "1.0921");
+        let amounts = [(100_00, "SEK", date!(2025 - 04 - 14))];
+
+        // 100 SEK are 109.21 NOK, which are 9.0853 EUR.
+        assert_eq!(ledger.rates().convert(&amounts, "EUR").await, [Some(9_09)]);
+        let asked = bank.requests();
+        assert_eq!(ledger.rates().convert(&amounts, "EUR").await, [Some(9_09)]);
+        assert_eq!(bank.requests(), asked, "the rates were kept");
+    }
+
+    #[tokio::test]
+    async fn an_amount_of_zero_or_already_in_the_currency_asks_for_no_rate() {
+        let (ledger, bank, _data) = ledger().await;
+
+        let converted = ledger
+            .rates()
+            .convert(
+                &[
+                    (0, "EUR", date!(2025 - 04 - 14)),
+                    (5_00, "SEK", date!(2025 - 04 - 14)),
+                    (7_00, "NOK", date!(2025 - 04 - 14)),
+                ],
+                "SEK",
+            )
+            .await;
+
+        assert_eq!(converted[..2], [Some(0), Some(5_00)]);
+        assert_eq!(bank.requests(), 1, "only SEK, for the kroner");
+        assert_eq!(converted[2], None, "Norges Bank publishes no SEK here");
+    }
+
+    #[tokio::test]
+    async fn once_norges_bank_cannot_be_reached_only_kept_rates_are_had_until_the_next_look() {
+        let (ledger, bank, _data) = ledger().await;
+        bank.publish("EUR", date!(2025 - 04 - 14), "12.0205");
+        bank.publish("SEK", date!(2025 - 04 - 14), "1.0921");
+        bank.publish("USD", date!(2025 - 04 - 14), "10.50");
+        let usd = [(1_00, "USD", date!(2025 - 04 - 14))];
+        ledger.rates().convert(&usd, "NOK").await;
+        bank.reachable(false);
+        let asked = bank.requests();
+
+        let mut offline = ledger.rates();
+        let amounts = [
+            (1_00, "EUR", date!(2025 - 04 - 14)),
+            (1_00, "SEK", date!(2025 - 04 - 14)),
+        ];
+        assert_eq!(offline.convert(&amounts, "NOK").await, [None, None]);
+        assert_eq!(offline.convert(&usd, "NOK").await, [Some(10_50)], "kept");
+        assert_eq!(bank.requests(), asked + 1, "asked once, then no more");
+
+        bank.reachable(true);
+        let online = ledger.rates().convert(&amounts, "NOK").await;
+        assert_eq!(online, [Some(12_02), Some(1_09)]);
+    }
+
+    #[tokio::test]
+    async fn a_look_up_misses_only_the_rates_norges_bank_could_not_be_reached_for() {
+        let (ledger, bank, _data) = ledger().await;
+        bank.publish("EUR", date!(2025 - 04 - 14), "12.0205");
+        let needed = |code: &str, day| (code.to_string(), day);
+
+        let online = ledger
+            .rates()
+            .look_up([
+                needed("EUR", date!(2025 - 04 - 15)),
+                needed("XYZ", date!(2025 - 04 - 15)),
+            ])
+            .await;
+        assert_eq!(
+            online.known,
+            HashMap::from([(
+                needed("EUR", date!(2025 - 04 - 15)),
+                Rate::parse("12.0205", 0).unwrap()
+            )])
+        );
+        assert_eq!(online.unreachable, BTreeSet::new(), "XYZ is not published");
+
+        bank.reachable(false);
+        let offline = ledger
+            .rates()
+            .look_up([
+                needed("EUR", date!(2025 - 04 - 16)),
+                needed("SEK", date!(2025 - 04 - 15)),
+            ])
+            .await;
+        assert_eq!(
+            offline.known.keys().collect::<Vec<_>>(),
+            [&needed("EUR", date!(2025 - 04 - 16))],
+            "kept: the first look fetched through yesterday"
+        );
+        assert_eq!(
+            offline.unreachable,
+            BTreeSet::from([needed("SEK", date!(2025 - 04 - 15))])
+        );
+    }
+
+    /// The rate of `currency` on `day` a new session of `ledger` has.
+    async fn rate_on(ledger: &Ledger, currency: &str, day: Date) -> Option<String> {
+        let needed = (currency.to_string(), day);
+        let looked_up = ledger.rates().look_up([needed.clone()]).await;
+        looked_up.known.get(&needed).map(Rate::to_string)
     }
 
     #[tokio::test]
     async fn a_day_without_a_rate_has_that_of_the_last_banking_day_before_it() {
-        let (rates, bank, ledger, _data) = rates().await;
+        let (ledger, bank, _data) = ledger().await;
         bank.publish("EUR", date!(2025 - 04 - 15), "11.9726");
         bank.publish("EUR", date!(2025 - 04 - 16), "12.0725");
         bank.publish("EUR", date!(2025 - 04 - 22), "11.8885");
 
-        let easter_monday = rates.nok_per(&ledger, "EUR", date!(2025 - 04 - 21)).await;
-        assert_eq!(easter_monday.unwrap().to_string(), "12.0725");
-        let good_friday = rates.nok_per(&ledger, "EUR", date!(2025 - 04 - 18)).await;
-        assert_eq!(good_friday.unwrap().to_string(), "12.0725");
-        let before = rates.nok_per(&ledger, "EUR", date!(2025 - 04 - 15)).await;
-        assert_eq!(before.unwrap().to_string(), "11.9726");
+        let easter_monday = rate_on(&ledger, "EUR", date!(2025 - 04 - 21)).await;
+        assert_eq!(easter_monday.as_deref(), Some("12.0725"));
+        let good_friday = rate_on(&ledger, "EUR", date!(2025 - 04 - 18)).await;
+        assert_eq!(good_friday.as_deref(), Some("12.0725"));
+        let before = rate_on(&ledger, "EUR", date!(2025 - 04 - 15)).await;
+        assert_eq!(before.as_deref(), Some("11.9726"));
         assert_eq!(
             bank.requests(),
             1,
@@ -521,60 +689,27 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_rate_for_today_is_fetched_again_until_the_day_is_over() {
-        let (rates, bank, ledger, _data) = rates().await;
+        let (ledger, bank, _data) = ledger().await;
         let today = OffsetDateTime::now_utc().date();
         let yesterday = today.previous_day().unwrap();
         bank.publish("EUR", yesterday, "11.70");
 
-        let before_publication = rates.nok_per(&ledger, "EUR", today).await;
-        assert_eq!(before_publication.unwrap().to_string(), "11.7");
+        let before_publication = rate_on(&ledger, "EUR", today).await;
+        assert_eq!(before_publication.as_deref(), Some("11.7"));
         bank.publish("EUR", today, "11.80");
-        let published = rates.nok_per(&ledger, "EUR", today).await;
-        assert_eq!(published.unwrap().to_string(), "11.8");
-        let kept = rates.nok_per(&ledger, "EUR", yesterday).await;
-        assert_eq!(kept.unwrap().to_string(), "11.7");
+        let published = rate_on(&ledger, "EUR", today).await;
+        assert_eq!(published.as_deref(), Some("11.8"));
+        let kept = rate_on(&ledger, "EUR", yesterday).await;
+        assert_eq!(kept.as_deref(), Some("11.7"));
         assert_eq!(bank.requests(), 2);
     }
 
     #[tokio::test]
-    async fn without_a_connection_a_missing_rate_says_so_and_comes_once_it_can_be_fetched() {
-        let (rates, bank, ledger, _data) = rates().await;
-        bank.publish("EUR", date!(2025 - 04 - 14), "12.0205");
-        bank.reachable(false);
-
-        let offline = rates.nok_per(&ledger, "EUR", date!(2025 - 04 - 14)).await;
-        assert_eq!(
-            offline,
-            Err(NoRate::Unreachable {
-                currency: "EUR".into(),
-                day: date!(2025 - 04 - 14)
-            })
-        );
-        bank.reachable(true);
-        let online = rates.nok_per(&ledger, "EUR", date!(2025 - 04 - 14)).await;
-        assert_eq!(online.unwrap().to_string(), "12.0205");
-    }
-
-    #[tokio::test]
-    async fn a_rate_norges_bank_does_not_publish_is_not_published() {
-        let (rates, _bank, ledger, _data) = rates().await;
-
-        let none = rates.nok_per(&ledger, "XYZ", date!(2025 - 04 - 14)).await;
-        assert_eq!(
-            none,
-            Err(NoRate::NotPublished {
-                currency: "XYZ".into(),
-                day: date!(2025 - 04 - 14)
-            })
-        );
-    }
-
-    #[tokio::test]
     async fn nok_is_one_nok_without_asking() {
-        let (rates, bank, ledger, _data) = rates().await;
+        let (ledger, bank, _data) = ledger().await;
 
-        let nok = rates.nok_per(&ledger, "NOK", date!(2025 - 04 - 14)).await;
-        assert_eq!(nok.unwrap().to_string(), "1");
+        let nok = rate_on(&ledger, "NOK", date!(2025 - 04 - 14)).await;
+        assert_eq!(nok.as_deref(), Some("1"));
         assert_eq!(bank.requests(), 0);
     }
 

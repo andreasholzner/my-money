@@ -139,13 +139,19 @@ async fn read_overview(
         .into_iter()
         .map(|(currency, amount)| Money { currency, amount })
         .collect();
-    let converted = reporting_currency::convert_all(
-        ledger,
-        &net_worth,
-        currency,
-        reporting_currency::latest_day(),
-    )
-    .await;
+    let day = reporting_currency::latest_day();
+    let amounts: Vec<(i64, &str, time::Date)> = net_worth
+        .iter()
+        .map(|money| (money.amount, money.currency.as_str(), day))
+        .collect();
+    let converted = ledger
+        .rates()
+        .convert(&amounts, currency.code())
+        .await
+        .into_iter()
+        .zip(&net_worth)
+        .filter_map(|(converted, money)| Some((money.currency.clone(), converted?)))
+        .collect();
     Ok(Overview {
         groups,
         net_worth,

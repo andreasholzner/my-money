@@ -3,20 +3,16 @@
 //! the reports show every amount in it, converted at Norges Bank's rate
 //! (US-45) of its own day.
 
-use std::collections::BTreeMap;
-
 use axum::{
     Json,
     extract::rejection::JsonRejection,
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use my_money_types::{Money, ReportingCurrency};
+use my_money_types::ReportingCurrency;
 use time::{Date, OffsetDateTime};
 
 use crate::auth;
-use crate::exchange_rate::{NoRate, Rate};
-use crate::ledger::Ledger;
 
 /// The cookie that keeps the reporting currency chosen on a device.
 pub const COOKIE_NAME: &str = "my_money_reporting_currency";
@@ -52,99 +48,6 @@ pub fn latest_day() -> Date {
         .date()
         .previous_day()
         .expect("today has a day before it")
-}
-
-/// Each of `amounts` in `currency` at the rates of `day`, by the code of the
-/// currency it is in; one whose rate is missing is left out. Nothing is asked
-/// for an amount of zero, nor, once Norges Bank cannot be reached, for any
-/// rate the ledger does not keep.
-pub async fn convert_all(
-    ledger: &Ledger,
-    amounts: &[Money],
-    currency: ReportingCurrency,
-    day: Date,
-) -> BTreeMap<String, i64> {
-    let mut converter = Converter::new(ledger, currency);
-    let mut converted = BTreeMap::new();
-    for money in amounts {
-        if let Some(amount) = converter.convert(money.amount, &money.currency, day).await {
-            converted.insert(money.currency.clone(), amount);
-        }
-    }
-    converted
-}
-
-/// Converts amounts into the reporting currency for one look at a screen:
-/// each rate asked once, and once Norges Bank cannot be reached, only those
-/// the ledger keeps.
-pub struct Converter<'a> {
-    ledger: &'a Ledger,
-    currency: ReportingCurrency,
-    reachable: bool,
-    rates: BTreeMap<(String, Date), Option<Rate>>,
-}
-
-impl<'a> Converter<'a> {
-    /// A converter into `currency`, reading and keeping rates in `ledger`.
-    pub fn new(ledger: &'a Ledger, currency: ReportingCurrency) -> Converter<'a> {
-        Converter {
-            ledger,
-            currency,
-            reachable: true,
-            rates: BTreeMap::new(),
-        }
-    }
-
-    /// Has the rates of `code` and of the reporting currency for every day
-    /// from `from` through `through` fetched at once, for a report over them.
-    pub async fn prefetch(&mut self, code: &str, from: Date, through: Date) {
-        for code in [code, self.currency.code()] {
-            if !self.reachable {
-                return;
-            }
-            let fetched = self
-                .ledger
-                .exchange_rates()
-                .prefetch(self.ledger, code, from, through)
-                .await;
-            if fetched.is_err() {
-                self.reachable = false;
-            }
-        }
-    }
-
-    /// `amount` of the currency `code` in the reporting currency at the
-    /// rates of `day`; `None` if a rate is missing. An amount already in it,
-    /// or of zero, needs none.
-    pub async fn convert(&mut self, amount: i64, code: &str, day: Date) -> Option<i64> {
-        if amount == 0 || code == self.currency.code() {
-            return Some(amount);
-        }
-        let from = self.rate(code, day).await?;
-        let to = self.rate(self.currency.code(), day).await?;
-        Some(Rate::convert(amount, from, to))
-    }
-
-    async fn rate(&mut self, code: &str, day: Date) -> Option<Rate> {
-        if let Some(rate) = self.rates.get(&(code.to_string(), day)) {
-            return *rate;
-        }
-        let rates = self.ledger.exchange_rates();
-        let rate = if self.reachable {
-            match rates.nok_per(self.ledger, code, day).await {
-                Ok(rate) => Some(rate),
-                Err(NoRate::Unreachable { .. }) => {
-                    self.reachable = false;
-                    None
-                }
-                Err(NoRate::NotPublished { .. }) => None,
-            }
-        } else {
-            rates.kept_nok_per(self.ledger, code, day).await
-        };
-        self.rates.insert((code.to_string(), day), rate);
-        rate
-    }
 }
 
 #[cfg(test)]

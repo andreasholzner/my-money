@@ -82,6 +82,12 @@ impl Ledger {
         &self.exchange_rates
     }
 
+    /// A session of exchange rates for one look at a screen or one change
+    /// (US-45).
+    pub fn rates(&self) -> crate::exchange_rate::Session<'_> {
+        crate::exchange_rate::Session::new(self)
+    }
+
     pub fn created_at(&self) -> OffsetDateTime {
         self.created_at
     }

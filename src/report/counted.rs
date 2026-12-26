@@ -12,7 +12,6 @@ use my_money_types::ReportingCurrency;
 
 use super::{DAY_FORMAT, top};
 use crate::ledger::Ledger;
-use crate::reporting_currency::Converter;
 use crate::split::{By, PROPOSED};
 use crate::transfer::INCOME_OR_SPENDING;
 
@@ -219,19 +218,18 @@ pub(super) async fn counted(
     found.sort_by(|a, b| (&a.day, a.txn_id, a.id).cmp(&(&b.day, b.txn_id, b.id)));
 
     let sides = Sides::of_ledger(ledger).await?;
-    let mut converter = Converter::new(ledger, currency);
-    let currencies: BTreeSet<&str> = found
+    let days = found
         .iter()
-        .map(|found| found.currency.as_str())
-        .filter(|code| *code != currency.code())
+        .map(|found| Date::parse(&found.day, DAY_FORMAT))
+        .collect::<Result<Vec<_>, _>>()?;
+    let to_convert: Vec<(i64, &str, Date)> = found
+        .iter()
+        .zip(&days)
+        .map(|(found, day)| (found.amount, found.currency.as_str(), *day))
         .collect();
-    for code in currencies {
-        converter.prefetch(code, from, through).await;
-    }
+    let converted = ledger.rates().convert(&to_convert, currency.code()).await;
     let mut amounts = Vec::with_capacity(found.len());
-    for found in found {
-        let day = Date::parse(&found.day, DAY_FORMAT)?;
-        let converted = converter.convert(found.amount, &found.currency, day).await;
+    for ((found, day), converted) in found.into_iter().zip(days).zip(converted) {
         let side = match found.category {
             Some(category) => sides.of(category),
             None if found.amount > 0 => Side::Income,

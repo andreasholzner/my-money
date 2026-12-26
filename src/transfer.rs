@@ -17,7 +17,7 @@ use sqlx::SqliteConnection;
 
 use my_money_types::{LegStatus, May};
 
-use crate::exchange_rate::{NoRate, Rate};
+use crate::exchange_rate::Rate;
 use crate::ledger::Ledger;
 use crate::split::ONLY_GUESSED;
 
@@ -309,45 +309,28 @@ fn other_own_account(
 }
 
 /// The reference rates matching the open legs needs (US-46), each kept in
-/// the ledger or fetched now (US-45), the latest day first: a fetch keeps
-/// the days before it too. Once Norges Bank cannot be reached, it is not
-/// asked again: only the rates kept are had, the others are missing, and the next change asks
-/// for them again. A currency Norges Bank has no rate for is not missing:
-/// no leg in it is matched to one in another currency.
+/// the ledger or fetched now (US-45). Once Norges Bank cannot be reached,
+/// only the rates kept are had, the others are missing, and the next change
+/// asks for them again. A currency Norges Bank has no rate for is not
+/// missing: no leg in it is matched to one in another currency.
 pub(crate) async fn rates(ledger: &Ledger) -> anyhow::Result<Rates> {
     let legs = open_legs(&mut *ledger.pool().acquire().await?).await?;
-    let mut rates = Rates::default();
-    let mut reachable = true;
-    for (currency, day) in rates_needed(&legs).into_iter().rev() {
-        let Some(date) = date(&day) else { continue };
-        if !reachable {
-            if let Some(rate) = ledger
-                .exchange_rates()
-                .kept_nok_per(ledger, &currency, date)
-                .await
-            {
-                rates.known.insert((currency, day), rate);
-            } else {
-                rates.missing.insert((currency, day));
-            }
-            continue;
-        }
-        match ledger
-            .exchange_rates()
-            .nok_per(ledger, &currency, date)
-            .await
-        {
-            Ok(rate) => {
-                rates.known.insert((currency, day), rate);
-            }
-            Err(NoRate::Unreachable { .. }) => {
-                reachable = false;
-                rates.missing.insert((currency, day));
-            }
-            Err(NoRate::NotPublished { .. }) => {}
-        }
-    }
-    Ok(rates)
+    let needed = rates_needed(&legs)
+        .into_iter()
+        .filter_map(|(currency, day)| Some((currency, date(&day)?)));
+    let looked_up = ledger.rates().look_up(needed).await;
+    Ok(Rates {
+        known: looked_up
+            .known
+            .into_iter()
+            .map(|((currency, day), rate)| ((currency, day_text(day)), rate))
+            .collect(),
+        missing: looked_up
+            .unreachable
+            .into_iter()
+            .map(|(currency, day)| (currency, day_text(day)))
+            .collect(),
+    })
 }
 
 /// Whether matching transfers between currencies missed a rate it could
@@ -1059,10 +1042,18 @@ pub(crate) fn julian_day(day: &str) -> Option<i64> {
     Some(date(day)?.to_julian_day().into())
 }
 
+/// How a leg writes its day: `YYYY-MM-DD`.
+const DAY_TEXT: &[time::format_description::FormatItem<'static>] =
+    time::macros::format_description!("[year]-[month]-[day]");
+
 /// The day `day`, `YYYY-MM-DD`.
 fn date(day: &str) -> Option<time::Date> {
-    let format = time::macros::format_description!("[year]-[month]-[day]");
-    time::Date::parse(day, format).ok()
+    time::Date::parse(day, DAY_TEXT).ok()
+}
+
+/// The day `day` as a leg writes it.
+fn day_text(day: time::Date) -> String {
+    day.format(DAY_TEXT).expect("a day can be written")
 }
 
 #[cfg(test)]
