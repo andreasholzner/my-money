@@ -29,6 +29,8 @@ use crate::transfer::{INCOME_OR_SPENDING, PROPOSED_TRANSFER};
 
 mod transactions;
 pub use transactions::transactions;
+mod trends;
+pub use trends::{choice_of_device as trend_choice_of_device, choose as choose_trends, trends};
 
 const DAY_FORMAT: &[time::format_description::FormatItem<'static>] =
     format_description!("[year]-[month]-[day]");
@@ -66,7 +68,7 @@ fn days(from: &str, through: &str) -> Option<(Date, Date)> {
 
 /// The top category of `id`, following `parent` up; at most as many steps
 /// as there are categories, a loop or not.
-fn top(parent: &HashMap<i64, Option<i64>>, mut id: i64) -> i64 {
+pub(super) fn top(parent: &HashMap<i64, Option<i64>>, mut id: i64) -> i64 {
     for _ in 0..=parent.len() {
         match parent.get(&id) {
             Some(Some(up)) => id = *up,
@@ -112,6 +114,26 @@ fn without_category(select: &str) -> String {
     )
 }
 
+/// Each category's parent, and the top categories that count as income
+/// ([`income_tops`]), decided over all of the ledger's parts.
+pub(super) async fn income_categories(
+    ledger: &Ledger,
+) -> anyhow::Result<(HashMap<i64, Option<i64>>, HashSet<i64>)> {
+    let parent: HashMap<i64, Option<i64>> = sqlx::query_as("SELECT id, parent_id FROM category")
+        .fetch_all(ledger.pool())
+        .await?
+        .into_iter()
+        .collect();
+    // A category the app only proposes is not decided yet, as in the export.
+    let all_parts: Vec<(i64, i64)> = sqlx::query_as(&format!(
+        "SELECT category_id, amount FROM split WHERE NOT ifnull({PROPOSED}, 0)"
+    ))
+    .fetch_all(ledger.pool())
+    .await?;
+    let income = income_tops(&parent, all_parts);
+    Ok((parent, income))
+}
+
 /// The report over the days `from` through `through`, in `currency`.
 pub async fn read(
     ledger: &Ledger,
@@ -125,17 +147,7 @@ pub async fn read(
         sqlx::query_as("SELECT id, parent_id, name_de, name_no FROM category")
             .fetch_all(ledger.pool())
             .await?;
-    let parent: HashMap<i64, Option<i64>> = categories
-        .iter()
-        .map(|(id, parent, ..)| (*id, *parent))
-        .collect();
-    // A category the app only proposes is not decided yet, as in the export.
-    let all_parts: Vec<(i64, i64)> = sqlx::query_as(&format!(
-        "SELECT category_id, amount FROM split WHERE NOT ifnull({PROPOSED}, 0)"
-    ))
-    .fetch_all(ledger.pool())
-    .await?;
-    let income = income_tops(&parent, all_parts);
+    let (_, income) = income_categories(ledger).await?;
 
     // Every part in the period: its category, whether only proposed, its
     // amount, currency and day.
@@ -354,7 +366,7 @@ mod tests {
     /// under a category, fruit a level deeper, a purchase split between two
     /// categories, a refund, groceries paid in euros, money in and out
     /// without a category, and a transfer between two accounts.
-    fn history() -> History {
+    pub(super) fn history() -> History {
         let nok =
             |date, amount, parts: &[(usize, i64)]| txn(date, BRUKSKONTO, "NOK", amount, parts);
         let mut transfer = nok("2024-03-20", -1_000_00, &[]);
@@ -410,7 +422,7 @@ mod tests {
 
     /// Norges Bank, with euros at 11 kroner from 1 March 2024 and at 11.50
     /// from the 12th.
-    fn bank() -> Arc<Bank> {
+    pub(super) fn bank() -> Arc<Bank> {
         let bank = Arc::new(Bank::default());
         bank.publish("EUR", date!(2024 - 03 - 01), "11.00");
         bank.publish("EUR", date!(2024 - 03 - 12), "11.50");
@@ -419,13 +431,18 @@ mod tests {
 
     /// The app over [`history`], brought in step as the server is when it
     /// starts, which gives the transfer's legs their status.
-    async fn app(bank: &Arc<Bank>) -> App {
+    pub(super) async fn app(bank: &Arc<Bank>) -> App {
         let app = test_app::app_with_rates(&history(), ExchangeRates::new(bank.clone())).await;
         app.ledger.change(async |_| Ok(())).await.unwrap();
         app
     }
 
-    async fn report(app: &App, from: &str, through: &str, currency: &str) -> SpendingReport {
+    pub(super) async fn report(
+        app: &App,
+        from: &str,
+        through: &str,
+        currency: &str,
+    ) -> SpendingReport {
         get_json(
             app,
             &format!(
@@ -608,7 +625,7 @@ mod tests {
     }
 
     /// The id of the category of the German name `name_de`.
-    async fn category_id(app: &App, name_de: &str) -> i64 {
+    pub(super) async fn category_id(app: &App, name_de: &str) -> i64 {
         sqlx::query_scalar("SELECT id FROM category WHERE name_de = ?")
             .bind(name_de)
             .fetch_one(app.ledger.pool())

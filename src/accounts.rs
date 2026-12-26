@@ -27,6 +27,7 @@ pub async fn device(language: Language, headers: HeaderMap) -> Json<Device> {
     Json(Device {
         language: language.shared(),
         reporting_currency: reporting_currency::of_device(&headers),
+        trend_choice: crate::report::trend_choice_of_device(&headers),
     })
 }
 

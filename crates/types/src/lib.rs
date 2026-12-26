@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 mod report;
 pub use report::*;
+mod trends;
+pub use trends::*;
 
 /// Where the SPA learns the device's language: the cookie that keeps it is
 /// out of the page's reach.
@@ -1069,6 +1071,9 @@ pub struct Device {
     /// The currency the overview and the reports are shown in (US-53).
     #[serde(default)]
     pub reporting_currency: ReportingCurrency,
+    /// The categories whose trends it shows (US-52).
+    #[serde(default)]
+    pub trend_choice: TrendChoice,
 }
 
 /// Where the device switches its reporting currency (US-53): a `PUT` of a

@@ -85,6 +85,9 @@ pub const CATEGORIES_PATH: &str = "/categories";
 /// The report of income and spending per category (US-50), a screen of the
 /// single-page app.
 pub const SPENDING_REPORT_PATH: &str = "/reports/spending";
+/// Chosen categories over the years (US-52), a screen of the single-page
+/// app.
+pub const TRENDS_PATH: &str = "/reports/trends";
 /// The transactions to review (US-40), a screen of the single-page app.
 pub const REVIEW_PATH: &str = "/review";
 /// The proposed transfers (US-47), a screen of the single-page app.

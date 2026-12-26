@@ -91,7 +91,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-49](#us-49--record-the-exchange-cost)                     | 🚫    | Record the exchange cost                     | [Transfers](#transfers)           |
 | [US-50](#us-50--spending-by-category)                         | ✅    | Spending by category                         | [Looking back](#looking-back)     |
 | [US-51](#us-51--drill-down-into-a-category)                   | ✅    | Drill down into a category                   | [Looking back](#looking-back)     |
-| [US-52](#us-52--category-trends)                              | 📋    | Category trends                              | [Looking back](#looking-back)     |
+| [US-52](#us-52--category-trends)                              | 🚧    | Category trends                              | [Looking back](#looking-back)     |
 | [US-53](#us-53--switch-the-reporting-currency)                | 🚧    | Switch the reporting currency                | [Looking back](#looking-back)     |
 | [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
 | [US-55](#us-55--import-vps-statements)                        | 📋    | Import VPS statements                        | [Securities](#securities)         |
@@ -988,7 +988,7 @@ Confirmed by the owner after building it (owner, 2026-12-25): the amount of each
 
 ### US-52 — Category trends
 
-**Planned 📋** — As the owner, I want chosen categories per month or per year over all years as a chart and a table, so I can see how my spending changes.
+**In progress 🚧** — As the owner, I want chosen categories per month or per year over all years as a chart and a table, so I can see how my spending changes.
 
 **Acceptance criteria:**
 - A screen in the menu shows up to six chosen categories, at any level, per month or per year, from the first transaction in the ledger to today, in the reporting currency (US-53). A category counts with its subcategories, and as income or as spending, as in US-50. The choice is remembered on the device.
@@ -999,6 +999,8 @@ Confirmed by the owner after building it (owner, 2026-12-25): the amount of each
 - It works on the phone; the table scrolls sideways.
 
 **Notes:** Sure's preview "Category trends" was the starting point; it should be better. One line per category rather than stacked bars, so each category's own change can be followed (owner, 2026-12-25).
+
+Decisions taken while building it, for the owner to confirm (2026-12-26): the current month or year counts whole, not only up to today, so its number is what its transactions add up to. Spending is shown as the amount spent and income as the money in less the money out, as on the report, so a refund lowers spending. The moving average is that of the 12 months up to each month, shown from the 12th month on and not for the month not over yet, which would pull it down; the table shows it below each month's amount too. The table lists the newest month or year first and scrolls within itself, its header and the months' names staying in view. On the chart a tap, or the pointer, picks a month or year, which then shows each category's amount below the chart; that amount opens its transactions, as a cell of the table does. The month or year not over yet is shaded on the chart, its last stretch dashed, and named so in the table. Each category's colour follows the order chosen. The device remembers whether per month or per year too. A category deleted since it was chosen is gone from the choice.
 
 ### US-53 — Switch the reporting currency
 

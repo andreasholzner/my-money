@@ -359,3 +359,44 @@ body:has(.transactions) { max-width: 80rem; }
   .report-lines .category { order: 7; min-width: 0; font-size: 0.9em; }
   .report-lines .category-picker, .report-lines .split-form { order: 8; }
 }
+
+/* Chosen categories over the years (US-52): the choice, the chart with a
+   line per category, its readout and the table, which scrolls sideways on
+   the phone. */
+.trend-choice { list-style: none; padding: 0; margin: 0.5rem 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; }
+.trend-choice li { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0 0 0 0.6rem; border: 1px solid #ccc; border-radius: 1.4rem; }
+.trend-choice .remove { padding: 0 0.6rem; min-width: 2.75rem; border: none; background: none; font-size: 1.2rem; color: #555; cursor: pointer; }
+.add-category { margin: 0.25rem 0.5rem 0.75rem 0; min-height: 2.75rem; max-width: 100%; }
+.at-most { color: #555; }
+.swatch { display: inline-block; flex: none; width: 0.8rem; height: 0.8rem; border-radius: 0.2rem; margin-right: 0.3rem; vertical-align: baseline; }
+.trend-chart { margin: 1rem 0 0; }
+.trend-chart svg { display: block; width: 100%; height: auto; touch-action: manipulation; }
+.trend-chart .grid { stroke: #e6e6e6; stroke-width: 1; }
+.trend-chart .grid.zero { stroke: #999; }
+.trend-chart .axis { fill: #666; font-size: 12px; font-variant-numeric: tabular-nums; }
+.trend-chart .not-complete { fill: #f4f4f4; }
+.trend-chart .trend polyline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-chart .trend.monthly .amounts { stroke-width: 1.25; stroke-opacity: 0.45; }
+.trend-chart .trend .not-over { stroke-dasharray: 3 3; }
+.trend-chart .trend .average { stroke-width: 2.25; }
+.trend-chart .crosshair { stroke: #888; stroke-width: 1; }
+.trend-chart .marker { stroke: #fff; stroke-width: 2; }
+.trend-chart .hit { fill: transparent; cursor: pointer; }
+.trend-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.5rem; font-size: 0.9rem; }
+.trend-legend .key { color: #555; }
+.trend-legend .sample { display: inline-block; width: 1.5rem; margin-right: 0.3rem; vertical-align: middle; border-top: 1.25px solid #888; }
+.trend-legend .sample.strong { border-top: 2.5px solid #333; }
+.trend-readout h2 .not-complete, .trend-table .not-complete .not-complete { font-weight: normal; color: #555; font-size: 0.9rem; }
+.trend-readout ul { list-style: none; padding: 0; margin: 0; }
+.trend-readout li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; padding: 0.2rem 0; border-bottom: 1px solid #eee; }
+.trend-readout .name { flex: 1; }
+.trend-readout .average, .trend-table .average { color: #555; font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trend-readout button.amount, .trend-table button.amount { padding: 0.3rem 0; min-height: 2rem; border: none; background: none; font: inherit; color: #1a5fb4; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.trend-table { overflow: auto; max-height: 70vh; margin-top: 1rem; }
+.trend-table table { border-collapse: collapse; white-space: nowrap; }
+.trend-table th, .trend-table td { padding: 0.2rem 0.6rem; border-bottom: 1px solid #eee; text-align: right; }
+.trend-table thead th { position: sticky; top: 0; background: #fff; vertical-align: bottom; }
+.trend-table th[scope="row"], .trend-table thead th:first-child { position: sticky; left: 0; background: #fff; text-align: left; font-weight: normal; }
+.trend-table td { vertical-align: top; }
+.trend-table td .average { display: block; }
+.trend-table tr.not-complete th, .trend-table tr.not-complete td { background: #f4f4f4; }

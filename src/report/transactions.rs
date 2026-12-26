@@ -91,7 +91,7 @@ struct Part {
 
 /// The categories `category` stands for: itself and, unless only its
 /// `own`, every category under it, at every level.
-async fn with_subcategories(
+pub(super) async fn with_subcategories(
     ledger: &Ledger,
     category: i64,
     own: bool,

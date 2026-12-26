@@ -10,7 +10,7 @@ const categories = ".categories > li";
 test("categories are created, nested, moved, merged and deleted", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Menü" }).click();
-  await page.getByRole("link", { name: "Kategorien" }).click();
+  await page.getByRole("link", { name: "Kategorien", exact: true }).click();
   await expect(page).toHaveURL(/\/categories$/);
   await expect(page.getByRole("heading", { name: "Kategorien" })).toBeVisible();
   await expect(page.locator(categories).locator(".name")).toHaveText(["Gehalt", "Haushalt", "Lebensmittel"]);

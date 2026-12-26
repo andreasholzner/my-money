@@ -4,7 +4,7 @@
 //! once are the server's own.
 
 use dioxus::prelude::*;
-use my_money_types::{Language, Line, ReportingCurrency, TaskKind};
+use my_money_types::{Language, Line, ReportingCurrency, TaskKind, TrendChoice};
 use wasm_bindgen::{JsCast, closure::Closure};
 
 mod account;
@@ -25,6 +25,7 @@ mod split;
 mod texts;
 mod to_file;
 mod transfers;
+mod trends;
 mod upload;
 
 use account::AccountScreen;
@@ -42,6 +43,7 @@ use settings::SettingsScreen;
 use texts::{Texts, texts};
 use to_file::ToFileScreen;
 use transfers::{OpenTransfersScreen, TransfersScreen};
+use trends::TrendsScreen;
 use upload::UploadScreen;
 
 const APP_CSS: Asset = asset!("/assets/app.css");
@@ -97,6 +99,9 @@ enum Route {
         /// Income and spending per category (US-50).
         #[route("/reports/spending")]
         SpendingScreen {},
+        /// Chosen categories over the years (US-52).
+        #[route("/reports/trends")]
+        TrendsScreen {},
         /// The categories, to create, change, merge and delete (US-43).
         #[route("/categories")]
         CategoriesScreen {},
@@ -121,21 +126,27 @@ fn App() -> Element {
     let device = device.read().as_ref().map(|device| {
         device
             .as_ref()
-            .map(|d| (d.language, d.reporting_currency))
+            .map(|d| (d.language, d.reporting_currency, d.trend_choice.clone()))
             .unwrap_or_default()
     });
     rsx! {
         document::Stylesheet { href: APP_CSS }
-        if let Some((language, reporting_currency)) = device {
-            DeviceProvider { language, reporting_currency }
+        if let Some((language, reporting_currency, trend_choice)) = device {
+            DeviceProvider { language, reporting_currency, trend_choice }
         }
     }
 }
 
 #[component]
-fn DeviceProvider(language: Language, reporting_currency: ReportingCurrency) -> Element {
+fn DeviceProvider(
+    language: Language,
+    reporting_currency: ReportingCurrency,
+    trend_choice: TrendChoice,
+) -> Element {
     use_context_provider(|| language);
     use_context_provider(|| Signal::new(reporting_currency));
+    // The categories whose trends the device shows (US-52).
+    use_context_provider(|| Signal::new(trend_choice));
     use_context_provider(screen_line);
     rsx! { Router::<Route> {} }
 }
@@ -270,6 +281,7 @@ fn Frame() -> Element {
                     Link { to: Route::UploadScreen {}, onclick: move |_| menu_open.set(false), {texts.upload} }
                     Link { to: Route::ArchiveScreen { account: String::new() }, onclick: move |_| menu_open.set(false), {texts.archive} }
                     Link { to: Route::SpendingScreen {}, onclick: move |_| menu_open.set(false), {texts.spending_report} }
+                    Link { to: Route::TrendsScreen {}, onclick: move |_| menu_open.set(false), {texts.trends} }
                     Link { to: Route::ReviewScreen {}, onclick: move |_| menu_open.set(false), {texts.review_title} }
                     Link { to: Route::PayeesScreen {}, onclick: move |_| menu_open.set(false), {texts.payees} }
                     Link { to: Route::CategoriesScreen {}, onclick: move |_| menu_open.set(false), {texts.categories} }

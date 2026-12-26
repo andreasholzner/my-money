@@ -78,6 +78,30 @@ pub async fn spending_report(
     get(&format!("{}?{query}", my_money_types::SPENDING_REPORT_PATH)).await
 }
 
+/// The trends of the categories of `choice` (US-52) through the day
+/// `through`, in `currency`.
+pub async fn trends(
+    choice: &my_money_types::TrendChoice,
+    through: String,
+    currency: ReportingCurrency,
+) -> Result<my_money_types::Trends, Failed> {
+    let query =
+        serde_urlencoded::to_string(my_money_types::TrendQuery::new(choice, through, currency))
+            .map_err(|_| Failed)?;
+    get(&format!("{}?{query}", my_money_types::TRENDS_PATH)).await
+}
+
+/// Has the device keep `choice` of the trends' categories (US-52).
+pub async fn choose_trends(choice: &my_money_types::TrendChoice) -> Result<(), Failed> {
+    let response = Request::put(my_money_types::TREND_CHOICE_PATH)
+        .json(choice)
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
 /// Switches the device to the reporting currency `currency` (US-53).
 pub async fn switch_reporting_currency(currency: ReportingCurrency) -> Result<(), Failed> {
     let response = Request::put(REPORTING_CURRENCY_PATH)

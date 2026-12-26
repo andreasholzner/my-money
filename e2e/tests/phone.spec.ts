@@ -166,3 +166,26 @@ test("at phone width the transactions behind a total fit the screen, each in two
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+// US-52 at phone width: the chart fits the screen, the table scrolls sideways.
+test("at phone width the trends fit the screen and their table scrolls sideways", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2020-03-15T12:00:00"));
+  await page.goto("/reports/trends");
+  const add = page.getByLabel("Kategorie hinzufügen …");
+  await add.selectOption({ label: "Haushalt" });
+  await add.selectOption({ label: "   Lebensmittel" });
+  await add.selectOption({ label: "Gehalt" });
+  await expect(page.locator(".trend-chart .trend")).toHaveCount(3);
+
+  const width = page.viewportSize()!.width;
+  const chart = (await page.locator(".trend-chart svg").boundingBox())!;
+  expect(chart.width).toBeLessThanOrEqual(width);
+  const table = page.locator(".trend-table");
+  const scroll = await table.evaluate((element) => [element.scrollWidth, element.clientWidth]);
+  expect(scroll[0]).toBeGreaterThan(scroll[1]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+  // A tap on the chart shows the month, its amounts opening the transactions.
+  await page.locator(".trend-chart .hit").last().tap();
+  await expect(page.locator(".trend-readout h2")).toHaveText("März 2020 (noch nicht abgeschlossen)");
+});

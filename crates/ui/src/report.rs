@@ -3,7 +3,7 @@
 //! current month; and, on the overview (US-70), the spending this month
 //! beside the monthly average of the twelve months before. Every total
 //! opens the transactions behind it (US-51), whose categories are set
-//! there.
+//! there; the trends of chosen categories (US-52) open them too.
 
 use dioxus::prelude::*;
 use my_money_types::{
@@ -18,7 +18,7 @@ use crate::{ReportingCurrencySwitch, Route, api, use_language, use_reporting_cur
 /// A total of the report opened (US-51): what it is called, which total,
 /// and the sign it is shown with, as on its line.
 #[derive(Clone, Debug, PartialEq)]
-struct Opened {
+pub(crate) struct Opened {
     name: String,
     query: ReportTransactionsQuery,
     sign: i64,
@@ -26,7 +26,7 @@ struct Opened {
 
 impl Opened {
     /// A category's total, or only its own with `own`.
-    fn category(name: String, category: i64, own: bool, sign: i64) -> Opened {
+    pub(crate) fn category(name: String, category: i64, own: bool, sign: i64) -> Opened {
         Opened {
             name,
             query: ReportTransactionsQuery {
@@ -64,7 +64,7 @@ impl Opened {
 }
 
 /// Today on the device, `YYYY-MM-DD`: the owner's day, not the server's.
-fn today() -> String {
+pub(crate) fn today() -> String {
     let now = js_sys::Date::new_0();
     format!(
         "{:04}-{:02}-{:02}",
@@ -75,7 +75,7 @@ fn today() -> String {
 }
 
 /// The current month on the device.
-fn this_month() -> ReportPeriod {
+pub(crate) fn this_month() -> ReportPeriod {
     ReportPeriod::month_of(&today()).unwrap_or(ReportPeriod::Year { year: 2025 })
 }
 
@@ -449,7 +449,7 @@ fn Line(
 /// in the reporting currency; their categories set right there, after
 /// which `changed` is called, so the report follows.
 #[component]
-fn Behind(
+pub(crate) fn Behind(
     opened: Signal<Option<Opened>>,
     period: Signal<ReportPeriod>,
     changed: EventHandler,

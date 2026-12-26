@@ -33,6 +33,16 @@ fn day(year: i32, month: u8, day: u8) -> String {
 }
 
 impl ReportPeriod {
+    /// The year it is in, or starts in.
+    pub fn year(&self) -> i32 {
+        match self {
+            ReportPeriod::Month { year, .. } | ReportPeriod::Year { year } => *year,
+            ReportPeriod::Days { from, .. } => {
+                from.get(0..4).and_then(|y| y.parse().ok()).unwrap_or(0)
+            }
+        }
+    }
+
     /// The month the day `date` (`YYYY-MM-DD`) is in; `None` if it is no day.
     pub fn month_of(date: &str) -> Option<ReportPeriod> {
         let year = date.get(0..4)?.parse().ok()?;
