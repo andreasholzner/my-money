@@ -49,30 +49,39 @@ pub async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
         .await
 }
 
-/// The account a document printing `number` and `iban` belongs to; a
-/// statement's is never a depot, which holds no money (ADR-0013).
+/// The account a document printing `number` and `iban` belongs to: one
+/// that is not a depot, or for a bank document a depot by its own number,
+/// never by an IBAN (US-85). A statement's is never a depot, which holds no
+/// money (ADR-0013).
 pub fn account_of<'a>(
     accounts: &'a [Account],
     number: &str,
     iban: &str,
     statement: bool,
 ) -> Option<&'a Account> {
-    accounts.iter().find(|account| {
-        !(statement && account.depot) && belongs(&account.number, &account.iban, number, iban)
-    })
+    accounts
+        .iter()
+        .find(|account| !account.depot && belongs(&account.number, &account.iban, number, iban))
+        .or_else(|| (!statement).then(|| depot_of(accounts, number)).flatten())
 }
 
-/// The depot whose number is `number`, spaces and dots not counting: a
-/// depot is found by its own number only, never by an IBAN, which contains
-/// the number its cash account shares with it (US-85).
+/// The depot whose number is `number`, spaces, dots and leading zeros not
+/// counting, as DAB prints its depot's number with them on statements and
+/// without them on notices: a depot is found by its own number only, never
+/// by an IBAN, which contains the number its cash account shares with it
+/// (US-85).
 pub fn depot_of<'a>(accounts: &'a [Account], number: &str) -> Option<&'a Account> {
-    let number = plain(number);
+    let significant = |number: &str| plain(number).trim_start_matches('0').to_string();
+    let number = significant(number);
+    if number.is_empty() {
+        return None;
+    }
     accounts.iter().find(|account| {
         account.depot
             && account
                 .number
                 .as_deref()
-                .is_some_and(|own| plain(own) == number)
+                .is_some_and(|own| significant(own) == number)
     })
 }
 
@@ -334,7 +343,7 @@ mod tests {
         TransactionPage, account_number_path, transactions_path,
     };
 
-    use super::{Account, account_of, has_number, taken};
+    use super::{Account, account_of, depot_of, has_number, taken};
 
     fn numbered(id: i64, number: Option<&str>, iban: Option<&str>) -> Account {
         Account {
@@ -402,6 +411,46 @@ mod tests {
         assert_eq!(taken_by(3, Some("1226.56.04461"), None), Some(2));
         assert_eq!(taken_by(1, Some("1003088091"), None), None);
         assert_eq!(taken_by(3, Some("4711"), Some("NO1212345678903")), None);
+    }
+
+    #[test]
+    fn a_depot_is_found_by_its_own_number_and_never_by_an_iban() {
+        // Minveo's: the cash account's IBAN holds the number the depot
+        // shares with it (US-85).
+        let accounts = [
+            numbered(1, Some("001234567006"), None),
+            Account {
+                depot: true,
+                ..numbered(2, Some("0012 3456.7006"), None)
+            },
+        ];
+        let depot = |number| depot_of(&accounts, number).map(|a| a.id);
+        // Spaces, dots and leading zeros do not count.
+        assert_eq!(depot("1234567006"), Some(2));
+        assert_eq!(depot("001234567006"), Some(2));
+        assert_eq!(depot("1234567007"), None);
+        assert_eq!(depot("DE12701204001234567006"), None);
+
+        // A statement's account is never a depot; a bank document's is a
+        // depot only by its number, never by an IBAN.
+        let of =
+            |number, iban, statement| account_of(&accounts, number, iban, statement).map(|a| a.id);
+        let iban = "DE12701204001234567006";
+        assert_eq!(of(iban, iban, true), Some(1));
+        assert_eq!(of(iban, iban, false), Some(1));
+        let only_depot = &accounts[1..];
+        assert_eq!(
+            account_of(only_depot, iban, iban, false).map(|a| a.id),
+            None
+        );
+        assert_eq!(
+            account_of(only_depot, "1234567006", "", false).map(|a| a.id),
+            Some(2)
+        );
+        assert_eq!(
+            account_of(only_depot, "1234567006", "", true).map(|a| a.id),
+            None
+        );
     }
 
     #[tokio::test]

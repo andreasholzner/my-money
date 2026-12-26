@@ -63,6 +63,9 @@ pub struct Document {
     /// The depot a recognized statement names beside its account, as it
     /// prints it (US-92).
     pub depot_number: Option<String>,
+    /// Whether it is a recognized bank document of a depot: under the depot
+    /// of its number only (US-85).
+    pub of_depot: bool,
 }
 
 impl Document {
@@ -98,7 +101,14 @@ impl Document {
                 let Some(number) = &self.number else {
                     return filed(None);
                 };
-                match account_of(accounts, number, self.iban(), self.is_statement()) {
+                // A document of a depot is under the depot, never under an
+                // account whose IBAN holds the depot's number (US-85).
+                let account = if self.of_depot {
+                    depot_of(accounts, number)
+                } else {
+                    account_of(accounts, number, self.iban(), self.is_statement())
+                };
+                match account {
                     // A statement of a depot's cash account waits for the
                     // depot too (US-92).
                     Some(_) if self.lacks_its_depot(accounts) => Place::ToFile(self.read()),
@@ -607,8 +617,8 @@ async fn store(
     sqlx::query(
         "INSERT INTO document (path, sha256, uploaded_name, uploaded_at, filing, kind, bank, \
                                number, iban, period_start, period_end, date, document_type, issued, \
-                               recognizer, depot_number) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               recognizer, depot_number, of_depot) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(path)
     .bind(sha256)
@@ -630,6 +640,7 @@ async fn store(
     .bind(read.and_then(|read| read.issued))
     .bind(read.map(|read| read.recognizer))
     .bind(read.and_then(|read| read.depot_number))
+    .bind(read.is_some_and(|read| read.of_depot))
     .execute(&mut *tx)
     .await?;
     let moved = target.clone();

@@ -485,6 +485,31 @@ async fn under_account(
         .map_err(|_| FilingProblem::Invalid.into()))
 }
 
+/// Makes the depot proposed for the statement `id`, which waits in the
+/// list only for it, its account being the ledger's (US-92), as proposed,
+/// as the owner would confirm it: what the local check does with
+/// Minveo's statements (US-85). The new depot's name, or `None` if the
+/// statement waits for anything else, or no more.
+pub async fn make_proposed_depot(ledger: &Ledger, id: i64) -> anyhow::Result<Option<String>> {
+    let list = read_list(ledger).await?;
+    let Some(ProposedAccounts {
+        account: Proposed::Existing { .. },
+        depot: Some(Proposed::New(depot)),
+    }) = list
+        .documents
+        .into_iter()
+        .find(|document| document.id == id)
+        .and_then(|document| document.proposed)
+    else {
+        return Ok(None);
+    };
+    let how = FileAs::NewAccount {
+        account: None,
+        depot: Some(depot.clone()),
+    };
+    Ok(file_as(ledger, id, how).await?.ok().map(|()| depot.name))
+}
+
 /// The statement `document` is, read again: the ledger keeps only how a
 /// statement is filed.
 async fn read_statement(

@@ -167,7 +167,8 @@ pub fn read_any(pdf: &[u8], bank: Bank) -> Option<Reading> {
         Bank::Bhw | Bank::BankOfScotland | Bank::Atb | Bank::Postbank | Bank::Wuestenrot => {
             small_senders::read(&rows)
         }
-        Bank::UnionInvestment | Bank::Storebrand => None,
+        // Minveo's statements are read with their importer (US-82).
+        Bank::UnionInvestment | Bank::Storebrand | Bank::Minveo => None,
     }
 }
 

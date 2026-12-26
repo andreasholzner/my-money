@@ -1,0 +1,64 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 947 >>
+stream
+BT /F1 9 Tf
+
+% PDF/PReS
+
+% Version 6.3.1.6
+1 0 0 1 40 800 Tm (%) Tj
+1 0 0 1 40 789 Tm (Herr) Tj
+1 0 0 1 40 778 Tm (Max Mustermann) Tj
+1 0 0 1 40 767 Tm (Musterstr. 1) Tj
+1 0 0 1 40 756 Tm (12345 Musterstadt) Tj
+1 0 0 1 40 745 Tm (M¸nchen, 26.01.2022) Tj
+1 0 0 1 40 734 Tm (Ihr Jahresdepotauszug f¸r das Jahr 2021) Tj
+1 0 0 1 40 723 Tm (Sehr geehrter Herr Mustermann,) Tj
+1 0 0 1 40 712 Tm (ab heute finden Sie Ihren Jahresdepotauszug f¸r das Jahr 2021 online in Ihrem DAB Postmanager.) Tj
+1 0 0 1 40 701 Tm (Mit freundlichen Gr¸ﬂen) Tj
+1 0 0 1 40 690 Tm (Ihre DAB BNP Paribas) Tj
+1 0 0 1 40 679 Tm (BNP Paribas S.A. Niederlassung Deutschland > Standort: M¸nchen > Landsberger Straﬂe 300 > 80687 M¸nchen > Sitz: N¸rnberg HRB N¸rnberg 31129 > USt.-Ident-Nr.: DE) Tj
+1 0 0 1 40 668 Tm (191528929 > Sitz der Hauptniederlassung der BNP Paribas S.A.: 16, boulevard des Italiens, 75009 Paris, Frankreich, Registergericht: R.C.S. Paris 662 042 449) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 183 >>
+stream
+BT /F1 9 Tf
+1 0 0 1 40 800 Tm (Allgemeine Informationen zum Jahressteuerreporting) Tj
+1 0 0 1 40 789 Tm (Die Jahressteuerbescheinigung enth‰lt ausschlieﬂlich kumulierte Werte.) Tj
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000344 00000 n 
+0000001341 00000 n 
+0000001467 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1700
+%%EOF

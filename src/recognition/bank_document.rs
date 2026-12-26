@@ -1,6 +1,6 @@
 //! Recognizing a bank document (US-21): any other document of DNB, N26,
 //! DKB, ING Diba (US-84), HypoVereinsbank (US-87), 1822direkt (US-88) or
-//! one of the small senders (US-89) than a statement, by its bank, the
+//! one of the small senders (US-89) or Minveo (US-85) than a statement, by its bank, the
 //! account it names if any, its date and its type. What it says is not
 //! read, only what files it.
 
@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use my_money_types::DocumentType;
 use regex::Regex;
 
-use super::Bank;
+use super::{Bank, minveo};
 
 /// A bank document, as recognized.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +29,10 @@ pub struct AccountNumber {
     pub number: String,
     /// Without spaces, where the number is an IBAN.
     pub iban: Option<String>,
+    /// Whether it is a depot's, as the document says: a document of a depot
+    /// is filed under the depot only, never under an account whose IBAN
+    /// holds its number (US-85).
+    pub depot: bool,
 }
 
 /// The bank document `lines` are, if they are one of the banks the app
@@ -36,7 +40,7 @@ pub struct AccountNumber {
 /// or, where it prints none, in the name of its `file` (US-79).
 pub fn recognize(lines: &[&str], file: &str) -> Option<BankDocument> {
     let bank = bank(lines)?;
-    if looks_like_a_statement(lines) {
+    if looks_like_a_statement(lines) || (bank == Bank::Minveo && minveo::is_form(lines)) {
         return None;
     }
     let document_type = document_type(bank, lines);
@@ -114,6 +118,7 @@ fn bank(lines: &[&str]) -> Option<Bank> {
         (Bank::Storebrand, &["Storebrand Livsforsikring AS"][..]),
         (Bank::Postbank, &["Deutsche Postbank AG"][..]),
         (Bank::Wuestenrot, &["Wüstenrot Bausparkasse AG"][..]),
+        (Bank::Minveo, minveo::MARKS),
     ]
     .into_iter()
     .filter(|(_, marks)| has(marks))
@@ -145,6 +150,8 @@ fn looks_like_a_statement(lines: &[&str]) -> bool {
             || *l == "Kontobewegungen"
             || *l == "PBNKDEFF"
             || *l == "Bauspar-IBAN:"
+            // Minveo's, headed so on every page (US-85).
+            || *l == "Vermögensstatus"
     }) || lines.windows(2).any(|pair| {
         // ING Diba's: "Girokonto Nummer 0123456789", then "Kontoauszug
         // Februar 2021".
@@ -164,6 +171,9 @@ static ATB_TAX_SUMMARY: LazyLock<Regex> =
 /// that sender's.
 fn document_type(bank: Bank, lines: &[&str]) -> DocumentType {
     use DocumentType::*;
+    if bank == Bank::Minveo {
+        return minveo::document_type(lines);
+    }
     let headed = |marks: &[&str]| lines.iter().any(|l| marks.iter().any(|m| l.starts_with(m)));
     let anywhere = |marks: &[&str]| lines.iter().any(|l| marks.iter().any(|m| l.contains(m)));
     // Union Investment's yearly papers of the depot begin with the
@@ -304,7 +314,7 @@ const MONTHS: [[&str; 2]; 12] = [
 
 /// A date as bank documents print it, `07.06.2023`, `2025-05-22` or `14. desember
 /// 2022` (Norwegian or German), as `YYYY-MM-DD`.
-const DATE: &str = r"(\d{1,2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\. ?\p{L}+ \d{4})";
+pub(super) const DATE: &str = r"(\d{1,2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\. ?\p{L}+ \d{4})";
 
 /// The day the document was written, as its heading dates it: "Dato:
 /// 31.05.2024", "Datum 22.04.2023", "(Version 1.3, Datum: 25.05.2022)",
@@ -344,6 +354,9 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
         LazyLock::new(|| patterns(&[&format!(r"\bFrankfurt, {DATE}$"), &format!(r"^{DATE}$")]));
     static FRANKFURT_MONTH: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\bFrankfurt, (\p{L}+) (\d{4})$").expect("a valid pattern"));
+    if bank == Bank::Minveo {
+        return minveo::written_on(lines);
+    }
     if bank == Bank::Direkt1822 {
         // Until 2008 the PDF reader reads "März" as "M¨arz".
         let lines: Vec<String> = lines.iter().map(|l| l.replace("¨a", "ä")).collect();
@@ -387,7 +400,8 @@ fn written_on(bank: Bank, lines: &[&str]) -> Option<String> {
             | Bank::Atb
             | Bank::Storebrand
             | Bank::Postbank
-            | Bank::Wuestenrot => [].iter(),
+            | Bank::Wuestenrot
+            | Bank::Minveo => [].iter(),
         });
         patterns
             .find_map(|pattern| pattern.captures(line))
@@ -486,7 +500,7 @@ fn month_heading(line: &str) -> Option<String> {
 
 /// The first and the last day of the month named `name`, in Norwegian or
 /// German, of `year`.
-fn month_days(name: &str, year: &str) -> Option<(time::Date, time::Date)> {
+pub(super) fn month_days(name: &str, year: &str) -> Option<(time::Date, time::Date)> {
     super::month_days(year.parse().ok()?, month_number(name)?)
 }
 
@@ -529,7 +543,7 @@ fn year_end(lines: &[&str]) -> Option<String> {
 
 /// `text` as `YYYY-MM-DD`, if it is a date in one of the ways bank documents
 /// print it.
-fn iso_date(text: &str) -> Option<String> {
+pub(super) fn iso_date(text: &str) -> Option<String> {
     static NUMBERS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"^(?:(\d{1,2})\.(\d{2})\.(\d{4})|(\d{4})-(\d{2})-(\d{2})|(\d{4})(\d{2})(\d{2}))$",
@@ -586,6 +600,7 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
         Bank::IngDiba => return ing_diba_account(lines),
         Bank::UnionInvestment => return union_depot(lines),
         Bank::Atb => return atb_account(lines),
+        Bank::Minveo => return minveo::account(lines),
         // The accounts their letters name are not those KMyMoney has, or
         // not the owner's: BHW's name its contract and the account it debits.
         Bank::Bhw | Bank::BankOfScotland | Bank::Storebrand | Bank::Postbank | Bank::Wuestenrot => {
@@ -599,6 +614,7 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
         return Some(AccountNumber {
             number: own[1].to_string(),
             iban: None,
+            depot: false,
         });
     }
     let mut numbers: Vec<AccountNumber> = Vec::new();
@@ -611,6 +627,7 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
                 .map(|m| AccountNumber {
                     number: m.as_str().to_string(),
                     iban: None,
+                    depot: false,
                 })
                 .collect(),
             // ING Diba's and the small senders' are read before.
@@ -619,6 +636,7 @@ fn account(bank: Bank, lines: &[&str]) -> Option<AccountNumber> {
                 .map(|c| AccountNumber {
                     number: c[1].to_string(),
                     iban: Some(c[1].to_string()),
+                    depot: false,
                 })
                 .collect(),
         };
@@ -644,6 +662,7 @@ fn union_depot(lines: &[&str]) -> Option<AccountNumber> {
     Some(AccountNumber {
         number: depot[1].to_string(),
         iban: None,
+        depot: false,
     })
 }
 
@@ -663,6 +682,7 @@ fn atb_account(lines: &[&str]) -> Option<AccountNumber> {
         Ok([only]) => Some(AccountNumber {
             number: only,
             iban: None,
+            depot: false,
         }),
         Err(_) => None,
     }
@@ -683,6 +703,7 @@ fn ing_diba_account(lines: &[&str]) -> Option<AccountNumber> {
         return Some(AccountNumber {
             number: depot[1].to_string(),
             iban: None,
+            depot: false,
         });
     }
     let mut ibans: Vec<String> = lines
@@ -696,6 +717,7 @@ fn ing_diba_account(lines: &[&str]) -> Option<AccountNumber> {
         Ok([only]) => Some(AccountNumber {
             number: only.clone(),
             iban: Some(only),
+            depot: false,
         }),
         Err(_) => None,
     }
@@ -815,7 +837,8 @@ mod tests {
             account(Bank::Dnb, &lines[..1]),
             Some(AccountNumber {
                 number: "1226.56.04461".into(),
-                iban: None
+                iban: None,
+                depot: false,
             })
         );
     }

@@ -1319,9 +1319,11 @@ Of no account in KMyMoney:
                 continue;
             }
             let pdf = std::fs::read(&path).unwrap();
-            // The app's own importers are tested on their samples apart.
+            // The app's own importers are tested on their samples apart;
+            // Minveo's statements replace KMyMoney's history of it, not
+            // compared with it, and are read by their importer (US-82).
             let Some(statement) = recognize_statement(&pdf)
-                .filter(|s| !matches!(s.bank, Bank::Dnb | Bank::N26 | Bank::Dkb))
+                .filter(|s| !matches!(s.bank, Bank::Dnb | Bank::N26 | Bank::Dkb | Bank::Minveo))
             else {
                 continue;
             };

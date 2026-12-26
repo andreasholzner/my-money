@@ -4,9 +4,11 @@
 //! Documents of DNB, N26, DKB (statements in both its layouts), ING Diba,
 //! HypoVereinsbank and 1822direkt (US-79, US-84, US-87, US-88), and of the
 //! small senders: BHW, Union Investment, Bank of Scotland, ATB, Storebrand,
-//! Postbank and Wüstenrot (US-89); anything else is not recognized.
+//! Postbank and Wüstenrot (US-89), and Minveo's (US-85); anything else is
+//! not recognized.
 
 mod bank_document;
+mod minveo;
 mod small_senders;
 
 pub use bank_document::{AccountNumber, BankDocument};
@@ -27,6 +29,7 @@ pub enum Bank {
     Storebrand,
     Postbank,
     Wuestenrot,
+    Minveo,
 }
 
 /// A document, as recognized.
@@ -106,6 +109,7 @@ impl Bank {
             Bank::Storebrand => "storebrand-1",
             Bank::Postbank => "postbank-1",
             Bank::Wuestenrot => "wuestenrot-1",
+            Bank::Minveo => "minveo-1",
         }
     }
 
@@ -125,6 +129,7 @@ impl Bank {
             Bank::Storebrand,
             Bank::Postbank,
             Bank::Wuestenrot,
+            Bank::Minveo,
         ]
         .into_iter()
         .find(|bank| bank.name() == name)
@@ -148,6 +153,9 @@ impl Bank {
             Bank::Storebrand => "Storebrand",
             Bank::Postbank => "Postbank",
             Bank::Wuestenrot => "Wüstenrot",
+            // As KMyMoney names it, whether Minveo or DAB BNP Paribas, which
+            // keeps its depot, sent the document (US-85).
+            Bank::Minveo => "Minveo",
         }
     }
 }
@@ -169,7 +177,8 @@ pub fn recognize(pdf: &[u8], file: &str) -> Option<Recognized> {
         .or_else(|| ing_diba(&lines))
         .or_else(|| hvb(&lines))
         .or_else(|| direkt1822(&lines))
-        .or_else(|| small_senders::statement(&lines));
+        .or_else(|| small_senders::statement(&lines))
+        .or_else(|| minveo::statement(&lines));
     match statement {
         Some(statement) => Some(Recognized::Statement(statement)),
         None => bank_document::recognize(&lines, file).map(Recognized::BankDocument),
@@ -190,9 +199,40 @@ pub fn is_readable(pdf: &[u8]) -> bool {
     text_of(pdf).is_some()
 }
 
-/// The text `pdf` holds, if it can be read.
+/// The text `pdf` holds, if it can be read. Its pages may hold comments in
+/// their content, as DAB's printing software writes them, where the PDF
+/// reader stops reading the page: it is read without them (US-85).
 fn text_of(pdf: &[u8]) -> Option<String> {
-    crate::pdf_reader::guarded(|| pdf_extract::extract_text_from_mem(pdf).ok())
+    let uncommented = crate::pdf_reader::guarded(|| without_comments(pdf));
+    let read = uncommented.as_deref().unwrap_or(pdf);
+    crate::pdf_reader::guarded(|| pdf_extract::extract_text_from_mem(read).ok())
+}
+
+/// `pdf` with the lines of its pages' content that are comments left out;
+/// `None` if it has none, or cannot be read so.
+fn without_comments(pdf: &[u8]) -> Option<Vec<u8>> {
+    let mut document = lopdf::Document::load_mem(pdf).ok()?;
+    let mut changed = false;
+    let pages: Vec<_> = document.get_pages().into_values().collect();
+    for page in pages {
+        let content = document.get_page_content(page).ok()?;
+        let lines = content.split(|byte| *byte == b'\n');
+        if !lines.clone().any(|line| line.starts_with(b"%")) {
+            continue;
+        }
+        let kept: Vec<u8> = lines
+            .filter(|line| !line.starts_with(b"%"))
+            .flat_map(|line| line.iter().copied().chain(*b"\n"))
+            .collect();
+        document.change_page_content(page, kept).ok()?;
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
+    let mut saved = Vec::new();
+    document.save_to(&mut saved).ok()?;
+    Some(saved)
 }
 
 /// DNB's statement: "Kontoutskrift for 1226.56.04461 Pluss brukskonto", the
@@ -996,6 +1036,26 @@ mod tests {
     }
 
     #[test]
+    fn minveos_statement_is_of_the_depots_cash_account_and_names_the_depot() {
+        assert_eq!(
+            recognize_statement(&sample("minveo")),
+            Some(Statement {
+                bank: Bank::Minveo,
+                number: "1234567006".into(),
+                iban: "DE12701204001234567006".into(),
+                period: period("2021-02-01", "2021-02-28"),
+                opening: Some(money("EUR", 1_686_61)),
+                issued: "2021-03-11".into(),
+                account_name: Some("Verrechnungskonto".into()),
+                depot: Some(StatementDepot {
+                    number: "001234567006".into(),
+                    name: None,
+                }),
+            })
+        );
+    }
+
+    #[test]
     fn statements_of_the_small_senders_are_recognized() {
         let eur = |amount: i64| Some(money("EUR", amount));
         // BHW's yearly statement of the Bausparvertrag.
@@ -1354,6 +1414,116 @@ mod tests {
     }
 
     #[test]
+    fn minveos_documents_are_recognized_by_depot_or_bank_date_and_type() {
+        use DocumentType::*;
+        // The depot by its number as each prints it; `None` for the bank.
+        let depot = |number: &str| Some(number.to_string());
+        let cases = [
+            // DAB's notices of the depot, dated as written in Munich.
+            (
+                "minveo-trade",
+                depot("1234567006"),
+                "2020-12-01",
+                TransactionNotice,
+            ),
+            (
+                "minveo-sale",
+                depot("1234567006"),
+                "2020-11-02",
+                TransactionNotice,
+            ),
+            (
+                "minveo-distribution",
+                depot("1234567006"),
+                "2021-02-18",
+                TransactionNotice,
+            ),
+            (
+                "minveo-advance-tax",
+                depot("1234567006"),
+                "2021-01-13",
+                TransactionNotice,
+            ),
+            (
+                "minveo-fund-notice",
+                depot("1234567006"),
+                "2021-02-01",
+                TransactionNotice,
+            ),
+            (
+                "minveo-depot-statement",
+                depot("1234567006"),
+                "2022-01-26",
+                DepotReport,
+            ),
+            // Its reports, by their "Konto/Depotnummer".
+            (
+                "minveo-portfolio",
+                depot("001234567006"),
+                "2025-04-02",
+                DepotReport,
+            ),
+            (
+                "minveo-performance",
+                depot("001234567006"),
+                "2024-03-19",
+                DepotReport,
+            ),
+            (
+                "minveo-closed-trades",
+                depot("001234567006"),
+                "2024-03-19",
+                DepotReport,
+            ),
+            // Of the portfolio's or the customer's number: under the bank.
+            ("minveo-year-end", None, "2022-01-26", DepotReport),
+            ("minveo-loss-threshold", None, "2025-06-20", DepotReport),
+            ("minveo-fee", None, "2021-04-07", FeeStatement),
+            ("minveo-cost-statement", None, "2022-07-19", FeeStatement),
+            ("minveo-tax-certificate", None, "2021-12-31", TaxSummary),
+            ("minveo-income-summary", None, "2021-12-31", TaxSummary),
+            ("minveo-anlage-so", None, "2021-12-31", TaxSummary),
+            // Minveo's terms by the month of their "Stand", DAB's by the
+            // month their print code gives.
+            ("minveo-terms", None, "2019-07-01", TermsAndConditions),
+            ("minveo-price-list", None, "2023-02-01", TermsAndConditions),
+            ("minveo-change-of-terms", None, "2022-12-01", ChangeOfTerms),
+            ("minveo-letter", None, "2025-06-11", Letter),
+        ];
+        for (name, account, date, document_type) in cases {
+            assert_eq!(
+                read_bank_document(name),
+                (Bank::Minveo, account, date.to_string(), document_type),
+                "{name}"
+            );
+        }
+        // Of the depot, never of the account its number is in the IBAN of.
+        let of_depot = |name: &str| match recognize(&document_sample(name), "x.pdf") {
+            Some(Recognized::BankDocument(read)) => read.account.map(|account| account.depot),
+            other => panic!("{name} is read as {other:?}"),
+        };
+        // A KYC notice, with DAB's form to sign, prints no date of its own
+        // but the owner's birth date on the form: dated by its file's name.
+        match recognize(
+            &document_sample("minveo-kyc"),
+            "2024-10-21 KYC-UPDATE-1234567.pdf",
+        ) {
+            Some(Recognized::BankDocument(read)) => assert_eq!(
+                (read.bank, read.account, read.date, read.document_type),
+                (Bank::Minveo, None, "2024-10-21".to_string(), Letter)
+            ),
+            other => panic!("minveo-kyc is read as {other:?}"),
+        }
+        assert_eq!(of_depot("minveo-trade"), Some(true));
+        assert_eq!(of_depot("minveo-portfolio"), Some(true));
+        // A form the owner fills in is left to file.
+        assert_eq!(
+            recognize(&document_sample("minveo-form"), "x_20250101.pdf"),
+            None
+        );
+    }
+
+    #[test]
     fn a_bank_document_that_prints_no_date_is_dated_by_its_file_name() {
         let letter = document_sample("ing-letter");
         let read = |file: &str| match recognize(&letter, file) {
@@ -1432,6 +1602,17 @@ mod tests {
             recognize(&sample("dnb-current"), "dnb-current.pdf"),
             Some(Recognized::Statement(_))
         ));
+    }
+
+    #[test]
+    fn a_pdf_whose_pages_hold_comments_is_read_past_them() {
+        // DAB's printing software writes comments into a page's content,
+        // where the PDF reader stops (US-85).
+        let text = text_of(&document_sample("minveo-loss-threshold")).unwrap_or_default();
+        assert!(
+            text.contains("Mitteilung zur Wertentwicklung Ihres Depots"),
+            "{text:?}"
+        );
     }
 
     #[test]

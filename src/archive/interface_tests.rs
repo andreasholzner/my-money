@@ -712,3 +712,100 @@ async fn the_first_statement_waiting_with_a_number_is_its_earliest() {
     assert_eq!(first.document.id, earlier.id);
     ledger.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn minveos_documents_are_placed_under_its_cash_account_its_depot_or_itself() {
+    // The depot's cash account, by the number the statement prints for
+    // it, which the IBAN holds, as is the depot's (ADR-0013).
+    let mut accounts = accounts();
+    accounts.push(crate::test_app::account(
+        "Minveo Depot",
+        "Minveo",
+        Some("1234567006"),
+    ));
+    let (ledger, _data) = ledger(accounts).await;
+    let cash = account(&ledger, "Minveo Depot").await;
+    let notice = |date: &str, document_type| Kind::bank_document(date, Some(document_type));
+
+    let trade = placed(upload(&ledger, "Kauf.pdf", &document_sample("minveo-trade")).await);
+    let statement = placed(upload(&ledger, "Vermögensübersicht.pdf", &sample("minveo")).await);
+    let fee = placed(upload(&ledger, "Honorar.pdf", &document_sample("minveo-fee")).await);
+
+    // Without the depot, its notice waits, never under the cash account
+    // whose IBAN holds its number; so does the statement naming it (US-92).
+    assert_eq!(
+        trade.place,
+        Where::ToFile {
+            read: Some(ReadDocument {
+                bank: "Minveo".into(),
+                number: "1234567006".into(),
+                kind: notice("2020-12-01", DocumentType::TransactionNotice),
+            }),
+            was: None,
+        }
+    );
+    assert!(matches!(statement.place, Where::ToFile { .. }));
+    assert_eq!(
+        fee.place,
+        Where::Filed {
+            filing: Filing {
+                bank: "Minveo".into(),
+                account: None,
+                kind: notice("2021-04-07", DocumentType::FeeStatement),
+            },
+            account: None,
+        }
+    );
+
+    // The depot made, by its number as the statement prints it.
+    let depot = ledger
+        .change(async |ledger| {
+            crate::account_number::make(
+                ledger,
+                crate::account_number::NewAccount {
+                    name: "Minveo Wertpapiere",
+                    depot: true,
+                    cash_account: Some(cash),
+                    bank: Some("Minveo"),
+                    currency: "EUR",
+                    number: Some("001234567006"),
+                    iban: None,
+                    opening: None,
+                },
+            )
+            .await
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    let place_of = async |placed: &Placed| {
+        super::placed(&ledger, placed.document.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .place
+    };
+    assert_eq!(
+        place_of(&trade).await,
+        Where::Filed {
+            filing: Filing {
+                bank: "Minveo".into(),
+                account: Some("Minveo Wertpapiere".into()),
+                kind: notice("2020-12-01", DocumentType::TransactionNotice),
+            },
+            account: Some(depot),
+        }
+    );
+    assert_eq!(
+        place_of(&statement).await,
+        Where::Filed {
+            filing: statement_filing(),
+            account: Some(cash),
+        }
+    );
+    ledger.close().await.unwrap();
+}
+
+fn statement_filing() -> Filing {
+    statement("Minveo", Some("Minveo Depot"), "2021-02-01", "2021-02-28")
+}

@@ -26,6 +26,9 @@ pub(super) struct Read<'a> {
     pub recognizer: &'static str,
     /// The depot a statement names beside its account (US-92).
     pub depot_number: Option<&'a str>,
+    /// Whether it is a bank document of a depot, by the number it names
+    /// (US-85).
+    pub of_depot: bool,
 }
 
 impl<'a> Read<'a> {
@@ -43,6 +46,7 @@ impl<'a> Read<'a> {
                 issued: Some(&statement.issued),
                 recognizer: statement.bank.recognizer(),
                 depot_number: statement.depot.as_ref().map(|depot| depot.number.as_str()),
+                of_depot: false,
             },
             Recognized::BankDocument(document) => Read {
                 kind: "bank_document",
@@ -55,6 +59,7 @@ impl<'a> Read<'a> {
                 issued: None,
                 recognizer: document.bank.recognizer(),
                 depot_number: None,
+                of_depot: document.account.as_ref().is_some_and(|a| a.depot),
             },
         }
     }
@@ -94,6 +99,7 @@ impl<'a> Read<'a> {
             && document.document_type.as_deref() == self.document_type.map(DocumentType::code)
             && document.issued.as_deref() == self.issued
             && document.depot_number.as_deref() == self.depot_number
+            && document.of_depot == self.of_depot
     }
 }
 
@@ -176,7 +182,7 @@ pub async fn record(
                             "UPDATE document SET filing = 'read', kind = ?, bank = ?, number = ?, \
                                     iban = ?, period_start = ?, period_end = ?, date = ?, \
                                     document_type = ?, issued = ?, recognizer = ?, \
-                                    depot_number = ?, path = ? \
+                                    depot_number = ?, of_depot = ?, path = ? \
                              WHERE id = ?",
                         )
                         .bind(read.kind)
@@ -190,6 +196,7 @@ pub async fn record(
                         .bind(read.issued)
                         .bind(read.recognizer)
                         .bind(read.depot_number)
+                        .bind(read.of_depot)
                         .bind(&path)
                         .bind(document.id)
                         .execute(ledger.pool())

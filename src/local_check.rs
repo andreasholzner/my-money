@@ -69,13 +69,45 @@ impl Trial {
         Ok(outcome)
     }
 
+    /// Makes the depot proposed for the statement `bytes` just filed, if
+    /// it waits in the list only for it, as the owner would confirm it
+    /// (US-92): the depot's name, and the account it is filed under now.
+    async fn make_proposed_depot(
+        &self,
+        bytes: &[u8],
+    ) -> anyhow::Result<Option<(String, Option<String>)>> {
+        use sha2::{Digest, Sha256};
+        let sha256 = Sha256::digest(bytes).to_vec();
+        let waiting = crate::archive::to_file(&self.ledger).await?;
+        let Some(id) = waiting
+            .iter()
+            .find(|placed| placed.document.sha256 == sha256)
+            .map(|placed| placed.document.id)
+        else {
+            return Ok(None);
+        };
+        let Some(depot) = crate::to_file::make_proposed_depot(&self.ledger, id).await? else {
+            return Ok(None);
+        };
+        let account = crate::archive::placed(&self.ledger, id)
+            .await?
+            .and_then(|placed| {
+                placed
+                    .filed()
+                    .and_then(|(filing, _)| filing.account.clone())
+            });
+        Ok(Some((depot, account)))
+    }
+
     async fn close(self) -> anyhow::Result<()> {
         self.ledger.close().await
     }
 }
 
 /// Every statement in `pdfs`, filed with `accounts`, must be filed under an
-/// account, or be already there as another file of the same statement;
+/// account, or be already there as another file of the same statement; one
+/// that waits only for the depot it names makes it as proposed (US-92), as
+/// the owner would, and is filed then (US-85);
 /// none is refused or left to file, and of each the opening balance is read
 /// (US-19). Each an importer reads, of a period ending after the cutover,
 /// is imported and its opening balance plus its transactions gives its
@@ -158,6 +190,14 @@ pub async fn statements(accounts: Vec<Account>, pdfs: &[PathBuf]) -> anyhow::Res
                     .problems
                     .push(format!("{shown}: refused, {refusal:?}"));
             }
+            Outcome::ToFile(Some(_))
+                if let Some((depot, account)) = trial.make_proposed_depot(&bytes).await? =>
+            {
+                report
+                    .lines
+                    .push(format!("{shown}: the depot {depot} made as proposed"));
+                count(&account);
+            }
             Outcome::ToFile(read) => report.problems.push(match read {
                 None if !recognition::is_readable(&bytes) => {
                     format!("{shown}: the PDF reader cannot read it, left to file")
@@ -195,19 +235,37 @@ fn name_of(path: &Path) -> String {
 /// for the owner to look through (US-21). A zip among them is each file in
 /// it, shown by the zip's path and its own (US-91). None may be refused, and
 /// no statement taken for a bank document; a file in a zip that the app does
-/// not read is only listed.
+/// not read is only listed. The statements that name a depot are filed
+/// first, making it as proposed (US-85).
 pub async fn documents(accounts: Vec<Account>, files: &[PathBuf]) -> anyhow::Result<Report> {
     let trial = Trial::of(accounts).await?;
     let mut listing = Listing::default();
-    for path in files {
+    let unpacked = |path: &PathBuf| -> anyhow::Result<Vec<unpack::File>> {
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        for file in unpack::files_in(&name_of(path), bytes.into()) {
+        Ok(unpack::files_in(&name_of(path), bytes.into()))
+    };
+    // First the statements naming a depot, which make it as proposed, so
+    // its documents are filed under it whatever comes first (US-85).
+    let mut filed_first = std::collections::HashSet::new();
+    for path in files {
+        for file in unpacked(path)? {
+            let Ok(bytes) = file.content else { continue };
+            if recognition::recognize_statement(&bytes).is_some_and(|s| s.depot.is_some()) {
+                trial.file(&file.name, bytes.clone()).await?;
+                trial.make_proposed_depot(&bytes).await?;
+                filed_first.insert(bytes);
+            }
+        }
+    }
+    for path in files {
+        for file in unpacked(path)? {
             let shown = if file.in_zip {
                 format!("{}/{}", path.display(), file.name)
             } else {
                 path.display().to_string()
             };
             match file.content {
+                Ok(bytes) if filed_first.contains(&bytes) => listing.statements += 1,
                 Ok(bytes) => {
                     let outcome = trial.file(&file.name, bytes.clone()).await?;
                     listing.list(&shown, file.in_zip, outcome, &bytes);
@@ -364,6 +422,60 @@ mod tests {
         assert_eq!(report.problems.len(), 2, "{:?}", report.problems);
         assert!(report.problems[0].contains("left to file, read as DNB 1234.56.78903"));
         assert!(report.problems[1].contains("not recognized, left to file"));
+    }
+
+    #[tokio::test]
+    async fn a_statement_waiting_only_for_the_depot_it_names_makes_it_as_proposed() {
+        // KMyMoney's Minveo account, the cash account, and no depot (US-85).
+        let mut with_minveo = accounts();
+        with_minveo.push(crate::test_app::account(
+            "Minveo Depot",
+            "Minveo",
+            Some("001234567006"),
+        ));
+        let pdfs = samples(&["statements/minveo"]);
+
+        let report = statements(with_minveo, &pdfs).await.unwrap();
+
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert!(
+            report.lines.iter().any(|line| line
+                .ends_with("minveo.pdf: the depot Minveo Depot 001234567006 made as proposed")),
+            "{:?}",
+            report.lines
+        );
+        assert!(
+            report
+                .lines
+                .contains(&"   1 filed under Minveo Depot".to_string()),
+            "{:?}",
+            report.lines
+        );
+    }
+
+    #[tokio::test]
+    async fn the_documents_of_a_depot_are_listed_under_the_depot_its_statements_propose() {
+        let mut with_minveo = accounts();
+        with_minveo.push(crate::test_app::account(
+            "Minveo Depot",
+            "Minveo",
+            Some("001234567006"),
+        ));
+        // The notice before the statement that makes its depot.
+        let pdfs = samples(&["documents/minveo-trade", "statements/minveo"]);
+
+        let report = documents(with_minveo, &pdfs).await.unwrap();
+
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert!(
+            report.lines[0].contains("minveo-trade.pdf: Minveo · Minveo Depot 001234567006 · "),
+            "{:?}",
+            report.lines
+        );
+        assert_eq!(
+            report.lines.last().map(String::as_str),
+            Some("1 bank documents filed, 0 left to file, 1 statements")
+        );
     }
 
     #[tokio::test]

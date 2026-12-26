@@ -1,0 +1,48 @@
+München, den 12.03.2021
+Stammnummer: 1234567
+Konto/Depotnummer: 001234567006
+Vermögensstatus
+Mustermann Max
+Erstellungsdatum: 11.03.2021
+Gebührenübersicht seit letztem Reporting Wert in EUR
+angefallene Transaktionsgebühren 0,18
+Depotgebühren 0,00
+Depotübersicht zum 28. Februar 2021
+Depot 001234567006
+Investmentfonds EUR
+Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+BEISPIEL MSCI WORLD ETF 16,000 31,9106 32,1011 3,05 513,62
+A0AAAA/IE0000000001 EUR 1,000000 1,000000
+Gesamtwert Investmentfonds in EUR 3,05 513,62
+Depotwerte gesamt 001234567006 in EUR 3,05 513,62
+Kontoübersicht vom 01.02.2021 bis 28.02.2021
+Letzte Kontoübersicht vom 01.02.2021
+IBAN DE12 7012 0400 1234 5670 06
+Verrechnungskonto 1234567006 nach Buchungsdatum EUR
+Transaktion Instrument/Bezeichnung WKN Valuta Soll Haben
+Verwendungszweck
+1.686,61Saldovortrag per 31.01.21
+Kursangaben ohne Gewähr
+Seite 3 von 6
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München > Sitz: Nürnberg HRB Nürnberg 31129
+München, den 12.03.2021
+Stammnummer: 1234567
+Konto/Depotnummer: 001234567006
+Vermögensstatus
+Mustermann Max
+Erstellungsdatum: 11.03.2021
+Kontoübersicht vom 01.02.2021 bis 28.02.2021
+Letzte Kontoübersicht vom 01.02.2021
+IBAN DE12 7012 0400 1234 5670 06
+Verrechnungskonto 1234567006 nach Buchungsdatum EUR
+Transaktion Instrument/Bezeichnung WKN Valuta Soll Haben
+Verwendungszweck
+BNP Paribas S.A. Niederlass 01.02.21 0,21Belastung
+Gebühren
+BEISPIEL MSCI WORLD ETF A0AAAA 10.02.21 500,00Kauf
+Kontostand per 10.02.21 1.186,40
+Kontostand per 28.02.21 1.186,40
+Geldkonto nach Valutadatum 28.02.21
+Kontonummer Produkt Währg. Betrag Devisenkurs Wert in EUR
+1234567006 Verrechnungskonto EUR 1.186,40 1,000000 1.186,40

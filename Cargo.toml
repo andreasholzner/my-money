@@ -56,6 +56,9 @@ ureq      = { version = "3.6", features = ["json"] }
 
 # Statements uploaded as PDFs (US-18): their text, read to recognize them.
 pdf-extract = "0.10"
+# The PDF reader's own reader of PDFs, to read past the comments in a page
+# that it stops at (US-85); as pdf-extract has it, no feature more.
+lopdf = { version = "0.38", default-features = false }
 # A zip of documents uploaded whole (US-91), as banks pack them: deflated,
 # read with the flate2 already here.
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

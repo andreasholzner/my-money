@@ -21,6 +21,9 @@ column they stand in.
 A line written `@NN text` is set at line NN of its page, counted from 0,
 though it comes first in the PDF's text: N26 writes the foot of each page
 before its body (US-25). The lines after it go on where the others stopped.
+
+A line written `% text` is no line of the page: it goes into the page's
+content as a comment, where DAB's printing software writes them (US-85).
 """
 
 import re
@@ -52,6 +55,9 @@ def page_content(lines: list[str], layout: bool) -> bytes:
     content = bytearray(f"BT /F1 {size} Tf\n".encode())
     next_line = 0
     for line in lines:
+        if line.startswith("% "):
+            content += b"\n" + encoded(line) + b"\n"
+            continue
         placed = PLACED.fullmatch(line)
         if placed:
             at, line = int(placed[1]), placed[2]

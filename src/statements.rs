@@ -441,6 +441,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn minveos_folder_of_documents_files_its_statement_under_the_cash_account_its_notice_under_the_depot()
+     {
+        // As Minveo's year's documents are downloaded, in a zip (US-85).
+        let mut accounts = accounts();
+        accounts.push(crate::test_app::account(
+            "Minveo Depot",
+            "Minveo",
+            Some("001234567006"),
+        ));
+        accounts.push(crate::history::Account {
+            depot: true,
+            ..crate::test_app::account("Minveo Wertpapiere", "Minveo", Some("001234567006"))
+        });
+        let app = app(&history(accounts)).await;
+        let zip = crate::test_app::zip_of(&[
+            (
+                "Vermoegensuebersicht_zum_28_02_2021-001234567006.pdf",
+                &sample("minveo"),
+            ),
+            (
+                "Ausschuettung_BEISPIEL_vom_18_02_2021.pdf",
+                &document_sample("minveo-distribution"),
+            ),
+        ]);
+
+        let lines = upload(&app, &[("2021 Dokumentenmappe.zip", &zip)]).await;
+
+        let outcomes: Vec<_> = lines.iter().map(|line| &line.outcome).collect();
+        assert_eq!(
+            outcomes,
+            vec![
+                &Outcome::Filed(Filing {
+                    bank: "Minveo".into(),
+                    account: Some("Minveo Depot".into()),
+                    kind: Kind::Statement(Period {
+                        start: Some("2021-02-01".into()),
+                        end: "2021-02-28".into(),
+                    }),
+                }),
+                &Outcome::Filed(Filing {
+                    bank: "Minveo".into(),
+                    account: Some("Minveo Wertpapiere".into()),
+                    kind: bank_document_of("2021-02-18", DocumentType::TransactionNotice),
+                }),
+            ]
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn each_file_in_a_zip_is_taken_as_if_uploaded_by_its_path_in_the_zip_and_the_zip_not_kept()
      {
         let app = app(&history(accounts())).await;

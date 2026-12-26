@@ -79,19 +79,20 @@ kmymoney = "data/Penger.kmy"
 mapping  = "data/categories.toml"
 
 # The folders of the statements of the banks the app recognizes (DNB, N26, DKB, ING Diba,
-# HypoVereinsbank, 1822direkt, BHW, Bank of Scotland, ATB, Postbank, Wüstenrot): every PDF in
+# HypoVereinsbank, 1822direkt, BHW, Bank of Scotland, ATB, Postbank, Wüstenrot, Minveo): every PDF in
 # them and below is taken for one, and `check statements` reports any other as left to file, as
 # for the banks whose letters share the statements' folder.
 statements = ["~/Bank/DNB/Kontoutskrift", "~/Bank/N26/Kontoauszüge", "~/Bank/DKB/Kontoauszüge",
               "~/Bank/ING Diba/Girokonto", "~/Bank/ING Diba/Extrakonto", "~/Bank/HypoVereinsbank",
               "~/Bank/1822direkt", "~/Bank/BHW", "~/Bank/Bank of Scotland", "~/Bank/ATB",
-              "~/Bank/Postbank", "~/Bank/Wüstenrot"]
+              "~/Bank/Postbank", "~/Bank/Wüstenrot", "~/Bank/Minveo"]
 
 # The folders of all their documents, statements included, and of the banks that send only
 # other documents (Union Investment, Storebrand). The statements' folders if left out.
 documents = ["~/Bank/DNB", "~/Bank/N26", "~/Bank/DKB", "~/Bank/ING Diba", "~/Bank/HypoVereinsbank",
              "~/Bank/1822direkt", "~/Bank/BHW", "~/Bank/Bank of Scotland", "~/Bank/ATB",
-             "~/Bank/Postbank", "~/Bank/Wüstenrot", "~/Bank/Union Investment", "~/Bank/Storebrand"]
+             "~/Bank/Postbank", "~/Bank/Wüstenrot", "~/Bank/Union Investment", "~/Bank/Storebrand",
+             "~/Bank/Minveo"]
 ```
 
 A relative path is taken from the folder the file is in, `~/` from the home folder. A setting the
@@ -111,7 +112,9 @@ and nothing of it is kept. A PDF the reader cannot read at all is named as such.
 **`check statements`** (US-18, US-19, US-23–US-27) prints how many statements were filed under
 each account. It finds a problem in any statement that is not:
 
-- filed under an account, or already there as another file of the same statement;
+- filed under an account, or already there as another file of the same statement; one of an
+  account the ledger has that names a depot it lacks, as Minveo's do, makes the depot as the list
+  to file proposes it (US-92), as the owner would, and is filed then (US-85);
 - neither refused nor left in the list to file;
 - read with its opening balance, which a new account made from it would start at (US-19);
 - if it is a statement of a period ending in 2025 or later that an importer reads (DNB current
@@ -129,7 +132,8 @@ or "LEFT TO FILE", with what the app read of it if it names an account the ledge
 Look through the list for anything filed wrong. It finds a problem if a PDF is refused, or one is
 filed as a statement the app did not recognize. The PDFs are filed under the names of their files,
 as an upload would be: a bank document that prints no date of its own is dated by its file's name
-(US-79).
+(US-79). The statements that name a depot are filed first, making it as proposed, so the depot's
+documents are listed under it (US-85).
 
 **`check kmymoney`** (US-29, US-63) reads every statement in the statements' folders, of any
 year, with the app's recognizer and importers, and the statements the app only files with readers

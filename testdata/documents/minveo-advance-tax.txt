@@ -1,0 +1,33 @@
+Herr
+Max Mustermann
+Musterstr. 1
+12345 Musterstadt Max Mustermann
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München > Sitz: Nürnberg HRB Nürnberg 31129 > USt.-Ident-Nr.: DE
+191528929 > Sitz der Hauptniederlassung der BNP Paribas S.A.: 16, boulevard des Italiens, 75009 Paris, Frankreich, Registergericht: R.C.S. Paris 662 042 449
+Depot-Nr.
+1234567006
+Ausführungs-Nr.
+11223344 / 13.01.2021
+Depotinhaber3.19/DUANDEREEREIERTR/GDBERTRG/011696/011220/212331
+München, 13.01.2021
+BELEGDRUCK=J
+ORIGINAL=1
+DEPOTNUMMER=1234567006
+ADRESSZEILE1=Herr
+ADRESSZEILE2=Max Mustermann
+BELEGNUMMER=11696
+SEITENNUMMER=1
+Steuerbelastung
+aus Wertpapieren
+Steuerpflichtige Vorabpauschale
+(§ 18 InvStG)
+Gattungsbezeichnung
+BEISPIEL MSCI WORLD UCITS ETF Registered Shares o.N.
+ISIN
+IE0000000001
+Nominal
+STK 215,000
+Ex-Tag
+04.01.2021
+Zahltag
+04.01.2021

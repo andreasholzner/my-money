@@ -51,7 +51,8 @@ pub fn clean(bank: Bank, statement_text: &str) -> String {
         | Bank::Atb
         | Bank::Storebrand
         | Bank::Postbank
-        | Bank::Wuestenrot => String::new(),
+        | Bank::Wuestenrot
+        | Bank::Minveo => String::new(),
     };
     match cleaned.split_whitespace().collect::<Vec<_>>().join(" ") {
         empty if empty.is_empty() => first.to_string(),

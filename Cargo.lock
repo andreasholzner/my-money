@@ -2411,6 +2411,7 @@ dependencies = [
  "hmac",
  "icu_collator",
  "icu_locale_core",
+ "lopdf",
  "my-money-types",
  "pdf-extract",
  "qrcode",
