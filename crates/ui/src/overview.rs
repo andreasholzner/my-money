@@ -8,7 +8,9 @@ use dioxus::prelude::*;
 use my_money_types::Overview;
 
 use crate::report::SpendingThisMonth;
-use crate::{ReportingCurrencySwitch, Route, api, use_language, use_reporting_currency};
+use crate::{
+    RatesMissing, ReportingCurrencySwitch, Route, api, use_language, use_reporting_currency,
+};
 
 #[component]
 pub fn OverviewScreen() -> Element {
@@ -39,11 +41,7 @@ fn Accounts(overview: Overview) -> Element {
                 "{texts.total}: "
                 {language.format_money(total.amount.amount, &total.amount.currency)}
             }
-            if !total.missing.is_empty() {
-                p { class: "missing-rate", role: "status",
-                    "{texts.without} {total.missing.join(\", \")}: {texts.rate_missing}."
-                }
-            }
+            RatesMissing { missing: total.missing.clone() }
             ul {
                 for total in overview.net_worth_shown(show_closed()) {
                     li { class: "amount", {language.format_money(total.amount, &total.currency)} }

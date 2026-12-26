@@ -193,6 +193,12 @@ impl Trend {
     }
 }
 
+/// The average a month of `sum` over `months`, half an øre rounded away
+/// from zero.
+pub(crate) fn average(sum: i64, months: i64) -> i64 {
+    (2 * sum + sum.signum() * months) / (2 * months)
+}
+
 /// The moving average over [`MOVING_MONTHS`] of `amounts`, one a month,
 /// the last of which is not over: none for a month with fewer months
 /// before it, nor for the last one, which would pull it down.
@@ -204,9 +210,7 @@ pub fn moving_average(amounts: &[i64]) -> Vec<Option<i64>> {
                 return None;
             }
             let sum: i64 = amounts[at + 1 - MOVING_MONTHS..=at].iter().sum();
-            let months = MOVING_MONTHS as i64;
-            // Half away from zero.
-            Some((2 * sum + sum.signum() * months) / (2 * months))
+            Some(average(sum, MOVING_MONTHS as i64))
         })
         .collect()
 }

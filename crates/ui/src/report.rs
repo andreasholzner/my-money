@@ -8,12 +8,14 @@
 use dioxus::prelude::*;
 use my_money_types::{
     CategoryTotal, Direction, Guess, ReportLine, ReportPeriod, ReportTransactionsQuery,
-    SpendingReport, share,
+    SpendingReport, ThisMonth, share,
 };
 
 use crate::category::CategoryPicker;
 use crate::split::SplitForm;
-use crate::{ReportingCurrencySwitch, Route, api, use_language, use_reporting_currency};
+use crate::{
+    RatesMissing, ReportingCurrencySwitch, Route, api, use_language, use_reporting_currency,
+};
 
 /// A total of the report opened (US-51): what it is called, which total,
 /// and the sign it is shown with, as on its line.
@@ -245,11 +247,7 @@ fn Report(report: SpendingReport, opened: Signal<Option<Opened>>) -> Element {
         && report.without_category_in == 0
         && report.without_category_out == 0;
     rsx! {
-        if !report.missing.is_empty() {
-            p { class: "missing-rate", role: "status",
-                "{texts.without} {report.missing.join(\", \")}: {texts.rate_missing}."
-            }
-        }
+        RatesMissing { missing: report.missing.clone() }
         if report.proposed_transfers > 0 {
             p { class: "proposed-transfers",
                 Link { to: Route::TransfersScreen {},
@@ -498,11 +496,7 @@ pub(crate) fn Behind(
                             "{texts.total}: "
                             span { class: "amount", {language.format_money(shown.sign * behind.total, code)} }
                         }
-                        if !behind.missing.is_empty() {
-                            p { class: "missing-rate", role: "status",
-                                "{texts.without} {behind.missing.join(\", \")}: {texts.rate_missing}."
-                            }
-                        }
+                        RatesMissing { missing: behind.missing.clone() }
                         if behind.lines.is_empty() {
                             p { {texts.no_transactions} }
                         }
@@ -657,23 +651,16 @@ pub fn SpendingThisMonth() -> Element {
                 Some(Err(_)) => rsx! { p { role: "alert", {texts.failed} } },
                 Some(Ok((this, before))) => {
                     let code = this.currency.code();
-                    let average = (2 * before.total_spending() + 12) / 24;
-                    let mut missing: Vec<String> = this.missing.iter().chain(&before.missing).cloned().collect();
-                    missing.sort();
-                    missing.dedup();
+                    let month = ThisMonth::of(this, before);
                     rsx! {
                         Link { class: "spent amount", to: Route::SpendingScreen {},
-                            {language.format_money(this.total_spending(), code)}
+                            {language.format_money(month.spent, code)}
                         }
                         p { class: "average",
                             "{texts.monthly_average}: "
-                            span { class: "amount", {language.format_money(average, code)} }
+                            span { class: "amount", {language.format_money(month.monthly_average, code)} }
                         }
-                        if !missing.is_empty() {
-                            p { class: "missing-rate", role: "status",
-                                "{texts.without} {missing.join(\", \")}: {texts.rate_missing}."
-                            }
-                        }
+                        RatesMissing { missing: month.missing }
                     }
                 }
             }

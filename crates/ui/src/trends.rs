@@ -13,7 +13,9 @@ use my_money_types::{
 
 use crate::report::{Behind, Opened, this_month, today};
 use crate::texts::Texts;
-use crate::{ReportingCurrencySwitch, api, use_language, use_line, use_reporting_currency};
+use crate::{
+    RatesMissing, ReportingCurrencySwitch, api, use_language, use_line, use_reporting_currency,
+};
 
 /// A colour per category, in the order chosen: the first six slots of the
 /// reference palette, which keep adjacent lines apart for colour-blind eyes
@@ -96,11 +98,7 @@ pub fn TrendsScreen() -> Element {
                     p { {texts.no_transactions} }
                 },
                 Some(Ok(found)) => rsx! {
-                    if !found.missing.is_empty() {
-                        p { class: "missing-rate", role: "status",
-                            "{texts.without} {found.missing.join(\", \")}: {texts.rate_missing}."
-                        }
-                    }
+                    RatesMissing { missing: found.missing.clone() }
                     Chart { trends: found.clone(), selected }
                     Readout { trends: found.clone(), selected, opened, drilled }
                     Table { trends: found.clone(), opened, drilled }

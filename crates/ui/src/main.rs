@@ -182,6 +182,18 @@ fn use_reporting_currency() -> Signal<ReportingCurrency> {
     use_context::<Signal<ReportingCurrency>>()
 }
 
+/// That a total leaves out the currencies `missing`, as their rate is
+/// missing (US-53); nothing for a total that is complete.
+#[component]
+fn RatesMissing(missing: Vec<String>) -> Element {
+    let (_, texts) = use_language();
+    rsx! {
+        if let Some(said) = texts.rates_missing(&missing) {
+            p { class: "missing-rate", role: "status", {said} }
+        }
+    }
+}
+
 /// The switch between the reporting currencies (US-53), on the overview and
 /// on every report: it takes effect at once, and the device remembers it.
 #[component]

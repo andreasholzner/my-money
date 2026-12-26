@@ -257,6 +257,29 @@ pub struct ReportLine {
     pub may: crate::May,
 }
 
+/// On the overview: what was spent this month so far, beside the monthly
+/// average of the twelve full months before, and the currencies left out
+/// of either, as their rate is missing, in alphabetical order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThisMonth {
+    pub spent: i64,
+    pub monthly_average: i64,
+    pub missing: Vec<String>,
+}
+
+impl ThisMonth {
+    /// From the report of this month and that of the twelve months before.
+    pub fn of(this: &SpendingReport, before: &SpendingReport) -> ThisMonth {
+        let missing: std::collections::BTreeSet<&String> =
+            this.missing.iter().chain(&before.missing).collect();
+        ThisMonth {
+            spent: this.total_spending(),
+            monthly_average: crate::trends::average(before.total_spending(), 12),
+            missing: missing.into_iter().cloned().collect(),
+        }
+    }
+}
+
 impl SpendingReport {
     /// All income: the income categories and the money in without a
     /// category.
@@ -416,5 +439,34 @@ mod tests {
         assert_eq!(share(-1_000, -3_000), Some(33));
         assert_eq!(share(2, 3), Some(67));
         assert_eq!(share(5, 0), None);
+    }
+
+    fn spent(spending: i64, missing: &[&str]) -> SpendingReport {
+        SpendingReport {
+            currency: crate::ReportingCurrency::Nok,
+            income: Vec::new(),
+            spending: vec![category("Haushalt", -spending)],
+            without_category_in: 0,
+            without_category_out: 0,
+            proposed_transfers: 0,
+            missing: missing.iter().map(|code| code.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn this_month_stands_beside_the_monthly_average_of_the_twelve_before() {
+        let this = spent(4_000_00, &["SEK"]);
+        let before = spent(12 * 3_000_00 + 6, &["EUR", "SEK"]);
+
+        let month = ThisMonth::of(&this, &before);
+
+        assert_eq!(month.spent, 4_000_00);
+        // Half an øre rounds away from zero, as the moving average does.
+        assert_eq!(month.monthly_average, 3_000_01);
+        assert_eq!(month.missing, ["EUR", "SEK"]);
+        // Refunds above the spending: the average below zero, rounded so too.
+        let refunded = ThisMonth::of(&this, &spent(-6, &[]));
+        assert_eq!(refunded.monthly_average, -1);
+        assert_eq!(refunded.missing, ["SEK"]);
     }
 }

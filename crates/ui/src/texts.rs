@@ -1298,6 +1298,19 @@ pub fn texts(language: Language) -> &'static Texts {
 }
 
 impl Texts {
+    /// That a total leaves out the currencies `missing`, as their rate is
+    /// missing (US-53); none for a total that is complete.
+    pub fn rates_missing(&self, missing: &[String]) -> Option<String> {
+        (!missing.is_empty()).then(|| {
+            format!(
+                "{} {}: {}.",
+                self.without,
+                missing.join(", "),
+                self.rate_missing
+            )
+        })
+    }
+
     /// What a line of the things to do says.
     pub fn thing_to_do(&self, line: &ThingToDo) -> String {
         match line {
@@ -2267,5 +2280,21 @@ mod tests {
             ),
             "Borte: 03.01.2025 −4,30\u{a0}NOK Visa · hadde Troms fylkestrafikk, Transport › Buss"
         );
+    }
+
+    #[test]
+    fn a_total_missing_rates_names_their_currencies_and_one_complete_says_nothing() {
+        let missing = ["EUR".to_string(), "SEK".to_string()];
+        assert_eq!(
+            texts(Language::German).rates_missing(&missing).as_deref(),
+            Some("Ohne EUR, SEK: kein Wechselkurs von Norges Bank.")
+        );
+        assert_eq!(
+            texts(Language::Norwegian)
+                .rates_missing(&missing[1..])
+                .as_deref(),
+            Some("Uten SEK: ingen valutakurs fra Norges Bank.")
+        );
+        assert_eq!(texts(Language::German).rates_missing(&[]), None);
     }
 }
