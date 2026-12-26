@@ -41,7 +41,7 @@ test.describe.configure({ mode: "serial" });
 test("a statement failing its checks is imported, and the things to do lead to it flagged with why", async ({ page }) => {
   await page.goto("/upload");
   await page
-    .getByLabel("PDFs auswählen")
+    .getByLabel("PDFs oder Zips auswählen")
     .setInputFiles([{ name: "mars.pdf", mimeType: "application/pdf", buffer: march }]);
   await expect(page.locator(".upload-lines li")).toHaveText([
     "mars.pdfAbgelegt: DNB · DNB brukskonto · 01.03.2025–31.03.2025 · 18 Buchungen importiert",

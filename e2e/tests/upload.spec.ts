@@ -20,7 +20,7 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
   await expect(page.locator("h1")).toHaveText("Dokumente hochladen");
 
   await page
-    .getByLabel("PDFs auswählen")
+    .getByLabel("PDFs oder Zips auswählen")
     .setInputFiles([
       sample("dnb-current"),
       sample("n26"),
@@ -43,7 +43,7 @@ test("the menu leads to the upload screen, where a batch gets a line per file", 
   await expect(page.getByRole("link", { name: "Zu den abzulegenden Dokumenten" })).toBeVisible();
 
   // The same statement again: already there, under the name it came as.
-  await page.getByLabel("PDFs auswählen").setInputFiles([sample("dnb-current")]);
+  await page.getByLabel("PDFs oder Zips auswählen").setInputFiles([sample("dnb-current")]);
   await expect(lines).toHaveText([
     "dnb-current.pdfSchon vorhanden als dnb-current.pdf: DNB · DNB brukskonto · 01.01.2025–31.01.2025",
   ]);

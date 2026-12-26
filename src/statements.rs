@@ -1,7 +1,8 @@
 //! Uploading statements (US-17): a batch of PDFs in one request, each
 //! recognized (US-18, US-21) and filed in the statement archive under the
 //! account with its number, or kept in the list to file (US-19), with one
-//! line per file saying which; a statement filed is imported (US-23).
+//! line per file saying which; a statement filed is imported (US-23). A
+//! zip in the batch is each file in it (US-91).
 
 use axum::{
     Json,
@@ -17,13 +18,15 @@ use crate::import::{self, Import, Interpreted};
 use crate::language::Language;
 use crate::ledger::{Changing, Ledger};
 use crate::recognition::{self, Recognized};
+use crate::unpack;
 
 /// The most one batch may weigh: 50 statements of a few hundred kilobytes
 /// each, and room to spare.
 pub const BODY_LIMIT: usize = 256 * 1024 * 1024;
 
 /// POST [`my_money_types::STATEMENTS_PATH`]: takes every file of the batch
-/// in turn, each on its own: one that fails does not stop the others.
+/// in turn, each on its own: one that fails does not stop the others. A zip
+/// is each file in it, with a line of its own (US-91).
 pub async fn upload(
     State(ledger): State<Ledger>,
     language: Language,
@@ -42,23 +45,36 @@ pub async fn upload(
         if field.name() != Some(UPLOAD_FIELD) {
             continue;
         }
-        let file = field.file_name().unwrap_or_default().to_string();
+        let name = field.file_name().unwrap_or_default().to_string();
         let bytes = match field.bytes().await {
             Ok(bytes) => bytes,
             Err(error) => return (error.status(), error.body_text()).into_response(),
         };
-        let (outcome, gone) = match file_one(&ledger, language, &file, bytes).await {
-            Ok(filed) => filed,
+        let files = match tokio::task::spawn_blocking(move || unpack::files_in(&name, bytes)).await
+        {
+            Ok(files) => files,
             Err(error) => {
-                tracing::error!("Filing the uploaded {file:?} failed: {error:#}");
-                (Outcome::Refused(Refusal::NotStored), Vec::new())
+                tracing::error!("Unpacking an uploaded file failed: {error:#}");
+                return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
         };
-        lines.push(UploadLine {
-            file,
-            outcome,
-            gone,
-        });
+        for unpack::File { name, content, .. } in files {
+            let (outcome, gone) = match content {
+                Err(refusal) => (Outcome::Refused(refusal), Vec::new()),
+                Ok(bytes) => match file_one(&ledger, language, &name, bytes).await {
+                    Ok(filed) => filed,
+                    Err(error) => {
+                        tracing::error!("Filing the uploaded {name:?} failed: {error:#}");
+                        (Outcome::Refused(Refusal::NotStored), Vec::new())
+                    }
+                },
+            };
+            lines.push(UploadLine {
+                file: name,
+                outcome,
+                gone,
+            });
+        }
     }
     Json(Upload { lines }).into_response()
 }
@@ -144,7 +160,7 @@ fn already_there(placed: archive::Placed) -> Outcome {
 /// Whether `bytes` are a PDF: its header within the first 1024 bytes, as
 /// PDF readers look for it. DNB's online bank puts a bit of HTML before it
 /// in many of its documents (US-21).
-fn is_pdf(bytes: &[u8]) -> bool {
+pub(crate) fn is_pdf(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(1024)]
         .windows(5)
         .any(|window| window == b"%PDF-")
@@ -420,6 +436,84 @@ mod tests {
         assert_eq!(
             lines,
             vec![line("tung.bin", Outcome::Refused(Refusal::NotPdf))]
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn each_file_in_a_zip_is_taken_as_if_uploaded_by_its_path_in_the_zip_and_the_zip_not_kept()
+     {
+        let app = app(&history(accounts())).await;
+        let nested = crate::test_app::zip_of(&[("b.pdf", &sample("n26"))]);
+        let first = crate::test_app::zip_of(&[
+            ("Post/", b""),
+            // Dated by its own name, not its folder's (US-79, US-91).
+            (
+                "Post/2016-12-15 Dividende.pdf",
+                &document_sample("ing-letter"),
+            ),
+            ("Auszüge/januar.pdf", &sample("dnb-current")),
+            ("liesmich.txt", b"hallo"),
+            ("alt.zip", &nested),
+        ]);
+        // Overlapping the first: its PDFs are kept once.
+        let second = crate::test_app::zip_of(&[
+            ("januar.pdf", &sample("dnb-current")),
+            ("n26.pdf", &sample("n26")),
+        ]);
+
+        let lines = upload(
+            &app,
+            &[("Dokumentenmappe.zip", &first), ("Mappe 2.zip", &second)],
+        )
+        .await;
+
+        let outcomes: Vec<_> = lines
+            .iter()
+            .map(|line| (line.file.as_str(), &line.outcome))
+            .collect();
+        assert_eq!(
+            outcomes,
+            vec![
+                (
+                    "Post/2016-12-15 Dividende.pdf",
+                    &Outcome::Filed(Filing {
+                        bank: "ING Diba".into(),
+                        account: None,
+                        kind: bank_document_of("2016-12-15", DocumentType::Letter),
+                    })
+                ),
+                (
+                    "Auszüge/januar.pdf",
+                    &Outcome::Imported {
+                        filing: dnb_current(),
+                        transactions: 18
+                    }
+                ),
+                ("liesmich.txt", &Outcome::Refused(Refusal::NotPdfInZip)),
+                ("alt.zip", &Outcome::Refused(Refusal::ZipInZip)),
+                (
+                    "januar.pdf",
+                    &Outcome::AlreadyThere {
+                        place: Place::Filed(dnb_current()),
+                        file: "Auszüge/januar.pdf".into(),
+                    }
+                ),
+                ("n26.pdf", &lines[5].outcome),
+            ]
+        );
+        assert!(
+            matches!(lines[5].outcome, Outcome::Imported { .. }),
+            "{:?}",
+            lines[5]
+        );
+        assert_eq!(
+            archive(&app).await,
+            vec![
+                archive_of_dnb_current(),
+                "ING Diba/2016-12-15_letter.pdf".into(),
+                "N26/DE11100110012600000001/2025-01-01_2025-01-31.pdf".into(),
+            ]
         );
         app.ledger.close().await.unwrap();
     }

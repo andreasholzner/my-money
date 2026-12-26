@@ -1856,6 +1856,12 @@ pub struct StatementNotImported {
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     NotPdf,
+    /// A file in an uploaded zip that is not a PDF (US-91): not read.
+    NotPdfInZip,
+    /// A zip in an uploaded zip (US-91): not read.
+    ZipInZip,
+    /// A zip, or a file in one, that cannot be read (US-91).
+    BrokenZip,
     /// It could not be stored, for a fault of the app's: worth sending again.
     NotStored,
 }

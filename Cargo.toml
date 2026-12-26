@@ -56,6 +56,9 @@ ureq      = { version = "3.6", features = ["json"] }
 
 # Statements uploaded as PDFs (US-18): their text, read to recognize them.
 pdf-extract = "0.10"
+# A zip of documents uploaded whole (US-91), as banks pack them: deflated,
+# read with the flate2 already here.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # Bank documents (US-21): their dates, numbers and types, as found in them.
 regex = "1"
 

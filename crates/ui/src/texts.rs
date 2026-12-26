@@ -224,6 +224,12 @@ pub struct Texts {
     pub already_there_as: &'static str,
     pub refused: &'static str,
     pub not_pdf: &'static str,
+    /// A file in an uploaded zip that is not a PDF (US-91).
+    pub not_pdf_in_zip: &'static str,
+    /// A zip in an uploaded zip (US-91).
+    pub zip_in_zip: &'static str,
+    /// A zip, or a file in one, that cannot be read (US-91).
+    pub broken_zip: &'static str,
     pub not_recognized: &'static str,
     pub not_stored: &'static str,
     /// A file kept in the list to file (US-19), at the start of its line,
@@ -649,8 +655,8 @@ const GERMAN: Texts = Texts {
     account_number: "Kontonummer",
     no_account_number: "Keine Kontonummer",
     upload: "Dokumente hochladen",
-    upload_explained: "Mehrere PDFs auf einmal auswählen: Jeder Kontoauszug wird erkannt und unter seinem Konto abgelegt.",
-    choose_files: "PDFs auswählen",
+    upload_explained: "Mehrere PDFs oder Zips auf einmal auswählen: Jeder Kontoauszug wird erkannt und unter seinem Konto abgelegt, jede PDF in einer Zip wie für sich hochgeladen.",
+    choose_files: "PDFs oder Zips auswählen",
     sending: |files| format!("{} werden hochgeladen …", files_de(files)),
     sent_of: |sent, total| format!("{sent} von {total} MB"),
     filing: |files| format!("{} werden erkannt und abgelegt …", files_de(files)),
@@ -659,6 +665,9 @@ const GERMAN: Texts = Texts {
     already_there_as: "Schon vorhanden als",
     refused: "Abgelehnt",
     not_pdf: "keine PDF",
+    not_pdf_in_zip: "keine PDF, nicht gelesen",
+    zip_in_zip: "eine Zip in der Zip, nicht gelesen",
+    broken_zip: "nicht lesbar, nicht gelesen",
     not_recognized: "nicht erkannt",
     not_stored: "nicht gespeichert, bitte noch einmal hochladen",
     to_file: "Zum Ablegen",
@@ -1050,8 +1059,8 @@ const NORWEGIAN: Texts = Texts {
     account_number: "Kontonummer",
     no_account_number: "Ingen kontonummer",
     upload: "Last opp dokumenter",
-    upload_explained: "Velg flere PDF-er på en gang: hver kontoutskrift blir gjenkjent og arkivert under sin konto.",
-    choose_files: "Velg PDF-er",
+    upload_explained: "Velg flere PDF-er eller zip-filer på en gang: hver kontoutskrift blir gjenkjent og arkivert under sin konto, hver PDF i en zip-fil som om den var lastet opp alene.",
+    choose_files: "Velg PDF-er eller zip-filer",
     sending: |files| format!("Laster opp {} …", files_no(files)),
     sent_of: |sent, total| format!("{sent} av {total} MB"),
     filing: |files| format!("Gjenkjenner og arkiverer {} …", files_no(files)),
@@ -1060,6 +1069,9 @@ const NORWEGIAN: Texts = Texts {
     already_there_as: "Finnes allerede som",
     refused: "Avvist",
     not_pdf: "ikke en PDF",
+    not_pdf_in_zip: "ikke en PDF, ikke lest",
+    zip_in_zip: "en zip i zip-filen, ikke lest",
+    broken_zip: "kan ikke leses, ikke lest",
     not_recognized: "ikke gjenkjent",
     not_stored: "ikke lagret, last opp på nytt",
     to_file: "Til arkivering",
@@ -1413,6 +1425,9 @@ impl Texts {
             Outcome::Refused(refusal) => {
                 let reason = match refusal {
                     Refusal::NotPdf => self.not_pdf,
+                    Refusal::NotPdfInZip => self.not_pdf_in_zip,
+                    Refusal::ZipInZip => self.zip_in_zip,
+                    Refusal::BrokenZip => self.broken_zip,
                     Refusal::NotStored => self.not_stored,
                 };
                 format!("{}: {reason}", self.refused)
@@ -1837,6 +1852,10 @@ mod tests {
         assert_eq!(
             german.outcome(Language::German, &Outcome::Refused(Refusal::NotPdf)),
             "Abgelehnt: keine PDF"
+        );
+        assert_eq!(
+            german.outcome(Language::German, &Outcome::Refused(Refusal::ZipInZip)),
+            "Abgelehnt: eine Zip in der Zip, nicht gelesen"
         );
     }
 

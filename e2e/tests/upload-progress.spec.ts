@@ -9,7 +9,7 @@ const sample = (name: string) => path.join(REPO, "testdata", "statements", `${na
 
 test("choosing new files clears the last results, and the upload shows its progress", async ({ page }) => {
   await page.goto("/upload");
-  const choose = page.getByLabel("PDFs auswählen");
+  const choose = page.getByLabel("PDFs oder Zips auswählen");
   await choose.setInputFiles([sample("dkb-old")]);
   const lines = page.locator(".upload-lines li");
   await expect(lines).toHaveCount(1);

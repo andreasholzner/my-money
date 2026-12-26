@@ -100,7 +100,19 @@ impl Config {
 
 /// Every PDF in `folders` and the folders in them, in order.
 pub fn pdfs_in(folders: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
-    let mut pdfs = Vec::new();
+    with_extensions_in(folders, &["pdf"])
+}
+
+/// Every PDF and every zip of them (US-91) in `folders` and the folders in
+/// them, in order.
+pub fn uploads_in(folders: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
+    with_extensions_in(folders, &["pdf", "zip"])
+}
+
+/// Every file with one of `extensions` in `folders` and the folders in
+/// them, in order.
+fn with_extensions_in(folders: &[PathBuf], extensions: &[&str]) -> anyhow::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
     let mut to_read = folders.to_vec();
     while let Some(folder) = to_read.pop() {
         for entry in
@@ -109,16 +121,17 @@ pub fn pdfs_in(folders: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
             let path = entry?.path();
             if path.is_dir() {
                 to_read.push(path);
-            } else if path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
-            {
-                pdfs.push(path);
+            } else if path.extension().is_some_and(|extension| {
+                extensions
+                    .iter()
+                    .any(|wanted| extension.eq_ignore_ascii_case(wanted))
+            }) {
+                files.push(path);
             }
         }
     }
-    pdfs.sort();
-    Ok(pdfs)
+    files.sort();
+    Ok(files)
 }
 
 #[cfg(test)]
@@ -156,5 +169,32 @@ mod tests {
         let refused = Config::parse(text, Path::new(""), None).unwrap_err();
 
         assert!(format!("{refused:#}").contains("statement"), "{refused:#}");
+    }
+
+    #[test]
+    fn the_documents_folders_give_their_zips_too_the_statements_only_their_pdfs() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("2025")).unwrap();
+        for name in ["a.pdf", "2025/Mappe.ZIP", "notes.txt"] {
+            std::fs::write(folder.path().join(name), b"").unwrap();
+        }
+        let folders = [folder.path().to_path_buf()];
+        let named = |paths: Vec<PathBuf>| -> Vec<String> {
+            paths
+                .iter()
+                .map(|path| {
+                    path.strip_prefix(folder.path())
+                        .unwrap()
+                        .display()
+                        .to_string()
+                })
+                .collect()
+        };
+
+        assert_eq!(named(pdfs_in(&folders).unwrap()), ["a.pdf"]);
+        assert_eq!(
+            named(uploads_in(&folders).unwrap()),
+            ["2025/Mappe.ZIP", "a.pdf"]
+        );
     }
 }

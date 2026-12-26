@@ -45,7 +45,7 @@ commands:
   check [statements] [documents] [kmymoney]
               the local checks, all three unless some are named; nothing is sent:
                 statements  file every statement as the app would (US-18–US-27)
-                documents   list how every bank document is filed (US-21)
+                documents   list how every bank document is filed, zips too (US-21, US-91)
                 kmymoney    compare the statements with KMyMoney (US-29, US-63)
   take-over   send the pairs found by comparing with KMyMoney to the app (US-29)
 
@@ -173,8 +173,8 @@ fn check(config: &Config, named: &[String]) -> anyhow::Result<Done> {
     }
     if runs("documents") {
         println!("== The bank documents, and how they are filed (US-21)");
-        let pdfs = notebook::pdfs_in(&config.documents)?;
-        let report = runtime.block_on(local_check::documents(accounts.clone(), &pdfs))?;
+        let files = notebook::uploads_in(&config.documents)?;
+        let report = runtime.block_on(local_check::documents(accounts.clone(), &files))?;
         print!("{}", report.text());
         if !report.problems.is_empty() {
             failed.push("documents");

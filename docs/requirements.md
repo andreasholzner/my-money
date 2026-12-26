@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-91, US-92, US-85, US-82, then US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. Minveo first, as its documents are all there and settle the model of a depot (ADR-0013); the zips and the proposed accounts before it, as its documents need them. |
+| 4    | US-92, US-85, US-82, then US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. Minveo first, as its documents are all there and settle the model of a depot (ADR-0013); the zips and the proposed accounts before it, as its documents need them. |
 
 ## Story index
 
@@ -129,7 +129,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-88](#us-88--recognize-1822direkts-documents)              | ✅    | Recognize 1822direkt's documents             | [Statements](#statements)         |
 | [US-89](#us-89--recognize-the-documents-of-the-small-senders) | ✅    | Recognize the documents of the small senders | [Statements](#statements)         |
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
-| [US-91](#us-91--upload-a-zip-of-documents)                    | 📋    | Upload a zip of documents                    | [Statements](#statements)         |
+| [US-91](#us-91--upload-a-zip-of-documents)                    | ✅    | Upload a zip of documents                    | [Statements](#statements)         |
 | [US-92](#us-92--propose-a-new-account-from-a-statement)       | 📋    | Propose a new account from a statement       | [Statements](#statements)         |
 
 ### Maintaining this file
@@ -697,7 +697,7 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 ### US-91 — Upload a zip of documents
 
-**Planned 📋** — As the owner, I want to upload a zip of documents, such as a bank's "Dokumentenmappe", and have each PDF in it handled as if I had uploaded it on its own, so I need not unpack it first.
+**Done ✅** — As the owner, I want to upload a zip of documents, such as a bank's "Dokumentenmappe", and have each PDF in it handled as if I had uploaded it on its own, so I need not unpack it first.
 
 **Acceptance criteria:**
 - A zip in an upload (US-17) is unpacked: each PDF in it is recognized, filed or put in the list of documents to file as if uploaded directly, with a result line of its own, named by its path in the zip.

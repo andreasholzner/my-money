@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use axum::body::Bytes;
-use my_money_types::{Kind, Outcome, Place};
+use my_money_types::{Kind, Outcome, Place, Refusal};
 
 use crate::history::{Account, History, LAST_DAY};
 use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::recognition;
 use crate::statements::file_one;
+use crate::unpack;
 
 /// What a check found: lines to look through, and the problems that make it
 /// fail.
@@ -62,19 +63,9 @@ impl Trial {
         })
     }
 
-    /// Files `pdf` as an upload would.
-    async fn file(&self, pdf: &Path, bytes: &[u8]) -> anyhow::Result<Outcome> {
-        let name = pdf
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let (outcome, _) = file_one(
-            &self.ledger,
-            Language::default(),
-            &name,
-            Bytes::copy_from_slice(bytes),
-        )
-        .await?;
+    /// Files `bytes` named `name` as an upload would.
+    async fn file(&self, name: &str, bytes: Bytes) -> anyhow::Result<Outcome> {
+        let (outcome, _) = file_one(&self.ledger, Language::default(), name, bytes).await?;
         Ok(outcome)
     }
 
@@ -122,7 +113,10 @@ pub async fn statements(accounts: Vec<Account>, pdfs: &[PathBuf]) -> anyhow::Res
                 .entry(account.clone().unwrap_or_else(|| "(no account)".into()))
                 .or_default() += 1;
         };
-        match trial.file(pdf, &bytes).await? {
+        match trial
+            .file(&name_of(pdf), Bytes::copy_from_slice(&bytes))
+            .await?
+        {
             Outcome::Filed(filing) => {
                 if reading.is_some() {
                     report
@@ -189,18 +183,69 @@ pub async fn statements(accounts: Vec<Account>, pdfs: &[PathBuf]) -> anyhow::Res
     Ok(report)
 }
 
-/// Lists every PDF in `pdfs`, filed with `accounts`, that is not a statement
+/// The name of the file at `path`, as an upload names it.
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+/// Lists every PDF in `files`, filed with `accounts`, that is not a statement
 /// the app recognizes: a bank document with its filing, or one left to file,
-/// for the owner to look through (US-21). None may be refused, and no
-/// statement taken for a bank document.
-pub async fn documents(accounts: Vec<Account>, pdfs: &[PathBuf]) -> anyhow::Result<Report> {
+/// for the owner to look through (US-21). A zip among them is each file in
+/// it, shown by the zip's path and its own (US-91). None may be refused, and
+/// no statement taken for a bank document; a file in a zip that the app does
+/// not read is only listed.
+pub async fn documents(accounts: Vec<Account>, files: &[PathBuf]) -> anyhow::Result<Report> {
     let trial = Trial::of(accounts).await?;
-    let mut report = Report::default();
-    let (mut statements, mut documents, mut left) = (0, 0, 0);
-    for pdf in pdfs {
-        let bytes = std::fs::read(pdf).with_context(|| format!("reading {}", pdf.display()))?;
-        let shown = pdf.display();
-        let place = match trial.file(pdf, &bytes).await? {
+    let mut listing = Listing::default();
+    for path in files {
+        let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        for file in unpack::files_in(&name_of(path), bytes.into()) {
+            let shown = if file.in_zip {
+                format!("{}/{}", path.display(), file.name)
+            } else {
+                path.display().to_string()
+            };
+            match file.content {
+                Ok(bytes) => {
+                    let outcome = trial.file(&file.name, bytes.clone()).await?;
+                    listing.list(&shown, file.in_zip, outcome, &bytes);
+                }
+                Err(refusal) => listing.list(&shown, file.in_zip, Outcome::Refused(refusal), &[]),
+            }
+        }
+    }
+    let Listing {
+        mut report,
+        statements,
+        documents,
+        left,
+    } = listing;
+    report.lines.push(format!(
+        "{documents} bank documents filed, {left} left to file, {statements} statements"
+    ));
+    trial.close().await?;
+    Ok(report)
+}
+
+/// [`documents`]' report as it goes, with how many statements it counted,
+/// documents filed and documents left to file.
+#[derive(Default)]
+struct Listing {
+    report: Report,
+    statements: usize,
+    documents: usize,
+    left: usize,
+}
+
+impl Listing {
+    /// Lists the file shown as `shown`, `bytes` filed with `outcome`, or its
+    /// problem. A file `in_zip` that the app does not read is only listed;
+    /// one it could not store is a problem.
+    fn list(&mut self, shown: &str, in_zip: bool, outcome: Outcome, bytes: &[u8]) {
+        let report = &mut self.report;
+        let place = match outcome {
             Outcome::Filed(filing)
             | Outcome::Imported { filing, .. }
             | Outcome::NotImported { filing, .. }
@@ -210,29 +255,33 @@ pub async fn documents(accounts: Vec<Account>, pdfs: &[PathBuf]) -> anyhow::Resu
                 report
                     .lines
                     .push(format!("{shown}: already there as {file}"));
-                continue;
+                return;
+            }
+            Outcome::Refused(refusal) if in_zip && refusal != Refusal::NotStored => {
+                report.lines.push(format!("{shown}: not read, {refusal:?}"));
+                return;
             }
             Outcome::Refused(refusal) => {
                 report
                     .problems
                     .push(format!("{shown}: refused, {refusal:?}"));
-                continue;
+                return;
             }
         };
-        match (&place, recognition::recognize_statement(&bytes)) {
+        match (&place, recognition::recognize_statement(bytes)) {
             (_, Some(_)) => {
-                statements += 1;
-                continue;
+                self.statements += 1;
+                return;
             }
             (Place::Filed(filing), _) if matches!(filing.kind, Kind::Statement(_)) => {
                 report
                     .problems
                     .push(format!("{shown}: filed as a statement it is not"));
             }
-            (Place::Filed(_), _) => documents += 1,
-            (Place::ToFile(_), _) => left += 1,
+            (Place::Filed(_), _) => self.documents += 1,
+            (Place::ToFile(_), _) => self.left += 1,
         }
-        let unreadable = matches!(place, Place::ToFile(None)) && !recognition::is_readable(&bytes);
+        let unreadable = matches!(place, Place::ToFile(None)) && !recognition::is_readable(bytes);
         let note = if unreadable {
             " (the PDF reader cannot read it)"
         } else {
@@ -242,11 +291,6 @@ pub async fn documents(accounts: Vec<Account>, pdfs: &[PathBuf]) -> anyhow::Resu
             .lines
             .push(format!("{shown}: {}{note}", described(&place)));
     }
-    report.lines.push(format!(
-        "{documents} bank documents filed, {left} left to file, {statements} statements"
-    ));
-    trial.close().await?;
-    Ok(report)
 }
 
 /// Where a document went: its bank, account, type and date.
@@ -338,6 +382,49 @@ mod tests {
         assert_eq!(
             report.lines[1],
             "1 bank documents filed, 0 left to file, 1 statements"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_zip_among_the_documents_is_each_file_in_it_by_the_zips_path_and_its_own() {
+        let folder = tempfile::tempdir().unwrap();
+        let zip = folder.path().join("Mappe.zip");
+        std::fs::write(
+            &zip,
+            crate::test_app::zip_of(&[
+                ("Post/", b""),
+                (
+                    "Post/2016-12-15 Dividende.pdf",
+                    &crate::test_app::document_sample("ing-letter"),
+                ),
+                ("januar.pdf", &crate::test_app::sample("dnb-current")),
+                ("liesmich.txt", b"hallo"),
+            ]),
+        )
+        .unwrap();
+        let broken = folder.path().join("kaputt.zip");
+        std::fs::write(&broken, b"PK\x03\x04 and then nothing").unwrap();
+
+        let report = documents(accounts(), &[zip.clone(), broken.clone()])
+            .await
+            .unwrap();
+
+        let shown = zip.display();
+        assert_eq!(
+            report.lines,
+            vec![
+                format!(
+                    "{shown}/Post/2016-12-15 Dividende.pdf: ING Diba · (the bank's own) · letter · 2016-12-15"
+                ),
+                format!("{shown}/liesmich.txt: not read, NotPdfInZip"),
+                "1 bank documents filed, 0 left to file, 1 statements".into(),
+            ]
+        );
+        // A zip in the folder that cannot be read is a problem, as a broken
+        // PDF is.
+        assert_eq!(
+            report.problems,
+            vec![format!("{}: refused, BrokenZip", broken.display())]
         );
     }
 

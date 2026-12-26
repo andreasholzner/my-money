@@ -1,4 +1,5 @@
-//! Uploading statements (US-17): several PDFs chosen at once, from the
+//! Uploading statements (US-17): several PDFs, or zips of them (US-91),
+//! chosen at once, from the
 //! desktop's file dialog or the phone's file picker, sent in one batch; then
 //! one line per file saying where it was filed, that it waits to be filed
 //! (US-19), that it was already there, or why it was refused. The last
@@ -86,7 +87,7 @@ pub fn UploadScreen() -> Element {
                 id: FILE_INPUT,
                 r#type: "file",
                 multiple: true,
-                accept: ".pdf,application/pdf",
+                accept: ".pdf,application/pdf,.zip,application/zip",
                 disabled: busy,
                 // The phone may take a while to hand the chosen files over:
                 // the last batch's lines are gone from the moment of choosing.

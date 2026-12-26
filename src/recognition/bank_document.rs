@@ -444,8 +444,10 @@ fn small_sender_written_on(bank: Bank, lines: &[&str]) -> Option<Option<String>>
 /// names its downloads, "Information_20161215.pdf" or
 /// "Persoenliche_Nachricht_20221028_2.pdf", or as HypoVereinsbank named one,
 /// right after a word: "AGB_Verbraucherrechte20140715.pdf"; or at its
-/// start, as the owner names files, "2022-11-06 Selbstauskunft.pdf".
+/// start, as the owner names files, "2022-11-06 Selbstauskunft.pdf". Of a
+/// file in a zip, by its own name, not its folders' (US-91).
 fn file_date(file: &str) -> Option<String> {
+    let file = file.rsplit('/').next().unwrap_or(file);
     static NAMED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)^(\d{4}-\d{2}-\d{2})[ _]|(?:_|\p{L})(\d{8})(?:_\d+)?\.pdf$")
             .expect("a valid pattern")
