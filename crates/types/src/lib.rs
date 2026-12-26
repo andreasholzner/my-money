@@ -389,28 +389,20 @@ pub fn category_merge_path(category_id: i64) -> String {
     CATEGORY_MERGE_ROUTE.replace("{category_id}", &category_id.to_string())
 }
 
-/// Every category, as a tree: each followed by its subcategories, by name
-/// in the device's language, whatever its case.
+/// The Categories screen's tree: every category, and how many transactions
+/// have a part in each, the history's included, a category the app guessed
+/// too; not those of its subcategories.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CategoryTree {
-    pub categories: Vec<CategoryNode>,
+    pub categories: Categories,
+    pub transactions: std::collections::BTreeMap<i64, u64>,
 }
 
-/// A category of the tree, with both its own names.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct CategoryNode {
-    pub id: i64,
-    pub parent_id: Option<i64>,
-    pub name_de: String,
-    pub name_no: String,
-    /// How deep it is in the tree: 0 at the top.
-    pub depth: usize,
-    /// How many transactions have a part in it, the history's included,
-    /// a category the app guessed too; not those of its subcategories.
-    pub transactions: u64,
-    /// Whether it has subcategories: then it is neither merged nor
-    /// deleted.
-    pub has_subcategories: bool,
+impl CategoryTree {
+    /// How many transactions have a part in the category `id`.
+    pub fn transactions(&self, id: i64) -> u64 {
+        self.transactions.get(&id).copied().unwrap_or(0)
+    }
 }
 
 /// A category's names and where it is: under `parent_id`, or at the top.

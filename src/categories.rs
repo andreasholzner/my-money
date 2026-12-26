@@ -9,18 +9,15 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use std::collections::HashMap;
-
-use my_money_types::{CategoryCreated, CategoryMerge, CategoryNames, CategoryNode, CategoryTree};
+use my_money_types::{CategoryCreated, CategoryMerge, CategoryNames, CategoryTree};
 use sqlx::SqliteConnection;
 
-use crate::language::Language;
 use crate::ledger::{Changing, Ledger};
 
-/// GET [`my_money_types::CATEGORIES_PATH`]: the tree, by name in the
-/// device's language.
-pub async fn list(State(ledger): State<Ledger>, language: Language) -> Response {
-    match tree(&ledger, language).await {
+/// GET [`my_money_types::CATEGORIES_PATH`]: the tree, each category with
+/// its own transactions.
+pub async fn list(State(ledger): State<Ledger>) -> Response {
+    match tree(&ledger).await {
         Ok(tree) => Json(tree).into_response(),
         Err(error) => {
             tracing::error!("Reading the category tree failed: {error:#}");
@@ -29,28 +26,20 @@ pub async fn list(State(ledger): State<Ledger>, language: Language) -> Response 
     }
 }
 
-async fn tree(ledger: &Ledger, language: Language) -> sqlx::Result<CategoryTree> {
-    let tree = crate::category::load(ledger.pool()).await?;
-    let used: HashMap<i64, i64> = sqlx::query_as(
+async fn tree(ledger: &Ledger) -> sqlx::Result<CategoryTree> {
+    let categories = crate::category::load(ledger.pool()).await?;
+    let transactions = sqlx::query_as::<_, (i64, i64)>(
         "SELECT category_id, count(DISTINCT txn_id) FROM split GROUP BY category_id",
     )
     .fetch_all(ledger.pool())
     .await?
     .into_iter()
+    .map(|(id, count)| (id, count as u64))
     .collect();
-    let categories = tree
-        .walk(language.shared())
-        .map(|(depth, category)| CategoryNode {
-            id: category.id,
-            parent_id: category.parent_id,
-            name_de: category.name_de.clone(),
-            name_no: category.name_no.clone(),
-            depth,
-            transactions: used.get(&category.id).copied().unwrap_or(0) as u64,
-            has_subcategories: tree.children(Some(category.id)).next().is_some(),
-        })
-        .collect();
-    Ok(CategoryTree { categories })
+    Ok(CategoryTree {
+        categories,
+        transactions,
+    })
 }
 
 /// POST [`my_money_types::CATEGORIES_PATH`]: creates a category.
@@ -334,7 +323,7 @@ mod tests {
     use axum::http::StatusCode;
     use my_money_types::{
         CATEGORIES_PATH, Categorized, CategoryChoice, CategoryCreated, CategoryMerge,
-        CategoryNames, CategoryTree, Guess, REVIEW_PATH, Review, TransactionPage,
+        CategoryNames, CategoryTree, Guess, Language, REVIEW_PATH, Review, TransactionPage,
         category_merge_path, category_path, category_tree_path, transactions_path,
     };
 
@@ -403,8 +392,8 @@ mod tests {
     async fn listed(app: &App) -> Vec<(String, usize, u64)> {
         let tree: CategoryTree = test_app::get_json(app, CATEGORIES_PATH).await;
         tree.categories
-            .into_iter()
-            .map(|c| (c.name_de, c.depth, c.transactions))
+            .walk(Language::German)
+            .map(|(depth, c)| (c.name_de.clone(), depth, tree.transactions(c.id)))
             .collect()
     }
 
@@ -444,9 +433,10 @@ mod tests {
     async fn id(app: &App, name_de: &str) -> i64 {
         let tree: CategoryTree = test_app::get_json(app, CATEGORIES_PATH).await;
         tree.categories
-            .into_iter()
-            .find(|c| c.name_de == name_de)
+            .walk(Language::German)
+            .find(|(_, c)| c.name_de == name_de)
             .expect("the category listed")
+            .1
             .id
     }
 
@@ -593,13 +583,13 @@ mod tests {
         let tree: CategoryTree = test_app::get_json(&app, CATEGORIES_PATH).await;
         let tree: Vec<(&str, &str, usize, u64)> = tree
             .categories
-            .iter()
-            .map(|c| {
+            .walk(Language::German)
+            .map(|(depth, c)| {
                 (
                     c.name_de.as_str(),
                     c.name_no.as_str(),
-                    c.depth,
-                    c.transactions,
+                    depth,
+                    tree.transactions(c.id),
                 )
             })
             .collect();

@@ -7,8 +7,8 @@
 
 use dioxus::prelude::*;
 use my_money_types::{
-    CategoryNode, Language, Line, MAX_TREND_CATEGORIES, ReportPeriod, Trend, TrendChoice,
-    TrendStep, Trends, moving_average,
+    Categories, Line, MAX_TREND_CATEGORIES, ReportPeriod, Trend, TrendChoice, TrendStep, Trends,
+    moving_average,
 };
 
 use crate::report::{Behind, Opened, this_month, today};
@@ -114,37 +114,18 @@ pub fn TrendsScreen() -> Element {
 /// The chosen categories, each removable, and the choice of another while
 /// fewer than six are chosen.
 #[component]
-fn Chooser(nodes: Vec<CategoryNode>) -> Element {
+fn Chooser(nodes: Categories) -> Element {
     let (language, texts) = use_language();
     let choice = use_trend_choice();
-    let name = |node: &CategoryNode| match language {
-        Language::German => node.name_de.clone(),
-        Language::Norwegian => node.name_no.clone(),
-    };
     // `Parent › Name`, as the report's transactions name a category.
-    let path = |id: i64| {
-        let mut names = Vec::new();
-        let mut at = nodes.iter().find(|node| node.id == id);
-        while let Some(node) = at {
-            names.push(name(node));
-            // At most as deep as there are categories.
-            if names.len() > nodes.len() {
-                break;
-            }
-            at = node
-                .parent_id
-                .and_then(|up| nodes.iter().find(|node| node.id == up));
-        }
-        names.reverse();
-        names.join(" › ")
-    };
+    let path = |id: i64| nodes.path(id, language);
     let current = choice();
     // A category deleted since it was chosen is gone from the choice.
     let chosen: Vec<i64> = current
         .categories
         .iter()
         .copied()
-        .filter(|id| nodes.is_empty() || nodes.iter().any(|node| node.id == *id))
+        .filter(|id| nodes.is_empty() || nodes.contains(*id))
         .collect();
     let full = chosen.len() >= MAX_TREND_CATEGORIES;
     rsx! {
@@ -187,12 +168,12 @@ fn Chooser(nodes: Vec<CategoryNode>) -> Element {
                     }
                 },
                 option { value: "", selected: true, {texts.add_category} }
-                for node in nodes.iter() {
+                for (depth, node) in nodes.walk(language) {
                     option {
                         key: "{node.id}",
                         value: "{node.id}",
                         disabled: current.categories.contains(&node.id),
-                        {format!("{}{}", "\u{a0}\u{a0}\u{a0}".repeat(node.depth), name(node))}
+                        {format!("{}{}", "\u{a0}\u{a0}\u{a0}".repeat(depth), node.name(language))}
                     }
                 }
             }

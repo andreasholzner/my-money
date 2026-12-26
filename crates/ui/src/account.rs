@@ -360,11 +360,11 @@ fn WithoutStatementsForm(account: AccountSummary, changed: EventHandler<()>) -> 
                         },
                         option { value: "", selected: result.category.is_none(), {texts.choose_result_category} }
                         if let Some(Ok(tree)) = &*tree.read() {
-                            for node in tree.categories.iter() {
+                            for (_, node) in tree.categories.walk(language) {
                                 option {
                                     value: "{node.id}",
                                     selected: result.category.as_ref().is_some_and(|c| c.id == node.id),
-                                    {crate::categories::path(&tree.categories, node.id, language)}
+                                    {tree.categories.path(node.id, language)}
                                 }
                             }
                         }

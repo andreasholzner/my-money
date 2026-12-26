@@ -4,7 +4,7 @@
 //! how many transactions are left without a category.
 
 use dioxus::prelude::*;
-use my_money_types::{CategoryNames, CategoryNode, Language};
+use my_money_types::{Categories, CategoryNames};
 
 use crate::api::{self, NotSaved};
 use crate::use_language;
@@ -58,12 +58,12 @@ pub fn CategoriesScreen() -> Element {
             },
             Some(Ok(tree)) => rsx! {
                 ul { class: "categories",
-                    for node in tree.categories.iter() {
-                        li { key: "{node.id}", class: "depth-{node.depth.min(5)}",
+                    for (depth, node) in tree.categories.walk(language) {
+                        li { key: "{node.id}", class: "depth-{depth.min(5)}",
                             div { class: "summary",
-                                span { class: "name", {own_name(node, language)} }
-                                span { class: "other-name", {own_name(node, language.other())} }
-                                span { class: "count", {(texts.payee_transactions)(node.transactions)} }
+                                span { class: "name", {node.name(language)} }
+                                span { class: "other-name", {node.name(language.other())} }
+                                span { class: "count", {(texts.payee_transactions)(tree.transactions(node.id))} }
                             }
                             match doing() {
                                 Some(Doing::Changing(id)) if id == node.id => rsx! {
@@ -76,10 +76,10 @@ pub fn CategoriesScreen() -> Element {
                                     MergeForm { id: node.id, tree: tree.categories.clone(), done }
                                 },
                                 Some(Doing::Deleting(id)) if id == node.id => rsx! {
-                                    DeleteForm { id: node.id, transactions: node.transactions, done }
+                                    DeleteForm { id: node.id, transactions: tree.transactions(node.id), done }
                                 },
                                 _ => rsx! {
-                                    Actions { node: node.clone(), doing }
+                                    Actions { id: node.id, has_subcategories: tree.categories.has_subcategories(node.id), doing }
                                 },
                             }
                         }
@@ -90,65 +90,21 @@ pub fn CategoriesScreen() -> Element {
     }
 }
 
-/// What can be done to `node`; merged or deleted only without
+/// What can be done to the category `id`; merged or deleted only without
 /// subcategories.
 #[component]
-fn Actions(node: CategoryNode, doing: Signal<Option<Doing>>) -> Element {
+fn Actions(id: i64, has_subcategories: bool, doing: Signal<Option<Doing>>) -> Element {
     let (_, texts) = use_language();
-    let id = node.id;
     rsx! {
         div { class: "actions",
             button { r#type: "button", onclick: move |_| doing.set(Some(Doing::Changing(id))), {texts.change} }
             button { r#type: "button", onclick: move |_| doing.set(Some(Doing::Creating(Some(id)))), {texts.add_subcategory} }
-            if !node.has_subcategories {
+            if !has_subcategories {
                 button { r#type: "button", onclick: move |_| doing.set(Some(Doing::Merging(id))), {texts.merge} }
                 button { r#type: "button", onclick: move |_| doing.set(Some(Doing::Deleting(id))), {texts.delete} }
             }
         }
     }
-}
-
-/// The category's own name in `language`.
-fn own_name(node: &CategoryNode, language: Language) -> String {
-    match language {
-        Language::German => node.name_de.clone(),
-        Language::Norwegian => node.name_no.clone(),
-    }
-}
-
-/// The category `id` named `Parent › Name` in `language`.
-pub(crate) fn path(tree: &[CategoryNode], id: i64, language: Language) -> String {
-    let mut names = Vec::new();
-    let mut at = Some(id);
-    while let Some(node) = at.and_then(|id| tree.iter().find(|node| node.id == id)) {
-        names.push(own_name(node, language));
-        if names.len() > tree.len() {
-            break;
-        }
-        at = node.parent_id;
-    }
-    names.reverse();
-    names.join(" › ")
-}
-
-/// Whether `id` is `of` or one of its subcategories, at any depth.
-fn within(tree: &[CategoryNode], id: i64, of: i64) -> bool {
-    let mut at = Some(id);
-    let mut steps = 0;
-    while let Some(here) = at {
-        if here == of {
-            return true;
-        }
-        steps += 1;
-        if steps > tree.len() {
-            return false;
-        }
-        at = tree
-            .iter()
-            .find(|node| node.id == here)
-            .and_then(|node| node.parent_id);
-    }
-    false
 }
 
 /// A category's two names and where it is: the category `id`, or a new
@@ -158,11 +114,11 @@ fn within(tree: &[CategoryNode], id: i64, of: i64) -> bool {
 fn CategoryForm(
     id: Option<i64>,
     parent_id: Option<i64>,
-    tree: Vec<CategoryNode>,
+    tree: Categories,
     done: EventHandler<bool>,
 ) -> Element {
     let (language, texts) = use_language();
-    let node = id.and_then(|id| tree.iter().find(|node| node.id == id).cloned());
+    let node = id.and_then(|id| tree.get(id).cloned());
     let mut name_de = use_signal(|| node.as_ref().map(|n| n.name_de.clone()).unwrap_or_default());
     let mut name_no = use_signal(|| node.as_ref().map(|n| n.name_no.clone()).unwrap_or_default());
     let mut parent = use_signal(|| parent_id);
@@ -189,9 +145,9 @@ fn CategoryForm(
     };
     // Anywhere but under itself or its own.
     let places: Vec<(i64, String)> = tree
-        .iter()
-        .filter(|node| id.is_none_or(|id| !within(&tree, node.id, id)))
-        .map(|node| (node.id, path(&tree, node.id, language)))
+        .walk(language)
+        .filter(|(_, node)| id.is_none_or(|id| !tree.is_under(node.id, id)))
+        .map(|(_, node)| (node.id, tree.path(node.id, language)))
         .collect();
     rsx! {
         form { class: "filing category-form", onsubmit: submit,
@@ -251,7 +207,7 @@ fn CategoryForm(
 /// Merging the category `id` into another of `tree`; `done` tells whether
 /// it was merged.
 #[component]
-fn MergeForm(id: i64, tree: Vec<CategoryNode>, done: EventHandler<bool>) -> Element {
+fn MergeForm(id: i64, tree: Categories, done: EventHandler<bool>) -> Element {
     let (language, texts) = use_language();
     let mut into = use_signal(|| None::<i64>);
     let mut failed = use_signal(|| false);
@@ -266,9 +222,9 @@ fn MergeForm(id: i64, tree: Vec<CategoryNode>, done: EventHandler<bool>) -> Elem
         }
     };
     let others: Vec<(i64, String)> = tree
-        .iter()
-        .filter(|node| node.id != id)
-        .map(|node| (node.id, path(&tree, node.id, language)))
+        .walk(language)
+        .filter(|(_, node)| node.id != id)
+        .map(|(_, node)| (node.id, tree.path(node.id, language)))
         .collect();
     rsx! {
         form { class: "filing category-form", onsubmit: submit,

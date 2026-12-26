@@ -65,6 +65,22 @@ impl Categories {
         self.by_id.contains_key(&id)
     }
 
+    /// The category `id`, if it is one of the tree.
+    pub fn get(&self, id: i64) -> Option<&Category> {
+        self.by_id.get(&id)
+    }
+
+    /// Whether there are no categories.
+    pub fn is_empty(&self) -> bool {
+        self.by_id.is_empty()
+    }
+
+    /// Whether any category is right under `id`: then it is neither merged
+    /// nor deleted.
+    pub fn has_subcategories(&self, id: i64) -> bool {
+        self.children(Some(id)).next().is_some()
+    }
+
     /// The category at the top above `id`, or `id` at the top itself;
     /// `None` for no such category.
     pub fn top(&self, id: i64) -> Option<i64> {
@@ -268,5 +284,19 @@ mod tests {
         );
         assert_eq!(json.as_array().map(Vec::len), Some(4));
         assert_eq!(serde_json::from_value::<Categories>(json).unwrap(), tree);
+    }
+
+    #[test]
+    fn a_category_is_found_by_its_id_and_knows_whether_any_are_under_it() {
+        let tree = household();
+        assert_eq!(
+            tree.get(2).map(|c| c.name_de.as_str()),
+            Some("Lebensmittel")
+        );
+        assert_eq!(tree.get(9), None);
+        assert!(tree.has_subcategories(2));
+        assert!(!tree.has_subcategories(3));
+        assert!(!tree.is_empty());
+        assert!(Categories::default().is_empty());
     }
 }
