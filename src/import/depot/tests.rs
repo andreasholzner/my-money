@@ -547,3 +547,43 @@ async fn the_trades_of_a_statement_taken_out_go_and_leave_no_empty_transaction()
     assert_eq!(left, 0, "February's trades went with its bookings");
     app.ledger.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_deposit_two_of_kmymoneys_legs_fit_is_proposed_and_the_owner_confirms_one() {
+    // KMyMoney has February's deposit twice, as the owner's two of 500,00
+    // on 07.09.2020.
+    let mut history = kmymoney();
+    history
+        .transactions
+        .push(transfer("2021-02-04", REFERENCE, CASH, 250_00));
+    let app = app(&history).await;
+    january_and_february(&app).await;
+
+    let proposed: my_money_types::ProposedTransfers =
+        get_json(&app, my_money_types::PROPOSED_TRANSFERS_PATH).await;
+    let deposit = proposed
+        .transfers
+        .iter()
+        .find(|proposed| proposed.leg.account_name == "Minveo Depot")
+        .unwrap_or_else(|| panic!("the deposit is proposed: {proposed:?}"));
+    assert_eq!(deposit.candidates.len(), 2);
+    let confirmed = request(
+        &app,
+        "POST",
+        &my_money_types::transfer_path(deposit.leg.id),
+        Some(&serde_json::json!({ "other": deposit.candidates[0].id })),
+    )
+    .await;
+    assert_eq!(confirmed.status(), axum::http::StatusCode::NO_CONTENT);
+
+    let into = rows(&app, "Minveo Depot")
+        .await
+        .into_iter()
+        .find(|row| row.amount == 250_00)
+        .unwrap();
+    assert_eq!(
+        into.transfer.map(|other| other.row_id),
+        Some(deposit.candidates[0].id)
+    );
+    app.ledger.close().await.unwrap();
+}

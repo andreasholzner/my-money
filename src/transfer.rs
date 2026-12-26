@@ -610,8 +610,10 @@ pub(crate) async fn leg_facts(
 /// says what it is, nor an account's opening balance, any category or
 /// parts. A category is set on a transaction not split, a split one is
 /// changed as parts. Only legs read from a statement are joined into
-/// transfers, and only a transfer of such legs, or of one and the leg
-/// derived from it, is undone. A derived leg follows from the facts: the
+/// transfers, and a leg of the history open to matching, as its other leg
+/// gave way to the statements of its account (US-82); only a transfer of
+/// legs read from statements, or of one and the leg derived from it, is
+/// undone. A derived leg follows from the facts: the
 /// result of an account at closing has the category chosen for all.
 pub(crate) fn may(leg: &LegFacts) -> May {
     let alone = !leg.status.in_transfer() && !leg.derived;
@@ -620,7 +622,9 @@ pub(crate) fn may(leg: &LegFacts) -> May {
         category: categorized && leg.parts <= 1,
         split: categorized,
         payee: alone,
-        join: alone && leg.from_statement && !leg.traded,
+        join: alone
+            && !leg.traded
+            && (leg.from_statement || matches!(leg.status, LegStatus::Open | LegStatus::Proposed)),
         undo: matches!(leg.status, LegStatus::Matched | LegStatus::Joined)
             && leg.all_from_statements,
     }
