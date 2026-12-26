@@ -144,9 +144,10 @@ struct Data {
 /// What the file is made of, as the ledger holds it.
 async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
     let pool = ledger.pool();
-    let accounts = sqlx::query_as(
-        "SELECT id, name, currency, bank, closed, loan, depot FROM account ORDER BY id",
-    )
+    let accounts = sqlx::query_as(&format!(
+        "SELECT id, name, currency, bank, {} AS closed, loan, depot FROM account ORDER BY id",
+        crate::accounts::CLOSED
+    ))
     .fetch_all(pool)
     .await?;
     let categories = crate::category::load(pool).await?;

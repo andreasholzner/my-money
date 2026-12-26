@@ -3,7 +3,9 @@
 //! account's statements ([`crate::transfer::derived`]); once it is closed,
 //! what is left on it is booked as its result, a gain or a loss, on its
 //! closing day ([`book_results`]), in the category the owner chose once for
-//! all such accounts. Nothing is ever entered by hand.
+//! all such accounts. Nothing is ever entered by hand. The closing date the
+//! owner sets closes any account (US-82): one whose statements are imported
+//! books the legs of its transfers after its last statement, up to it.
 
 use axum::{
     Json,
@@ -11,11 +13,12 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{AccountName, AccountResult, CategoryChoice, WithoutStatements};
+use my_money_types::{AccountName, AccountResult, CategoryChoice, Closing, WithoutStatements};
 use sqlx::SqliteConnection;
 
+use crate::accounts::CLOSED;
 use crate::language::Language;
-use crate::ledger::{Changing, Ledger};
+use crate::ledger::Ledger;
 use crate::transfer::IN_TRANSFER;
 
 /// PUT [`my_money_types::WITHOUT_STATEMENTS_ROUTE`].
@@ -24,13 +27,20 @@ pub async fn mark(
     Path(account_id): Path<i64>,
     Json(marked): Json<WithoutStatements>,
 ) -> Response {
-    match ledger
-        .change(async |ledger| set(ledger, account_id, &marked).await)
-        .await
-    {
-        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Err(NotMarked::NoSuchAccount)) => StatusCode::NOT_FOUND.into_response(),
-        Ok(Err(NotMarked::ClosingDate)) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+    let marked = ledger
+        .change(async |ledger| {
+            let done =
+                sqlx::query("UPDATE account SET without_statements = ? WHERE id = ? AND NOT depot")
+                    .bind(marked.without)
+                    .bind(account_id)
+                    .execute(ledger.pool())
+                    .await?;
+            Ok(done.rows_affected() > 0)
+        })
+        .await;
+    match marked {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::error!("Marking the account {account_id} failed: {error:#}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -38,45 +48,36 @@ pub async fn mark(
     }
 }
 
-/// Why an account was not marked.
-#[derive(Debug, PartialEq)]
-enum NotMarked {
-    /// No account of that id, or a depot.
-    NoSuchAccount,
-    /// A closing date that is no day, or within the history, or one for an
-    /// account that is not closed, or not marked as without statements.
-    ClosingDate,
-}
-
-/// Marks the account `account_id` as `marked` says.
-async fn set(
-    ledger: &Changing<'_>,
-    account_id: i64,
-    marked: &WithoutStatements,
-) -> anyhow::Result<Result<(), NotMarked>> {
-    let closed: Option<bool> =
-        sqlx::query_scalar("SELECT closed FROM account WHERE id = ? AND NOT depot")
-            .bind(account_id)
-            .fetch_optional(ledger.pool())
-            .await?;
-    let Some(closed) = closed else {
-        return Ok(Err(NotMarked::NoSuchAccount));
-    };
-    if let Some(day) = &marked.closing_date
-        && (crate::missing::day(day).is_err()
-            || day.as_str() <= crate::history::LAST_DAY
-            || !closed
-            || !marked.without)
+/// PUT [`my_money_types::CLOSING_ROUTE`].
+pub async fn close(
+    State(ledger): State<Ledger>,
+    Path(account_id): Path<i64>,
+    Json(closing): Json<Closing>,
+) -> Response {
+    if let Some(day) = &closing.closing_date
+        && (crate::missing::day(day).is_err() || day.as_str() <= crate::history::LAST_DAY)
     {
-        return Ok(Err(NotMarked::ClosingDate));
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
     }
-    sqlx::query("UPDATE account SET without_statements = ?, closing_date = ? WHERE id = ?")
-        .bind(marked.without)
-        .bind(&marked.closing_date)
-        .bind(account_id)
-        .execute(ledger.pool())
-        .await?;
-    Ok(Ok(()))
+    let closed = ledger
+        .change(async |ledger| {
+            let done =
+                sqlx::query("UPDATE account SET closing_date = ? WHERE id = ? AND NOT depot")
+                    .bind(&closing.closing_date)
+                    .bind(account_id)
+                    .execute(ledger.pool())
+                    .await?;
+            Ok(done.rows_affected() > 0)
+        })
+        .await;
+    match closed {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!("Closing the account {account_id} failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 /// PUT [`my_money_types::RESULT_CATEGORY_PATH`].
@@ -139,7 +140,7 @@ pub(crate) async fn book_results(tx: &mut SqliteConnection) -> sqlx::Result<()> 
                 (SELECT max(coalesce(leg.date, txn.date)) FROM leg JOIN txn ON txn.id = leg.txn_id \
                  WHERE leg.account_id = account.id AND leg.amount < 0 \
                    AND leg.status IN {IN_TRANSFER})) \
-         FROM account WHERE without_statements AND closed AND NOT depot"
+         FROM account WHERE without_statements AND {CLOSED} AND NOT depot"
     ))
     .fetch_all(&mut *tx)
     .await?;

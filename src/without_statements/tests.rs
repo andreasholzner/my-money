@@ -1,8 +1,8 @@
 use axum::http::StatusCode;
 use my_money_types::{
-    AccountSummary, Categorized, LegStatus, OPEN_TRANSFERS_PATH, OpenTransfers,
+    AccountSummary, Categorized, Closing, LegStatus, OPEN_TRANSFERS_PATH, OpenTransfers,
     RESULT_CATEGORY_PATH, REVIEW_PATH, Review, TransactionPage, TransactionRow, WithoutStatements,
-    transactions_path, transfer_path, transfer_to_path, without_statements_path,
+    closing_path, transactions_path, transfer_path, transfer_to_path, without_statements_path,
 };
 
 use crate::history::{Account, Category, History, Leg, Transaction};
@@ -90,16 +90,28 @@ async fn reviewed(app: &App) -> Vec<i64> {
 
 /// Marks the account named `name` as the owner does on its page, and
 /// gives the answer's status.
-async fn mark(app: &App, name: &str, without: bool, closing_date: Option<&str>) -> StatusCode {
-    let marked = WithoutStatements {
-        without,
+async fn mark(app: &App, name: &str, without: bool) -> StatusCode {
+    test_app::request(
+        app,
+        "PUT",
+        &without_statements_path(account_id(app, name).await),
+        Some(&serde_json::to_value(WithoutStatements { without }).unwrap()),
+    )
+    .await
+    .status()
+}
+
+/// Sets the closing date of the account named `name` as the owner does on
+/// its page, or takes it away, and gives the answer's status.
+async fn close(app: &App, name: &str, closing_date: Option<&str>) -> StatusCode {
+    let closing = Closing {
         closing_date: closing_date.map(Into::into),
     };
     test_app::request(
         app,
         "PUT",
-        &without_statements_path(account_id(app, name).await),
-        Some(&serde_json::to_value(&marked).unwrap()),
+        &closing_path(account_id(app, name).await),
+        Some(&serde_json::to_value(&closing).unwrap()),
     )
     .await
     .status()
@@ -127,16 +139,10 @@ async fn an_account_is_marked_on_its_page_as_one_whose_statements_are_not_import
     let app = app().await;
     assert!(!summary(&app, "N26 Space").await.without_statements);
 
-    assert_eq!(
-        mark(&app, "N26 Space", true, None).await,
-        StatusCode::NO_CONTENT
-    );
+    assert_eq!(mark(&app, "N26 Space", true).await, StatusCode::NO_CONTENT);
     assert!(summary(&app, "N26 Space").await.without_statements);
 
-    assert_eq!(
-        mark(&app, "N26 Space", false, None).await,
-        StatusCode::NO_CONTENT
-    );
+    assert_eq!(mark(&app, "N26 Space", false).await, StatusCode::NO_CONTENT);
     assert!(!summary(&app, "N26 Space").await.without_statements);
 
     let none = test_app::request(
@@ -152,7 +158,7 @@ async fn an_account_is_marked_on_its_page_as_one_whose_statements_are_not_import
 #[tokio::test]
 async fn a_transfer_to_such_an_account_books_its_leg_there_derived_and_is_never_open() {
     let app = app().await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
 
     let into = row(&app, "N26 Konto", 1_500_00).await;
@@ -184,11 +190,11 @@ async fn an_account_marked_after_the_import_books_its_leg_and_unmarked_is_open_a
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
     assert_eq!(open(&app).await.transfers.len(), 1);
 
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     assert!(open(&app).await.transfers.is_empty());
     assert!(row(&app, "N26 Space", -1_500_00).await.derived);
 
-    mark(&app, "N26 Space", false, None).await;
+    mark(&app, "N26 Space", false).await;
     assert_eq!(open(&app).await.transfers.len(), 1);
     assert!(page(&app, "N26 Space").await.rows.is_empty());
     assert_eq!(
@@ -201,7 +207,7 @@ async fn an_account_marked_after_the_import_books_its_leg_and_unmarked_is_open_a
 async fn a_transaction_the_owner_sets_to_a_transfer_to_such_an_account_books_its_leg() {
     // Closed, as an account is when its last transfers come in.
     let app = app_with(true, vec![]).await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
     let erika = row(&app, "N26 Konto", -250_00).await;
     let review: Review = test_app::get_json(&app, REVIEW_PATH).await;
@@ -225,7 +231,7 @@ async fn a_transaction_the_owner_sets_to_a_transfer_to_such_an_account_books_its
 #[tokio::test]
 async fn a_derived_transfer_undone_takes_its_leg_away_and_the_other_is_to_review() {
     let app = app().await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
     let into = row(&app, "N26 Konto", 1_500_00).await;
     assert!(into.may.undo);
@@ -242,7 +248,7 @@ async fn a_derived_transfer_undone_takes_its_leg_away_and_the_other_is_to_review
 #[tokio::test]
 async fn derived_legs_give_way_to_the_accounts_own_statements_from_their_period_on() {
     let app = app().await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
     assert!(row(&app, "N26 Space", -1_500_00).await.derived);
 
@@ -273,7 +279,7 @@ async fn a_transfer_between_currencies_to_such_an_account_is_refused_and_to_revi
         ..test_app::account("N26 Space", "N26", None)
     });
     let app = test_app::app(&test_app::history(accounts)).await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
 
     // By its IBAN, it would go to the space: it is income instead.
@@ -296,7 +302,7 @@ async fn a_transfer_between_currencies_to_such_an_account_is_refused_and_to_revi
     assert_eq!(row(&app, "N26 Konto", -250_00).await.transfer_to, None);
 
     // Unmarked, the IBAN makes it an open transfer again.
-    mark(&app, "N26 Space", false, None).await;
+    mark(&app, "N26 Space", false).await;
     assert_eq!(open(&app).await.transfers.len(), 1);
 }
 
@@ -336,7 +342,7 @@ async fn choose_result_category(app: &App) {
 #[tokio::test]
 async fn a_closed_accounts_remainder_is_booked_on_its_last_transfer_out_as_its_result() {
     let app = app_with(true, paid_in()).await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     // 1,000 in, 1,500 out to the N26 account on 13 January: 500 gained.
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
 
@@ -375,11 +381,11 @@ async fn a_closed_accounts_remainder_is_booked_on_its_last_transfer_out_as_its_r
 #[tokio::test]
 async fn the_closing_date_the_owner_sets_is_the_results_and_none_is_booked_on_an_open_account() {
     let app = app_with(true, paid_in()).await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
 
     assert_eq!(
-        mark(&app, "N26 Space", true, Some("2025-02-28")).await,
+        close(&app, "N26 Space", Some("2025-02-28")).await,
         StatusCode::NO_CONTENT
     );
     let space = summary(&app, "N26 Space").await;
@@ -390,31 +396,44 @@ async fn the_closing_date_the_owner_sets_is_the_results_and_none_is_booked_on_an
     );
 
     assert_eq!(
-        mark(&app, "N26 Space", true, Some("28.02.2025")).await,
+        close(&app, "N26 Space", Some("28.02.2025")).await,
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
-    // Unmarked, it has neither derived legs nor a result.
-    mark(&app, "N26 Space", false, None).await;
+    // Unmarked, its closing date taken away, it has neither derived legs
+    // nor a result.
+    mark(&app, "N26 Space", false).await;
+    close(&app, "N26 Space", None).await;
     let space = summary(&app, "N26 Space").await;
     assert_eq!((space.balance, space.result), (1_000_00, None));
 
-    // An open account has no result, and no closing date.
+    // An open account has no result, until the owner closes it.
     let open = app_with(false, paid_in()).await;
-    mark(&open, "N26 Space", true, None).await;
+    mark(&open, "N26 Space", true).await;
     test_app::upload(&open, &[("n26.pdf", &sample("n26"))]).await;
     let space = summary(&open, "N26 Space").await;
     assert_eq!((space.balance, space.result), (-500_00, None));
     assert_eq!(
-        mark(&open, "N26 Space", true, Some("2025-02-28")).await,
-        StatusCode::UNPROCESSABLE_ENTITY
+        close(&open, "N26 Space", Some("2025-02-28")).await,
+        StatusCode::NO_CONTENT
     );
+    let space = summary(&open, "N26 Space").await;
+    assert!(space.closed);
+    assert_eq!(
+        space.result.map(|result| (result.date, result.amount)),
+        Some(("2025-02-28".into(), 500_00))
+    );
+    // The date taken away, it is open again, without a result.
+    close(&open, "N26 Space", None).await;
+    let space = summary(&open, "N26 Space").await;
+    assert!(!space.closed);
+    assert_eq!(space.result, None);
 }
 
 #[tokio::test]
 async fn a_derived_transfer_undone_and_categorized_is_not_derived_again() {
     let app = app().await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     test_app::upload(&app, &[("n26.pdf", &sample("n26"))]).await;
     let erika = row(&app, "N26 Konto", -250_00).await;
     test_app::request(
@@ -454,7 +473,7 @@ async fn a_derived_transfer_undone_and_categorized_is_not_derived_again() {
 async fn no_result_is_booked_within_the_history() {
     let app = app_with(true, paid_in()).await;
     assert_eq!(
-        mark(&app, "N26 Space", true, Some("2024-12-31")).await,
+        close(&app, "N26 Space", Some("2024-12-31")).await,
         StatusCode::UNPROCESSABLE_ENTITY
     );
     // Closed in the history, its last transfer out there too: KMyMoney's
@@ -474,7 +493,7 @@ async fn no_result_is_booked_within_the_history() {
         opening: false,
     });
     let app = app_with(true, history).await;
-    mark(&app, "N26 Space", true, None).await;
+    mark(&app, "N26 Space", true).await;
     let space = summary(&app, "N26 Space").await;
     assert_eq!((space.balance, space.result), (600_00, None));
 }
@@ -484,7 +503,7 @@ async fn no_result_is_booked_within_the_history() {
 /// statement opens.
 async fn app_with_bhw() -> App {
     let app = test_app::app(&test_app::history_with_bhw(2_000_00)).await;
-    mark(&app, "BHW Dispo maXX", true, None).await;
+    mark(&app, "BHW Dispo maXX", true).await;
     app
 }
 
@@ -543,4 +562,78 @@ async fn a_transfer_after_bhws_last_statement_books_its_leg_there_derived() {
     let out = row(&app, "N26 Konto", -450_00).await;
     assert_eq!(out.transfer.map(|other| other.row_id), Some(derived.id));
     assert_eq!(summary(&app, "BHW Dispo maXX").await.balance, 3_821_37);
+}
+
+#[tokio::test]
+async fn a_closing_date_closes_an_account_and_must_be_a_day_after_the_history() {
+    let app = app().await;
+    assert!(!summary(&app, "N26 Space").await.closed);
+    assert_eq!(
+        close(&app, "N26 Space", Some("2025-03-31")).await,
+        StatusCode::NO_CONTENT
+    );
+    let space = summary(&app, "N26 Space").await;
+    assert!(space.closed && !space.without_statements);
+    assert_eq!(space.closing_date.as_deref(), Some("2025-03-31"));
+
+    for day in ["31.03.2025", "2024-12-31"] {
+        assert_eq!(
+            close(&app, "N26 Space", Some(day)).await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    let none = test_app::request(
+        &app,
+        "PUT",
+        &closing_path(999),
+        Some(&serde_json::json!({ "closing_date": "2025-03-31" })),
+    )
+    .await;
+    assert_eq!(none.status(), StatusCode::NOT_FOUND);
+}
+
+/// The owner's accounts and BHW Dispo maXX, its statements imported, with
+/// KMyMoney's balance of 2.000,00 on it, as BHW's 2025 statement opens.
+async fn app_with_bhw_imported() -> App {
+    let app = test_app::app(&test_app::history_with_bhw(2_000_00)).await;
+    test_app::upload(&app, &[("bhw.pdf", &sample("bhw-2025"))]).await;
+    app
+}
+
+#[tokio::test]
+async fn a_closed_account_books_a_transfer_after_its_last_statement_up_to_its_closing() {
+    let app = app_with_bhw_imported().await;
+    assert_eq!(
+        close(&app, "BHW Dispo maXX", Some("2026-01-10")).await,
+        StatusCode::NO_CONTENT
+    );
+
+    test_app::upload(&app, &[("n26.pdf", &n26_paying_bhw_in_2026())]).await;
+
+    let rows = page(&app, "BHW Dispo maXX").await.rows;
+    let derived = rows
+        .iter()
+        .find(|row| row.date == "2026-01-05")
+        .unwrap_or_else(|| panic!("no leg in 2026: {rows:?}"))
+        .clone();
+    assert!(derived.derived && !derived.imported);
+    let out = row(&app, "N26 Konto", -450_00).await;
+    assert_eq!(out.transfer.map(|other| other.row_id), Some(derived.id));
+    let bhw = summary(&app, "BHW Dispo maXX").await;
+    // Its statements are imported: what is left is no result.
+    assert_eq!((bhw.balance, bhw.result), (3_821_37, None));
+}
+
+#[tokio::test]
+async fn an_account_with_imported_statements_books_none_after_its_closing_or_while_open() {
+    for closing in [Some("2026-01-04"), None] {
+        let app = app_with_bhw_imported().await;
+        close(&app, "BHW Dispo maXX", closing).await;
+
+        test_app::upload(&app, &[("n26.pdf", &n26_paying_bhw_in_2026())]).await;
+
+        let rows = page(&app, "BHW Dispo maXX").await.rows;
+        assert!(rows.iter().all(|row| !row.derived), "{closing:?}: {rows:?}");
+        assert_eq!(summary(&app, "BHW Dispo maXX").await.balance, 3_371_37);
+    }
 }

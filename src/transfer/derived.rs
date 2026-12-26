@@ -1,5 +1,6 @@
 //! Derived legs (US-80, ADR-0008): a transfer to or from an account whose
-//! statements are not imported books its leg there too, derived from the
+//! statements are not imported, or one closed after its last statement
+//! (US-82), books its leg there too, derived from the
 //! other leg's statement, as soon as the app knows the transfer's other
 //! account: by the other party's IBAN, by what the owner set for its payee,
 //! or by the owner setting it (US-47, US-48). Such a transfer is never
@@ -11,9 +12,11 @@ use sqlx::SqliteConnection;
 
 /// Whether the leg `leg` of `txn`, read from a statement, would be a
 /// transfer to the account `to` (an SQL expression) on a day its
-/// statements are not imported: it is marked so, no depot, and no
-/// statement imported there in full covers the day, as before the first
-/// and after the last of BHW's yearly statements (US-81). A statement
+/// statements are not imported: no depot, no statement imported there in
+/// full covers the day, as before the first and after the last of BHW's
+/// yearly statements (US-81), and it is marked so, or closed on a day the
+/// owner set, the day after its last statement and up to it, as Minveo's
+/// last payout was booked after its last statement (US-82). A statement
 /// starting from nothing (no period start) covers all days up to its end.
 /// `same` is `=` for an account of the leg's own currency, `<>` for one of
 /// another.
@@ -21,7 +24,14 @@ fn without_statements_on_its_day(to: &str, same: &str) -> String {
     format!(
         "leg.amount <> 0 AND EXISTS ( \
     SELECT 1 FROM account AS other JOIN account AS own ON own.id = leg.account_id \
-    WHERE other.id = {to} AND other.without_statements AND NOT other.depot \
+    WHERE other.id = {to} AND NOT other.depot \
+      AND (other.without_statements \
+           OR (coalesce(leg.date, txn.date) <= other.closing_date \
+               AND coalesce(leg.date, txn.date) > coalesce( \
+                   (SELECT max(document.period_end) FROM statement_import \
+                    JOIN document ON document.id = statement_import.document_id \
+                    WHERE statement_import.account_id = other.id \
+                      AND statement_import.currency IS NOT NULL), ''))) \
       AND other.currency {same} own.currency \
       AND NOT EXISTS ( \
           SELECT 1 FROM statement_import \

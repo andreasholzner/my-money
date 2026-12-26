@@ -38,12 +38,16 @@ pub const ACCOUNT_NAME_ROUTE: &str = "/api/accounts/{account_id}/name";
 /// as the server declares it.
 pub const ACCOUNT_DEPOT_ROUTE: &str = "/api/accounts/{account_id}/depot";
 
-/// Where an account is marked as one whose statements are not imported,
-/// and its closing date set (US-80): a `PUT` of [`WithoutStatements`],
-/// answered `204`; `404` for a depot or no account, `422` for a closing
-/// date that is no day, or one set on an account not so marked and
-/// closed. The route, as the server declares it.
+/// Where an account is marked as one whose statements are not imported
+/// (US-80): a `PUT` of [`WithoutStatements`], answered `204`; `404` for a
+/// depot or no account. The route, as the server declares it.
 pub const WITHOUT_STATEMENTS_ROUTE: &str = "/api/accounts/{account_id}/without-statements";
+
+/// Where an account's closing date is set, which closes it, or taken away
+/// (US-80, US-82): a `PUT` of [`Closing`], answered `204`; `404` for a
+/// depot or no account, `422` for a day that is none or within the
+/// history. The route, as the server declares it.
+pub const CLOSING_ROUTE: &str = "/api/accounts/{account_id}/closing";
 
 /// The category every account without imported statements books its
 /// result in when it is closed (US-80), chosen once: a `PUT` of a
@@ -190,6 +194,11 @@ pub fn account_depot_path(account_id: i64) -> String {
 /// [`WITHOUT_STATEMENTS_ROUTE`] for one account.
 pub fn without_statements_path(account_id: i64) -> String {
     WITHOUT_STATEMENTS_ROUTE.replace("{account_id}", &account_id.to_string())
+}
+
+/// [`CLOSING_ROUTE`] for one account.
+pub fn closing_path(account_id: i64) -> String {
+    CLOSING_ROUTE.replace("{account_id}", &account_id.to_string())
 }
 
 /// [`DISMISS_ROUTE`] for one kind of task.
@@ -1241,7 +1250,8 @@ pub struct AccountSummary {
     /// Its statements are not imported (US-80), as on its page.
     #[serde(default)]
     pub without_statements: bool,
-    /// The closing date the owner set (US-80), as on its page.
+    /// The closing date the owner set (US-80, US-82), as on its page; one
+    /// set closes the account.
     #[serde(default)]
     pub closing_date: Option<String>,
     /// Its result booked at closing (US-80), as on its page.
@@ -1253,16 +1263,24 @@ pub struct AccountSummary {
     pub depot: Option<i64>,
 }
 
-/// Whether an account's statements are imported (US-80), and the day it
-/// was closed, if the owner set one.
+/// Whether an account's statements are imported (US-80).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WithoutStatements {
     /// Its statements are not imported: transfers to and from it book its
     /// legs, derived from the other account's statement.
     pub without: bool,
-    /// `YYYY-MM-DD`: the day its remainder is booked as its result, once
-    /// closed; `None` for the day of its last transfer out.
-    #[serde(default)]
+}
+
+/// The day an account was closed, as the owner sets it (US-80, US-82).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Closing {
+    /// `YYYY-MM-DD`, which closes the account: transfers to and from it
+    /// after its last imported statement, up to that day, book its legs,
+    /// derived from the other account's statement, and one without
+    /// imported statements has its remainder booked as its result that
+    /// day. `None` takes it away: the account is open again, unless
+    /// KMyMoney had it closed, and such an account's result is then booked
+    /// on the day of its last transfer out.
     pub closing_date: Option<String>,
 }
 

@@ -44,9 +44,12 @@ impl Account {
 
 /// The ledger's accounts, in the order they were made.
 pub async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
-    sqlx::query_as("SELECT id, name, bank, number, iban, depot, closed FROM account ORDER BY id")
-        .fetch_all(ledger.pool())
-        .await
+    sqlx::query_as(&format!(
+        "SELECT id, name, bank, number, iban, depot, {} AS closed FROM account ORDER BY id",
+        crate::accounts::CLOSED
+    ))
+    .fetch_all(ledger.pool())
+    .await
 }
 
 /// The account a document printing `number` and `iban` belongs to: one

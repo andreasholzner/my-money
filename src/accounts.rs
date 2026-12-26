@@ -23,6 +23,10 @@ use crate::split::{AUTOMATIC, By};
 use crate::transfer::{DERIVED, MATCHED};
 
 /// GET [`my_money_types::DEVICE_PATH`]: the device's language and
+/// Whether the account, a row `account`, is closed, as SQL: closed in
+/// KMyMoney, or on the closing date the owner set (US-82).
+pub(crate) const CLOSED: &str = "(account.closed OR account.closing_date IS NOT NULL)";
+
 /// reporting currency (US-53).
 pub async fn device(language: Language, headers: HeaderMap) -> Json<Device> {
     Json(Device {
@@ -67,7 +71,7 @@ async fn read_overview(
     currency: ReportingCurrency,
 ) -> anyhow::Result<Overview> {
     let mut rows: Vec<OverviewRow> = sqlx::query_as(&format!(
-        "SELECT account.id, account.name, account.currency, account.bank, account.closed, \
+        "SELECT account.id, account.name, account.currency, account.bank, {CLOSED} AS closed, \
                 coalesce(sum(leg.amount), 0) AS balance, \
                 (SELECT count(DISTINCT recent_leg.txn_id) FROM leg AS recent_leg \
                  JOIN txn ON txn.id = recent_leg.txn_id \
@@ -331,12 +335,12 @@ async fn read_page(
         Option<String>,
         bool,
         Option<String>,
-    )> = sqlx::query_as(
-        "SELECT account.id, account.name, account.currency, account.closed, \
+    )> = sqlx::query_as(&format!(
+        "SELECT account.id, account.name, account.currency, {CLOSED}, \
                 coalesce((SELECT sum(amount) FROM leg WHERE leg.account_id = account.id), 0), \
                 account.number, account.iban, account.without_statements, account.closing_date \
          FROM account WHERE account.id = ? AND NOT account.depot",
-    )
+    ))
     .bind(account_id)
     .fetch_optional(ledger.pool())
     .await?;

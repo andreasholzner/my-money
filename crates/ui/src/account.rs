@@ -6,7 +6,7 @@
 
 use dioxus::prelude::*;
 use my_money_types::{
-    AccountName, AccountNumber, AccountSummary, Categorized, Facts, Guess, Language, Line,
+    AccountName, AccountNumber, AccountSummary, Categorized, Closing, Facts, Guess, Language, Line,
     NameProblem, NumberProblem, TransactionQuery, TransactionRow, WithoutStatements,
 };
 
@@ -313,9 +313,10 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     }
 }
 
-/// Whether the account's statements are imported (US-80); for one whose
-/// are not, once closed, its closing date and its result, with the
-/// category of all results. `changed` once the owner changed any.
+/// Whether the account's statements are imported (US-80); the day it was
+/// closed, which closes it (US-82); for one whose statements are not, once
+/// closed, its result, with the category of all results. `changed` once
+/// the owner changed any.
 #[component]
 fn WithoutStatementsForm(account: AccountSummary, changed: EventHandler<()>) -> Element {
     let (language, texts) = use_language();
@@ -331,6 +332,15 @@ fn WithoutStatementsForm(account: AccountSummary, changed: EventHandler<()>) -> 
             }
         });
     };
+    let close = move |closing: Closing| {
+        spawn(async move {
+            let saved = api::close_account(id, &closing).await.is_ok();
+            failed.set(!saved);
+            if saved {
+                changed.call(());
+            }
+        });
+    };
     let closing_date = account.closing_date.clone();
     rsx! {
         div { class: "without-statements",
@@ -338,27 +348,26 @@ fn WithoutStatementsForm(account: AccountSummary, changed: EventHandler<()>) -> 
                 input {
                     r#type: "checkbox",
                     checked: account.without_statements,
-                    onchange: move |event| mark(WithoutStatements { without: event.checked(), closing_date: None }),
+                    onchange: move |event| mark(WithoutStatements { without: event.checked() }),
                 }
                 span { {texts.without_statements} }
             }
             if account.without_statements {
                 p { class: "explained", {texts.without_statements_explained} }
             }
-            if account.without_statements && account.closed {
-                label { class: "closing-date",
-                    span { {texts.closing_date} }
-                    input {
-                        r#type: "date",
-                        value: closing_date.clone().unwrap_or_default(),
-                        onchange: move |event| {
-                            let day = event.value();
-                            mark(WithoutStatements {
-                                without: true,
-                                closing_date: Some(day).filter(|day| !day.is_empty()),
-                            })
-                        },
-                    }
+            label { class: "closing-date",
+                span { {texts.closing_date} }
+                input {
+                    r#type: "date",
+                    value: closing_date.clone().unwrap_or_default(),
+                    onchange: move |event| {
+                        let day = event.value();
+                        close(Closing {
+                            closing_date: Some(day).filter(|day| !day.is_empty()),
+                        })
+                    },
+                }
+                if account.without_statements && account.closed {
                     span { class: "explained", {texts.closing_date_explained} }
                 }
             }

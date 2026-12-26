@@ -6,20 +6,20 @@ use gloo_net::http::Request;
 use my_money_types::{
     ARCHIVE_PATH, Acceptance, AccountNumber, AccountRename, Archive, ArchivedDocument,
     CATEGORIES_PATH, CategoryChoice, CategoryChoices, CategoryMerge, CategoryNames, CategorySet,
-    CategoryTree, Check, DEVICE_PATH, DepotChoice, Device, FLAGGED_PATH, FileAs, FilingProblem,
-    FlaggedStatements, MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH, NameProblem,
-    NotImported, NumberProblem, OPEN_TRANSFERS_PATH, OVERVIEW_PATH, OpenTransfers, Overview,
-    OverviewQuery, PAYEE_LIST_PATH, PAYEES_PATH, PROPOSED_TRANSFERS_PATH, PartChoice, PayeeChoice,
-    PayeeGeneric, PayeeList, PayeeMerge, PayeeName, Payees, ProposedTransfers, READ_AGAIN_PATH,
-    REPORTING_CURRENCY_PATH, RESULT_CATEGORY_PATH, REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain,
-    ReportingCurrency, Review, ReviewConfirmation, SETTINGS_PATH, STATEMENTS_PATH, Settings,
-    SplitLine, SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH, TaskKind, ThingsToDo,
-    ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery, TransferCandidates,
-    TransferJoin, TransferTo, UPLOAD_FIELD, Upload, Version, WithoutStatements, accepted_path,
-    account_depot_path, account_name_path, account_number_path, category_merge_path, category_path,
-    category_tree_path, dismiss_path, document_path, filing_path, not_transfer_path,
-    payee_generic_path, payee_merge_path, payee_name_path, payee_path, split_path,
-    transactions_path, transfer_candidates_path, transfer_path, transfer_to_path,
+    CategoryTree, Check, Closing, DEVICE_PATH, DepotChoice, Device, FLAGGED_PATH, FileAs,
+    FilingProblem, FlaggedStatements, MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH,
+    NameProblem, NotImported, NumberProblem, OPEN_TRANSFERS_PATH, OVERVIEW_PATH, OpenTransfers,
+    Overview, OverviewQuery, PAYEE_LIST_PATH, PAYEES_PATH, PROPOSED_TRANSFERS_PATH, PartChoice,
+    PayeeChoice, PayeeGeneric, PayeeList, PayeeMerge, PayeeName, Payees, ProposedTransfers,
+    READ_AGAIN_PATH, REPORTING_CURRENCY_PATH, RESULT_CATEGORY_PATH, REVIEW_CONFIRMED_PATH,
+    REVIEW_PATH, ReadAgain, ReportingCurrency, Review, ReviewConfirmation, SETTINGS_PATH,
+    STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH,
+    TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
+    TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD, Upload, Version, WithoutStatements,
+    accepted_path, account_depot_path, account_name_path, account_number_path, category_merge_path,
+    category_path, category_tree_path, closing_path, dismiss_path, document_path, filing_path,
+    not_transfer_path, payee_generic_path, payee_merge_path, payee_name_path, payee_path,
+    split_path, transactions_path, transfer_candidates_path, transfer_path, transfer_to_path,
     without_statements_path,
 };
 use serde::de::DeserializeOwned;
@@ -576,14 +576,26 @@ pub async fn choose_depot(account_id: i64, depot: Option<i64>) -> Result<(), Fai
     checked(&response)
 }
 
-/// Marks the account as one whose statements are not imported, or not,
-/// with the closing date the owner set (US-80).
+/// Marks the account as one whose statements are not imported, or not
+/// (US-80).
 pub async fn mark_without_statements(
     account_id: i64,
     marked: &WithoutStatements,
 ) -> Result<(), Failed> {
     let response = Request::put(&without_statements_path(account_id))
         .json(marked)
+        .map_err(|_| Failed)?
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
+/// Sets the day the account was closed, which closes it, or takes it away
+/// (US-80, US-82).
+pub async fn close_account(account_id: i64, closing: &Closing) -> Result<(), Failed> {
+    let response = Request::put(&closing_path(account_id))
+        .json(closing)
         .map_err(|_| Failed)?
         .send()
         .await

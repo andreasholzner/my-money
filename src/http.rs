@@ -66,6 +66,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             put(crate::without_statements::mark),
         )
         .route(
+            my_money_types::CLOSING_ROUTE,
+            put(crate::without_statements::close),
+        )
+        .route(
             my_money_types::RESULT_CATEGORY_PATH,
             put(crate::without_statements::choose_category),
         )

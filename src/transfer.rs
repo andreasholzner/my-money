@@ -476,10 +476,11 @@ async fn take_apart(tx: &mut SqliteConnection, txn: i64) -> sqlx::Result<()> {
 }
 
 /// An account, a row `account`, a leg may be set to be a transfer to
-/// (US-47): no depot, and open, unless its statements are not imported,
-/// as its transfers then book its legs, up to its closing (US-80).
-pub(crate) const TRANSFER_TARGET: &str =
-    "NOT account.depot AND (NOT account.closed OR account.without_statements)";
+/// (US-47): no depot, and open, unless its statements are not imported or
+/// the owner set its closing date, as its transfers then book its legs, up
+/// to its closing (US-80, US-82).
+pub(crate) const TRANSFER_TARGET: &str = "NOT account.depot AND (NOT account.closed \
+     OR account.without_statements OR account.closing_date IS NOT NULL)";
 
 /// The statuses of a leg in a transaction with another, a transfer, as a
 /// list for SQL's `IN`: see [`LegStatus::in_transfer`].
