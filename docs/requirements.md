@@ -29,7 +29,6 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 3    | US-53 | Looking back: reports need the categorized transactions of step 2; the reporting currency comes first, so every report is in one currency from the start. |
 | 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
 
 ## Story index
@@ -92,7 +91,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-50](#us-50--spending-by-category)                         | ✅    | Spending by category                         | [Looking back](#looking-back)     |
 | [US-51](#us-51--drill-down-into-a-category)                   | ✅    | Drill down into a category                   | [Looking back](#looking-back)     |
 | [US-52](#us-52--category-trends)                              | ✅    | Category trends                              | [Looking back](#looking-back)     |
-| [US-53](#us-53--switch-the-reporting-currency)                | 🚧    | Switch the reporting currency                | [Looking back](#looking-back)     |
+| [US-53](#us-53--switch-the-reporting-currency)                | ✅    | Switch the reporting currency                | [Looking back](#looking-back)     |
 | [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
 | [US-55](#us-55--import-vps-statements)                        | 📋    | Import VPS statements                        | [Securities](#securities)         |
 | [US-56](#us-56--import-union-investment-statements)           | 📋    | Import Union Investment statements           | [Securities](#securities)         |
@@ -1004,7 +1003,7 @@ Confirmed by the owner after building it (owner, 2026-12-26): the current month 
 
 ### US-53 — Switch the reporting currency
 
-**In progress 🚧** — As the owner, I want to switch reports between NOK and EUR, every amount converted at its own day's rate, so totals over currencies are right.
+**Done ✅** — As the owner, I want to switch reports between NOK and EUR, every amount converted at its own day's rate, so totals over currencies are right.
 
 **Acceptance criteria:**
 - The overview and every report have a control that switches between NOK and EUR. The switch takes effect at once and is remembered on the device, as the language is (US-7); until it is first used, the app shows NOK.
