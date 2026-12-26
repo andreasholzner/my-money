@@ -96,6 +96,24 @@ _German_: Wertpapier
 _Norwegian_: verdipapir
 _Avoid_: Investment, share, asset
 
+**Depot**:
+An account that holds only securities, counted in units, never money. The money the bank keeps for it is in its cash account.
+_German_: Depot
+_Norwegian_: depot
+_Avoid_: Portfolio, investment account, brokerage account
+
+**Cash account**:
+The account in which a bank keeps a depot's money: buys are paid from it, sales and distributions paid into it, the bank's and the advisor's fees charged on it. An account like any other, with statements of its own.
+_German_: Verrechnungskonto
+_Norwegian_: oppgjørskonto
+_Avoid_: Settlement account, brokerage account, deposit account
+
+**Trade**:
+A security bought, sold, added or removed in a depot: one transaction with the security and its units on the depot and, for a buy or a sale, the money on its cash account. Not a transfer.
+_German_: Wertpapiergeschäft
+_Norwegian_: handel
+_Avoid_: Order, transaction, deal
+
 **Price**:
 The value of one unit of a security on a date. Taken from a statement where one states it, otherwise from an online source, and only as a last resort entered by the user.
 _German_: Kurs

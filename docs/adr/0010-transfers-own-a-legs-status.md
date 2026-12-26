@@ -16,3 +16,5 @@ This was decided in an architecture review (2026-12-22): the state of a leg was 
 ## Consequences
 
 The status is stored, so it can only be as current as the last change that set it: every change to the ledger ends with matching, which sets it anew where matching decides it. The app loads the rows it shows again after each of the owner's changes, since one change may change the status of others.
+
+**Addendum (2026-12-26, US-82):** a leg of the history may be an open transfer, when the conversion leaves out the other leg because its account's statements replace that account's history, as for the Minveo depot's cash account; matching then takes it like a leg of a statement and joins it with the imported leg. Every other leg of the history stays as it was, never joined.

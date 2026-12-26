@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-55–US-62, US-69, US-82 with US-85 | Securities: trades are rare now, so they come after the everyday accounts. |
+| 4    | US-91, US-92, US-85, US-82, then US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. Minveo first, as its documents are all there and settle the model of a depot (ADR-0013); the zips and the proposed accounts before it, as its documents need them. |
 
 ## Story index
 
@@ -129,6 +129,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-88](#us-88--recognize-1822direkts-documents)              | ✅    | Recognize 1822direkt's documents             | [Statements](#statements)         |
 | [US-89](#us-89--recognize-the-documents-of-the-small-senders) | ✅    | Recognize the documents of the small senders | [Statements](#statements)         |
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
+| [US-91](#us-91--upload-a-zip-of-documents)                    | 📋    | Upload a zip of documents                    | [Statements](#statements)         |
+| [US-92](#us-92--propose-a-new-account-from-a-statement)       | 📋    | Propose a new account from a statement       | [Statements](#statements)         |
 
 ### Maintaining this file
 
@@ -617,7 +619,17 @@ The notifications icon goes into the header that the overview (US-70) brings wit
 
 **Planned 📋** — As the owner, I want Minveo's documents recognized and filed, so my Minveo archive is in the app.
 
-**Notes:** 316 PDFs: monthly "Vermögensübersicht" (the depot's statements, US-82), trade notices, Minveo's fee notices, portfolio overviews, annual reports and depot statements (owner, 2026-12-22). Done together with US-82, in step 4: KMyMoney holds only the owner's savings into Minveo, not its transactions, so the depot's documents are best recognized when its statements are imported (owner, 2026-12-23).
+**Acceptance criteria:** checked as US-18 and US-21 are: by automated tests on samples made from the owner's real documents, with names, addresses, account numbers and amounts replaced, at least one per kind, one of them in a zip (US-91); and by a run over the owner's Minveo folder, zips included.
+- All of Minveo's documents are under the bank Minveo, as KMyMoney names it, whether DAB BNP Paribas or Minveo AG sent them.
+- The monthly "Vermögensübersicht" is a statement of the depot's cash account (ADR-0013), by the IBAN of its Verrechnungskonto: its period is its month, its opening balance its "Saldovortrag", its issue date its "Erstellungsdatum". A statement whose accounts the ledger does not have proposes them (US-92): the cash account and, linked to it, the depot.
+- A statement is filed under an account, a document of the depot under a depot: an IBAN never matches a depot, and a depot matches only by its depot number, spaces and dots not counting. So the IBAN of the Verrechnungskonto, which contains the depot's number, finds the cash account, and a trade notice finds the depot. The depots filed so far stay where they are.
+- Bank documents of the depot, by its depot number: buy, sell, distribution and Vorabpauschale notices and the funds' notices (Avis-Gesellschaftshinweis) as transaction notices; the yearly depot statements, portfolio and performance overviews, year-end reports, "Abgeschlossene Geschäfte" and loss-threshold reports as depot reports; Minveo's fee invoices (Honorar) and the ex-post cost statements as fee statements; the yearly tax certificates, income summaries, Anlage SO and the US withholding tax statement as tax summaries of the year they cover.
+- The terms, price lists, advance information and investment guidelines are terms, and letters and KYC notices are letters, under the bank. Forms the owner filled in, files that are not PDFs and broken downloads are left to file.
+- `check statements` files the 59 statements, July 2020 to May 2025, under the cash account, KMyMoney's "Minveo Depot" by the number its IBAN contains; `check documents` lists every other Minveo PDF, and nothing is filed wrong.
+
+**Decisions:** US-85 → [ADR-0013](adr/0013-a-depots-money-is-an-account-of-its-own.md)
+
+**Notes:** 316 PDFs: monthly "Vermögensübersicht" (the depot's statements, US-82), trade notices, Minveo's fee notices, portfolio overviews, annual reports and depot statements (owner, 2026-12-22). Done together with US-82, in step 4: KMyMoney holds only the owner's savings into Minveo, not its transactions, so the depot's documents are best recognized when its statements are imported (owner, 2026-12-23). Refined (owner, 2026-12-26): one bank for both senders, the account by the kind of document; the cash account and the depot share one number, so the kind of document decides whether an account or a depot is looked for. About 130 of the trade notices are only in two zips (US-91); some files in the folder of notices are failed downloads, not PDFs.
 
 ### US-86 — Recognize DKB's credit card statements
 
@@ -682,6 +694,34 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 **Backlog ⏳** — As the owner, I want to choose several documents in the list of documents to file and file them all under one account I select, so a batch the app does not recognize, such as DKB's 88 credit card statements, is not filed one by one.
 
 **Notes:** Takes the place of US-86 (owner, 2026-12-23). Filing one by hand (US-19) asks for each document's type and its date or period too; how these are given for several at once is still open.
+
+### US-91 — Upload a zip of documents
+
+**Planned 📋** — As the owner, I want to upload a zip of documents, such as a bank's "Dokumentenmappe", and have each PDF in it handled as if I had uploaded it on its own, so I need not unpack it first.
+
+**Acceptance criteria:**
+- A zip in an upload (US-17) is unpacked: each PDF in it is recognized, filed or put in the list of documents to file as if uploaded directly, with a result line of its own, named by its path in the zip.
+- The zip itself is not kept, only the PDFs in it; the rule for what is already there (US-18) holds for each, so PDFs in two overlapping zips are kept once.
+- A file in the zip that is not a PDF, or a zip in the zip, is named in the result as not read.
+- A PDF dated by its file's name (US-79) is dated by its name in the zip.
+- `check documents` reads the zips in the owner's folder the same way.
+
+**Notes:** The trade notices of the Minveo depot from May 2024 to May 2025, 129 PDFs, are only in two such zips, which overlap; US-82 needs them for the units of its trades. Asked for as the most comfortable way, rather than unpacking them once (owner, 2026-12-26).
+
+### US-92 — Propose a new account from a statement
+
+**Planned 📋** — As the owner, I want the app to propose a new account, filled in from the statement, when a statement names an account the ledger does not have, so a new account takes one tap to confirm and I can add to it later.
+
+**Acceptance criteria:**
+- A recognized statement whose account the ledger does not have shows, in the list of documents to file (US-19), a proposed account filled in from the statement: its bank, whether it is an account or a depot, its number and IBAN, its currency, the opening balance of its first statement, and a name made of the bank and the statement's name for the account (such as "Minveo Verrechnungskonto").
+- One tap confirms the account as proposed, and the statement is filed under it; each field can be changed before.
+- A statement that names two accounts, such as a depot and its cash account, proposes both, linked as depot and cash account (ADR-0013); one of them the ledger already has is taken as it is.
+- On an account's page the owner can change its name, its number, its IBAN and the cash account of a depot.
+- An account made so is like any other: its statements are imported once an importer exists for them.
+
+**Decisions:** US-92 → [ADR-0013](adr/0013-a-depots-money-is-an-account-of-its-own.md)
+
+**Notes:** Builds on US-19, where the owner types the new account's name and only bank, currency and number come from the statement. Asked for instead of setting up Minveo's accounts in KMyMoney, so new accounts work the same way after the cutover (owner, 2026-12-26).
 
 ## Reconciliation
 
@@ -1129,4 +1169,18 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 
 **Planned 📋** — As the owner, I want the Minveo depot's history from 2020 to its closing in 2025 imported from its monthly statements, so the robo-advisor's trades, fees and return are in the ledger and not only the money paid in and out.
 
-**Notes:** The owner's folder holds a "Vermögensübersicht" for every month from July 2020 to May 2025: a statement of the depot's cash account (Verrechnungskonto, with its own IBAN), with opening balance and every booking (buys, sells, distributions, deposits, Minveo's fee, DAB's charges), and the units and prices of every security at the month end. The units of each trade are in trade notices only for 2020–2021 and May 2024–May 2025; otherwise they come from the month-end differences, and from "Abgeschlossene Geschäfte" for 2023 and 2024. The documents are filed by US-85, together with this story. A single exception to the cutover: these statements replace KMyMoney's Minveo history (deposits, payouts and the gain at closing) and the derived legs of US-80 (owner, 2026-12-20).
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least a statement, one notice of each kind, an "Abgeschlossene Geschäfte" and a zip; and by a run over the owner's Minveo folder, zips included.
+- The bookings of each monthly statement are imported on the depot's cash account (ADR-0013), and its statements are checked for completeness and continuity like those of any account (US-31, US-32).
+- A buy or a sale is one trade: the money booked on the cash account, with the bank's charges in it, and the security and its units on the depot. It is not a transfer, has no category and never goes to the review list.
+- A trade's units come from the best source there is: its trade notice; else a lot in "Abgeschlossene Geschäfte" of the same security and buy or sell date; else the month's change in the security's units on the statements, when it is the security's only trade that month; else that change shared among the month's trades of the security by their amounts, marked as worked out, not read.
+- The trades of each month add up exactly to the change in each security's units between the two month ends. A month that does not is listed among the things to do as an unreconciled statement (US-34), with the security and the difference, and is booked only once it adds up.
+- A security is known by its ISIN and found on the bookings by its WKN; its name is that on the latest statement, so a renamed fund stays one security, and one the history already has by its ISIN or symbol is the same.
+- A trade's amount is in the cash account's currency (EUR); a security keeps its own currency for its prices. The price of each security on each statement's month end is kept as its price that day.
+- Every other booking is a leg on the cash account, its payee and category worked out as for any account: savings plan debits and payouts, Minveo's fees, DAB's charges, tax credits, the trailer commission. A distribution also names its security, as a trade with no units.
+- KMyMoney's transactions of the Minveo account are not taken over, nor its gain at closing; the account itself is, without transactions, and becomes the cash account. Its transfers' other legs, on the reference accounts up to 31.12.2024, are open transfers to it and are matched with the imported legs as legs of statements are (US-44); from 2025 the imported legs replace the derived ones (US-80), and the account is no longer one without imported statements.
+- The cash account is on the overview, its balance in net worth; its page shows each buy and sale with its security and units and each distribution with its security. The depot stays hidden until US-61.
+- Run over the owner's folder: the 59 statements are imported, complete and continuous; every month adds up; after the payout of 29.05.2025 the cash account is at 0.00 and the depot holds no units; every deposit and payout is matched with its reference account's leg.
+
+**Decisions:** US-82 → [ADR-0013](adr/0013-a-depots-money-is-an-account-of-its-own.md), [ADR-0010](adr/0010-transfers-own-a-legs-status.md) (addendum)
+
+**Notes:** The owner's folder holds a "Vermögensübersicht" for every month from July 2020 to May 2025: a statement of the depot's cash account (Verrechnungskonto, with its own IBAN), with opening balance and every booking (buys, sells, distributions, deposits, Minveo's fee, DAB's charges), and the units and prices of every security at the month end. The units of each trade are in trade notices only for 2020–2021 and May 2024–May 2025; otherwise they come from the month-end differences, and from "Abgeschlossene Geschäfte" for 2023 and 2024. The documents are filed by US-85, together with this story. A single exception to the cutover: these statements replace KMyMoney's Minveo history (deposits, payouts and the gain at closing) and the derived legs of US-80 (owner, 2026-12-20). Refined (owner, 2026-12-26): units as well as money, so the month-end holdings are used now rather than read again later; a separate cash account and depot, as KMyMoney, GnuCash, Beancount and Portfolio Performance model a depot (ADR-0013); the charges in a trade's cost, as German tax counts them; KMyMoney's Minveo history ignored entirely, everything taken from the documents, as an earlier analysis showed it possible. Prices from the other depots' statements stay with US-58.
