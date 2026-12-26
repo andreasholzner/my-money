@@ -472,14 +472,18 @@ mod tests {
         assert_eq!(
             outcomes,
             vec![
-                &Outcome::Filed(Filing {
-                    bank: "Minveo".into(),
-                    account: Some("Minveo Depot".into()),
-                    kind: Kind::Statement(Period {
-                        start: Some("2021-02-01".into()),
-                        end: "2021-02-28".into(),
-                    }),
-                }),
+                // Imported over the whole history (US-82).
+                &Outcome::Imported {
+                    filing: Filing {
+                        bank: "Minveo".into(),
+                        account: Some("Minveo Depot".into()),
+                        kind: Kind::Statement(Period {
+                            start: Some("2021-02-01".into()),
+                            end: "2021-02-28".into(),
+                        }),
+                    },
+                    transactions: 12,
+                },
                 &Outcome::Filed(Filing {
                     bank: "Minveo".into(),
                     account: Some("Minveo Wertpapiere".into()),

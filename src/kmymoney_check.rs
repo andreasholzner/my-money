@@ -820,6 +820,7 @@ mod tests {
                             facts: Facts::default(),
                         })
                         .collect(),
+                    holdings: Vec::new(),
                 }),
             },
         }

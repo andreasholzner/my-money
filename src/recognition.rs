@@ -193,6 +193,19 @@ pub fn recognize_statement(pdf: &[u8]) -> Option<Statement> {
     }
 }
 
+/// The lines of text `pdf` holds, trimmed, without empty ones, as the
+/// documents are recognized by them; `None` if it cannot be read.
+pub(crate) fn lines_of(pdf: &[u8]) -> Option<Vec<String>> {
+    Some(
+        text_of(pdf)?
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
 /// Whether the PDF reader can read `pdf` at all: a broken PDF it cannot is
 /// left to file, as one it does not recognize.
 pub fn is_readable(pdf: &[u8]) -> bool {

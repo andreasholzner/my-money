@@ -127,6 +127,7 @@ fn read_statement(rows: &[Row], texts: &[String]) -> Result<StatementRead, Impor
         opening,
         closing,
         transactions,
+        holdings: Vec::new(),
     })
 }
 

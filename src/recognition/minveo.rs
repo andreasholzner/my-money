@@ -40,7 +40,14 @@ pub(super) fn statement(lines: &[&str]) -> Option<Statement> {
     let opening = lines
         .iter()
         .find_map(|l| l.split_once("Saldovortrag per"))
-        .and_then(|(balance, _)| {
+        .and_then(|(before, after)| {
+            // The PDF reader reads the balance before the words, as DAB
+            // writes it first; laid out on the page, it stands after the
+            // date.
+            let balance = match before.trim() {
+                "" => after.split_whitespace().nth(1)?,
+                before => before,
+            };
             // A debit is marked after it, as DAB prints amounts paid.
             match balance.strip_suffix('-') {
                 Some(debit) => amount(debit).map(|debit| -debit),

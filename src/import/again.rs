@@ -226,6 +226,7 @@ struct LegRow {
     exchange_rate: Option<String>,
     card_fee: Option<i64>,
     archive_reference: Option<String>,
+    wkn: Option<String>,
 }
 
 impl LegRow {
@@ -249,6 +250,7 @@ impl LegRow {
             exchange_rate: self.exchange_rate.clone(),
             card_fee: self.card_fee,
             archive_reference: self.archive_reference.clone(),
+            security: self.wkn.clone(),
         }
     }
 }
@@ -369,7 +371,7 @@ async fn imported_legs(
                 leg.date_of_use, leg.value_date, \
                 leg.other_party, leg.kind, leg.bank_category, leg.iban, leg.bic, \
                 leg.reference, leg.original_amount, leg.original_currency, \
-                leg.exchange_rate, leg.card_fee, leg.archive_reference \
+                leg.exchange_rate, leg.card_fee, leg.archive_reference, leg.wkn \
          FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
               LEFT JOIN payee ON payee.id = txn.payee_id \
          WHERE leg.source = 'statement'",

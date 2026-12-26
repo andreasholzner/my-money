@@ -1,48 +1,128 @@
-München, den 12.03.2021
-Stammnummer: 1234567
-Konto/Depotnummer: 001234567006
-Vermögensstatus
-Mustermann Max
-Erstellungsdatum: 11.03.2021
-Gebührenübersicht seit letztem Reporting Wert in EUR
-angefallene Transaktionsgebühren 0,18
-Depotgebühren 0,00
-Depotübersicht zum 28. Februar 2021
-Depot 001234567006
-Investmentfonds EUR
-Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
-WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
-BEISPIEL MSCI WORLD ETF 16,000 31,9106 32,1011 3,05 513,62
-A0AAAA/IE0000000001 EUR 1,000000 1,000000
-Gesamtwert Investmentfonds in EUR 3,05 513,62
-Depotwerte gesamt 001234567006 in EUR 3,05 513,62
-Kontoübersicht vom 01.02.2021 bis 28.02.2021
-Letzte Kontoübersicht vom 01.02.2021
-IBAN DE12 7012 0400 1234 5670 06
-Verrechnungskonto 1234567006 nach Buchungsdatum EUR
-Transaktion Instrument/Bezeichnung WKN Valuta Soll Haben
-Verwendungszweck
-1.686,61Saldovortrag per 31.01.21
-Kursangaben ohne Gewähr
-Seite 3 von 6
-BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München > Sitz: Nürnberg HRB Nürnberg 31129
-München, den 12.03.2021
-Stammnummer: 1234567
-Konto/Depotnummer: 001234567006
-Vermögensstatus
-Mustermann Max
-Erstellungsdatum: 11.03.2021
-Kontoübersicht vom 01.02.2021 bis 28.02.2021
-Letzte Kontoübersicht vom 01.02.2021
-IBAN DE12 7012 0400 1234 5670 06
-Verrechnungskonto 1234567006 nach Buchungsdatum EUR
-Transaktion Instrument/Bezeichnung WKN Valuta Soll Haben
-Verwendungszweck
-BNP Paribas S.A. Niederlass 01.02.21 0,21Belastung
-Gebühren
-BEISPIEL MSCI WORLD ETF A0AAAA 10.02.21 500,00Kauf
-Kontostand per 10.02.21 1.186,40
-Kontostand per 28.02.21 1.186,40
-Geldkonto nach Valutadatum 28.02.21
-Kontonummer Produkt Währg. Betrag Devisenkurs Wert in EUR
-1234567006 Verrechnungskonto EUR 1.186,40 1,000000 1.186,40
+Herr
+Max Mustermann
+Beispielstr. 1
+80000 München
+                                                                                                                München, den 12.03.2021
+                                                                                                                   Stammnummer: 1234567
+                                                                                                        Konto/Depotnummer: 001234567006
+                                                                                                                        Vermögensstatus
+                                                                                                                         Mustermann Max
+                                                                                                           Erstellungsdatum: 11.03.2021
+       Vermögensstatus zum 28. Februar 2021
+       Depot und Geldkonto
+                                                                                                                                 in EUR
+       Investmentfonds                                                                                                           770,65
+       Zertifikate                                                                                                               112,00
+       Depotwert gesamt                                                                                                          882,65
+       Geldkonten                                                                                                              1.577,06
+       Gesamtvermögen                                                                                                          2.459,71
+                                                                                                                Kursangaben ohne Gewähr
+                                                                                                                          Seite 1 von 3
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München
+
+                                                                                                                München, den 12.03.2021
+                                                                                                                   Stammnummer: 1234567
+                                                                                                        Konto/Depotnummer: 001234567006
+                                                                                                                        Vermögensstatus
+                                                                                                                         Mustermann Max
+                                                                                                           Erstellungsdatum: 11.03.2021
+       Gebührenübersicht seit letztem Reporting Wert in EUR
+       angefallene Transaktionsgebühren 0,18
+       Depotübersicht zum 28. Februar 2021
+       Depot 001234567006
+       Investmentfonds EUR
+       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+       BEISPIEL MSCI WORLD ETF 16,000 31,9106 32,1011 3,05 513,62
+       A0AAAA/IE0000000001 EUR 1,000000 1,000000
+       Gesamtwert EUR-Investmentfonds in EUR 3,05 513,62
+       Investmentfonds USD
+       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+       BEISPIEL CHINA FONDS 2,000 150,0000 155,5000 9,10 257,03
+       A0DDDD/LU0000000004 USD 1,210000 1,210000
+       Gesamtwert USD-Investmentfonds in EUR 9,10 257,03
+       Gesamtwert Investmentfonds in EUR 12,15 770,65
+       Zertifikate EUR
+       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+       BEISPIEL GOLD ZERTIFIKAT 2,000 55,9600 56,0000 0,08 112,00
+       A0BBBB/DE000A0BBBB0 EUR 1,000000 1,000000
+       Gesamtwert Zertifikate in EUR 0,08 112,00
+       Depotwerte gesamt 001234567006 in EUR 12,23 882,65
+       Kontoübersicht vom 01.02.2021 bis 28.02.2021
+       Letzte Kontoübersicht vom 01.02.2021
+       IBAN DE12 7012 0400 1234 5670 06
+       Verrechnungskonto 1234567006 nach Buchungsdatum EUR
+       Transaktion             Instrument/Bezeichnung                        WKN                  Valuta        Soll              Haben
+                               Verwendungszweck
+       Saldovortrag per 31.01.21                                                                                               1.686,61
+       Belastung               BNP Paribas S.A. Niederlass                                01.02.21              0,21
+                               Gebühren
+                               MwSt Verwahrgeb XetraGold
+                               001234567006
+       Belastung               BNP Paribas S.A. Niederlass                                01.02.21              1,11
+                               Gebühren
+                               Verwahrgebuehr XetraGold
+                               001234567006
+       Kontostand per 01.02.21                                                                                                 1.685,29
+       SEPA-Lastschrift        Max Mustermann                                             05.02.21                               250,00
+                               SEPA-Lastschrift
+                               1001234567006-30583 Einzug Minveo
+                               SEPA EndToEndId: SEPA-EINZUG
+                               Gläubiger-ID: DE00ZZZ00000000000
+                               Mandatsref.: 10030583
+       Kontostand per 04.02.21                                                                                                 1.935,29
+       Kauf                    BEISPIEL MSCI WORLD ETF                    A0AAAA          12.02.21            500,00
+       Kauf                    BEISPIEL GOLD ZERTIFIKAT                   A0BBBB          12.02.21            111,92
+       Kontostand per 10.02.21                                                                                                 1.323,37
+                                                                                                                Kursangaben ohne Gewähr
+                                                                                                                          Seite 2 von 3
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München
+
+                                                                                                                München, den 12.03.2021
+                                                                                                                   Stammnummer: 1234567
+                                                                                                        Konto/Depotnummer: 001234567006
+                                                                                                                        Vermögensstatus
+                                                                                                                         Mustermann Max
+                                                                                                           Erstellungsdatum: 11.03.2021
+       Kontoübersicht vom 01.02.2021 bis 28.02.2021
+       Letzte Kontoübersicht vom 01.02.2021
+       IBAN DE12 7012 0400 1234 5670 06
+       Verrechnungskonto 1234567006 nach Buchungsdatum EUR
+       Transaktion             Instrument/Bezeichnung                        WKN                  Valuta        Soll              Haben
+                               Verwendungszweck
+       Dividende /             BEISPIEL ASIA ETF                          A0CCCC          18.02.21                                 3,17
+       Ausschüttung
+       Kontostand per 18.02.21                                                                                                 1.326,54
+       Steuergutschrift        Steueroptimierung WP-Geschäft                              24.02.21                                 9,47
+                               SOPT   A3775300520210224   IE0000000003*
+                               61,000
+       Verkauf                 BEISPIEL ASIA ETF                          A0CCCC          26.02.21                               400,00
+       Kontostand per 24.02.21                                                                                                 1.736,01
+       SEPA-Lastschrift        Minveo AG                                                  26.02.21             58,41
+                               SEPA-Lastschrift
+                               Gebuehr Minveo AG Q4 5001234567006-
+                               5939
+       Gebühr                  Max Mustermann                                             26.02.21              0,56
+                               Verwahrentgelt
+                               Verwahrentgelt Geldeinlage
+       Gutschrift              DAB BNP PARIBAS                                            26.02.21                                 0,02
+                               Vertriebsfolgeprovision
+                               ISIN: IE0000000003, Depot: 12345670
+                               06, Teilfreistellungsquote:  0 Proz
+       SEPA-Überweisung        MAX  MUSTERMANN                                            26.02.21            100,00
+                               SEPA-Überweisung
+                               Auszahlung Minveo
+                               SEPA EndToEndId: DAB/B3/000000000/2021-02-26
+                               An IBAN: DE00123456780000000000 BIC: TESTDEFFXXX
+                               Empfänger: MAX  MUSTERMANN
+       Kontostand per 26.02.21                                                                                                 1.577,06
+       Kontostand per 28.02.21                                                                                                 1.577,06
+       Geldkonto nach Valutadatum 28.02.21
+       Kontonummer Produkt Währg. Betrag Devisenkurs Wert in EUR
+       1234567006 Verrechnungskonto EUR 1.577,06 1,000000 1.577,06
+       Gesamtwert Geldkonten 1.577,06
+                                                                                                                Kursangaben ohne Gewähr
+                                                                                                                          Seite 3 von 3
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München

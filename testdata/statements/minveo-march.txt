@@ -1,0 +1,65 @@
+Herr
+Max Mustermann
+Beispielstr. 1
+80000 München
+                                                                                                                München, den 12.04.2021
+                                                                                                                   Stammnummer: 1234567
+                                                                                                        Konto/Depotnummer: 001234567006
+                                                                                                                        Vermögensstatus
+                                                                                                                         Mustermann Max
+                                                                                                           Erstellungsdatum: 11.04.2021
+       Vermögensstatus zum 31. März 2021
+       Depot und Geldkonto
+                                                                                                                                 in EUR
+       Investmentfonds                                                                                                           981,67
+       Zertifikate                                                                                                               113,00
+       Depotwert gesamt                                                                                                        1.094,67
+       Geldkonten                                                                                                              1.377,06
+       Gesamtvermögen                                                                                                          2.471,73
+                                                                                                                Kursangaben ohne Gewähr
+                                                                                                                          Seite 1 von 2
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München
+
+                                                                                                                München, den 12.04.2021
+                                                                                                                   Stammnummer: 1234567
+                                                                                                        Konto/Depotnummer: 001234567006
+                                                                                                                        Vermögensstatus
+                                                                                                                         Mustermann Max
+                                                                                                           Erstellungsdatum: 11.04.2021
+       Depotübersicht zum 31. März 2021
+       Depot 001234567006
+       Investmentfonds EUR
+       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+       BEISPIEL MSCI WORLD ETF 22,000 31,8182 32,5000 15,00 715,00
+       A0AAAA/IE0000000001 EUR 1,000000 1,000000
+       Gesamtwert EUR-Investmentfonds in EUR 15,00 715,00
+       Investmentfonds USD
+       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+       BEISPIEL CHINA FONDS 2,000 150,0000 160,0000 18,74 266,67
+       A0DDDD/LU0000000004 USD 1,210000 1,200000
+       Gesamtwert USD-Investmentfonds in EUR 18,74 266,67
+       Gesamtwert Investmentfonds in EUR 33,74 981,67
+       Zertifikate EUR
+       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+       BEISPIEL GOLD ZERTIFIKAT 2,000 55,9600 56,5000 1,08 113,00
+       A0BBBB/DE000A0BBBB0 EUR 1,000000 1,000000
+       Gesamtwert Zertifikate in EUR 1,08 113,00
+       Depotwerte gesamt 001234567006 in EUR 34,82 1.094,67
+       Kontoübersicht vom 01.03.2021 bis 31.03.2021
+       Letzte Kontoübersicht vom 01.03.2021
+       IBAN DE12 7012 0400 1234 5670 06
+       Verrechnungskonto 1234567006 nach Buchungsdatum EUR
+       Transaktion             Instrument/Bezeichnung                        WKN                  Valuta        Soll              Haben
+                               Verwendungszweck
+       Saldovortrag per 28.02.21                                                                                               1.577,06
+       Kauf                    BEISPIEL MSCI WORLD ETF                    A0AAAA          05.03.21            200,00
+       Kontostand per 03.03.21                                                                                                 1.377,06
+       Kontostand per 31.03.21                                                                                                 1.377,06
+       Geldkonto nach Valutadatum 31.03.21
+       Gesamtwert Geldkonten 1.377,06
+                                                                                                                Kursangaben ohne Gewähr
+                                                                                                                          Seite 2 von 2
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München

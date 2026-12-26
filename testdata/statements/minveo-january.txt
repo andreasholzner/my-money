@@ -1,0 +1,59 @@
+Herr
+Max Mustermann
+Beispielstr. 1
+80000 München
+                                                                                                                München, den 12.02.2021
+                                                                                                                   Stammnummer: 1234567
+                                                                                                        Konto/Depotnummer: 001234567006
+                                                                                                                        Vermögensstatus
+                                                                                                                         Mustermann Max
+                                                                                                           Erstellungsdatum: 11.02.2021
+       Vermögensstatus zum 31. Januar 2021
+       Depot und Geldkonto
+                                                                                                                                 in EUR
+       Investmentfonds                                                                                                           644,43
+       Depotwert gesamt                                                                                                          644,43
+       Geldkonten                                                                                                              1.686,61
+       Gesamtvermögen                                                                                                          2.331,04
+                                                                                                                Kursangaben ohne Gewähr
+                                                                                                                          Seite 1 von 2
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München
+
+                                                                                                                München, den 12.02.2021
+                                                                                                                   Stammnummer: 1234567
+                                                                                                        Konto/Depotnummer: 001234567006
+                                                                                                                        Vermögensstatus
+                                                                                                                         Mustermann Max
+                                                                                                           Erstellungsdatum: 11.02.2021
+       Depotübersicht zum 31. Januar 2021
+       Depot 001234567006
+       Investmentfonds EUR
+       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+       BEISPIEL ASIA ETF 61,000 16,3934 6,5000 -603,50 396,50
+       A0CCCC/IE0000000003 EUR 1,000000 1,000000
+       Gesamtwert EUR-Investmentfonds in EUR -603,50 396,50
+       Investmentfonds USD
+       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in
+       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR
+       BEISPIEL CHINA FONDS 2,000 150,0000 150,0000 -2,07 247,93
+       A0DDDD/LU0000000004 USD 1,210000 1,210000
+       Gesamtwert USD-Investmentfonds in EUR -2,07 247,93
+       Gesamtwert Investmentfonds in EUR -605,57 644,43
+       Depotwerte gesamt 001234567006 in EUR -605,57 644,43
+       Kontoübersicht vom 01.01.2021 bis 31.01.2021
+       Letzte Kontoübersicht vom 01.01.2021
+       IBAN DE12 7012 0400 1234 5670 06
+       Verrechnungskonto 1234567006 nach Buchungsdatum EUR
+       Transaktion             Instrument/Bezeichnung                        WKN                  Valuta        Soll              Haben
+                               Verwendungszweck
+       Saldovortrag per 31.12.20                                                                                               2.936,61
+       Kauf                    BEISPIEL ASIA ETF                          A0CCCC          15.01.21          1.000,00
+       Kauf                    BEISPIEL CHINA FONDS                       A0DDDD          15.01.21            250,00
+       Kontostand per 13.01.21                                                                                                 1.686,61
+       Kontostand per 31.01.21                                                                                                 1.686,61
+       Geldkonto nach Valutadatum 31.01.21
+       Gesamtwert Geldkonten 1.686,61
+                                                                                                                Kursangaben ohne Gewähr
+                                                                                                                          Seite 2 von 2
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München

@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use my_money_types::{AgainstKmymoney, Check, Discontinuity, Gap, Money, Suspect};
+use my_money_types::{AgainstKmymoney, Check, Discontinuity, Gap, Money, Suspect, Unreconciled};
 
 use crate::archive;
 use crate::history::LAST_DAY;
@@ -135,6 +135,9 @@ pub(super) struct Continuity {
     /// How its balance on the last day of the history misses the
     /// account's in the ledger, if it is the account's first statement.
     pub against_kmymoney: Option<AgainstKmymoney>,
+    /// For a statement of a depot's cash account, the securities its month
+    /// does not add up for (US-82).
+    pub unreconciled: Vec<Unreconciled>,
 }
 
 impl Continuity {
@@ -296,7 +299,14 @@ pub(super) async fn of_account(
             ),
         });
     }
-    if let Some(history) = history_balance(ledger, account).await?
+    // Statements of the whole history replace KMyMoney's transactions of
+    // the account (US-82): there is no balance of its own to check them
+    // against.
+    let whole = documents
+        .iter()
+        .any(|document| super::whole_history::of_whole_history(document));
+    if !whole
+        && let Some(history) = history_balance(ledger, account).await?
         && let Some(against) = against_history(&statements, history)
     {
         let in_kmymoney = in_kmymoney(ledger, account, against.difference).await?.map(
@@ -311,6 +321,26 @@ pub(super) async fn of_account(
             in_kmymoney,
             accepted: accepted_at(against.statement, Check::Kmymoney, against.difference),
         });
+    }
+    let unreconciled: Vec<(i64, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT document_id, name, isin, difference, unknown FROM statement_unreconciled \
+         WHERE document_id IN (SELECT document_id FROM statement_import WHERE account_id = ?) \
+         ORDER BY document_id, name, isin",
+    )
+    .bind(account)
+    .fetch_all(ledger.pool())
+    .await?;
+    for (document, security, isin, difference, unknown) in unreconciled {
+        found
+            .entry(document)
+            .or_default()
+            .unreconciled
+            .push(Unreconciled {
+                security,
+                isin,
+                difference,
+                unknown: unknown as u64,
+            });
     }
     Ok(found)
 }

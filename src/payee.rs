@@ -51,8 +51,8 @@ pub fn clean(bank: Bank, statement_text: &str) -> String {
         | Bank::Atb
         | Bank::Storebrand
         | Bank::Postbank
-        | Bank::Wuestenrot
-        | Bank::Minveo => String::new(),
+        | Bank::Wuestenrot => String::new(),
+        Bank::Minveo => minveo(first),
     };
     match cleaned.split_whitespace().collect::<Vec<_>>().join(" ") {
         empty if empty.is_empty() => first.to_string(),
@@ -751,10 +751,50 @@ fn dkb(lines: &[&str]) -> String {
     named.to_string()
 }
 
+/// Minveo's statements name the other party on the first line, or for a
+/// trade or a distribution the security, its WKN after it (US-82): the
+/// security, without it.
+fn minveo(first: &str) -> String {
+    match first.rsplit_once(' ') {
+        Some((security, wkn))
+            if wkn.len() == 6
+                && wkn
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+                && wkn.bytes().any(|b| b.is_ascii_digit()) =>
+        {
+            security.to_string()
+        }
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_app::sample;
+
+    #[test]
+    fn minveo_names_the_other_party_or_the_security_traded_without_its_wkn() {
+        let cleaned = cleaned(Bank::Minveo, "minveo");
+        assert_eq!(
+            cleaned,
+            [
+                "BNP Paribas S.A. Niederlass",
+                "BNP Paribas S.A. Niederlass",
+                "Max Mustermann",
+                "BEISPIEL MSCI WORLD ETF",
+                "BEISPIEL GOLD ZERTIFIKAT",
+                "BEISPIEL ASIA ETF",
+                "Steueroptimierung WP-Geschäft",
+                "BEISPIEL ASIA ETF",
+                "Minveo AG",
+                "Max Mustermann",
+                "DAB BNP PARIBAS",
+                "MAX MUSTERMANN",
+            ]
+        );
+    }
 
     /// Each transaction of the sample `name`, cleaned.
     fn cleaned(bank: Bank, name: &str) -> Vec<String> {

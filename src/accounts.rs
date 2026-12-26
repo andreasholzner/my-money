@@ -12,8 +12,8 @@ use std::{cmp::Ordering, collections::BTreeMap};
 
 use my_money_types::{
     AccountName, AccountSummary, Categorized, Device, Facts, Group, GroupKind, Money, OtherSide,
-    Overview, OverviewQuery, ReportingCurrency, SplitLine, TransactionPage, TransactionQuery,
-    TransactionRow,
+    Overview, OverviewQuery, ReportingCurrency, SplitLine, TradeLine, TransactionPage,
+    TransactionQuery, TransactionRow,
 };
 
 use crate::language::Language;
@@ -229,6 +229,7 @@ struct Leg {
     exchange_rate: Option<String>,
     card_fee: Option<i64>,
     archive_reference: Option<String>,
+    wkn: Option<String>,
     /// Its statement does not add up (US-34).
     possibly_changing: bool,
     /// Its category was set automatically (US-38).
@@ -240,9 +241,29 @@ struct Leg {
     /// The account it is set to be a transfer to (US-47), and its name.
     transfer_to: Option<i64>,
     transfer_to_name: Option<String>,
+    /// The security of the trade its transaction is, if any, and the
+    /// units, with where they come from (US-82).
+    security: Option<String>,
+    units: Option<i64>,
+    units_from: Option<String>,
 }
 
 impl Leg {
+    /// The trade it is, as its row shows it (US-82): units neither of a
+    /// distribution, nor of a trade with none known.
+    fn trade(&self) -> Option<TradeLine> {
+        Some(TradeLine {
+            security: self.security.clone()?,
+            units: self
+                .units
+                .filter(|_| !matches!(self.units_from.as_deref(), Some("none" | "unknown"))),
+            worked_out: matches!(
+                self.units_from.as_deref(),
+                Some("change" | "shared" | "adjustment")
+            ),
+        })
+    }
+
     /// What the statement prints of it besides (US-23).
     fn facts(&self) -> Facts {
         Facts {
@@ -261,6 +282,7 @@ impl Leg {
             exchange_rate: self.exchange_rate.clone(),
             card_fee: self.card_fee,
             archive_reference: self.archive_reference.clone(),
+            security: self.wkn.clone(),
         }
     }
 
@@ -343,7 +365,7 @@ async fn read_page(
                 leg.statement_text, leg.date_of_use, leg.value_date, leg.other_party, \
                 leg.kind, leg.bank_category, leg.iban, leg.bic, \
                 leg.reference, leg.original_amount, leg.original_currency, \
-                leg.exchange_rate, leg.card_fee, leg.archive_reference, \
+                leg.exchange_rate, leg.card_fee, leg.archive_reference, leg.wkn, \
                 EXISTS (SELECT 1 FROM statement_import \
                         WHERE statement_import.document_id = leg.document_id \
                           AND statement_import.difference <> 0) AS possibly_changing, \
@@ -353,9 +375,15 @@ async fn read_page(
                 {DERIVED} AS derived, leg.transfer_to, \
                 (SELECT name FROM account AS other WHERE other.id = leg.transfer_to) \
                   AS transfer_to_name, \
+                trade.security, trade.units, trade.units_from, \
                 sum(leg.amount) OVER (ORDER BY coalesce(leg.date, txn.date), txn.id, leg.id) \
                   AS balance \
          FROM leg JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
+         LEFT JOIN (SELECT trade.txn_id, security.name AS security, trade.units, \
+                           trade.units_from, \
+                           row_number() OVER (PARTITION BY trade.txn_id ORDER BY trade.id) AS nth \
+                    FROM trade JOIN security ON security.id = trade.security_id) AS trade \
+           ON trade.txn_id = txn.id AND trade.nth = 1 \
          WHERE leg.account_id = ? \
          ORDER BY coalesce(leg.date, txn.date) DESC, txn.id DESC, leg.id DESC",
     ))
@@ -474,6 +502,7 @@ async fn read_page(
                 splits,
                 facts: leg.facts(),
                 possibly_changing: leg.possibly_changing,
+                trade: leg.trade(),
             }
         })
         .collect();

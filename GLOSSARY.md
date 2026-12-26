@@ -109,7 +109,7 @@ _Norwegian_: oppgjørskonto
 _Avoid_: Settlement account, brokerage account, deposit account
 
 **Trade**:
-A security bought, sold, added or removed in a depot: one transaction with the security and its units on the depot and, for a buy or a sale, the money on its cash account. Not a transfer.
+A security bought, sold, added or removed in a depot: one transaction with the security and its units on the depot and, for a buy or a sale, the money on its cash account. A distribution is one too, naming its security without moving units; its money is income, categorized as any. Not a transfer.
 _German_: Wertpapiergeschäft
 _Norwegian_: handel
 _Avoid_: Order, transaction, deal
@@ -121,7 +121,7 @@ _Norwegian_: kurs
 _Avoid_: Quote, rate, valuation
 
 **Reconciliation**:
-Checking the ledger against a statement: the ledger's balance for that account must match the statement's opening and closing balance, so a missing or wrong transaction is found automatically.
+Checking the ledger against a statement: the ledger's balance for that account must match the statement's opening and closing balance, so a missing or wrong transaction is found automatically. For a depot, a month's trades must add up to the change in each security's units between the month ends its cash account's statements print; a month that does not is unreconciled.
 _German_: Abgleich
 _Norwegian_: avstemming
 _Avoid_: Verification, matching, balance check

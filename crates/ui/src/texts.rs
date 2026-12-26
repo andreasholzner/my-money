@@ -4,7 +4,7 @@
 use my_money_types::{
     DocumentType, Filing, Gap, GroupKind, ImportProblem, Kind, Language, Misread, Missing, Numbers,
     OtherStatement, Outcome, Period, Place, ReadDocument, ReadTransaction, Refusal,
-    StatementChange, Suspect, ThingToDo, Upstream, Version,
+    StatementChange, Suspect, ThingToDo, TradeLine, Unreconciled, Upstream, Version,
 };
 
 /// A transaction a check names (US-34): its date, its statement text on one
@@ -426,6 +426,15 @@ pub struct Texts {
     /// The first statement whose balance on 31.12.2024 is not KMyMoney's
     /// (US-33), before the difference.
     pub not_kmymoneys_balance: &'static str,
+    /// A security whose trades a month of a depot do not add up to the
+    /// change in its units (US-82), after its name, before the difference;
+    /// the unit; how many of its trades have no units, by how many.
+    pub unreconciled: &'static str,
+    pub units: &'static str,
+    /// After units worked out from the change the statements print, not
+    /// read from a notice.
+    pub worked_out: &'static str,
+    pub without_units: fn(u64) -> String,
     /// Flagged statements (US-34): the line of the things to do, by how
     /// many; the screen; the likely reasons, each before what it names;
     /// accepting a failed check with a reason, and taking that back; a
@@ -851,6 +860,13 @@ const GERMAN: Texts = Texts {
     not_closing_balance_of: "Anfangssaldo ist nicht der Endsaldo des Kontoauszugs",
     difference: "Differenz",
     not_kmymoneys_balance: "Passt nicht zum Saldo aus KMyMoney am 31.12.2024, Differenz",
+    unreconciled: "Käufe und Verkäufe des Monats ergeben nicht den Bestand im Depot, Differenz",
+    units: "Stück",
+    worked_out: "errechnet",
+    without_units: |trades| match trades {
+        1 => "1 Geschäft ohne Stückzahl".to_string(),
+        n => format!("{n} Geschäfte ohne Stückzahl"),
+    },
     statements_flagged: |statements| match statements {
         1 => "1 Kontoauszug markiert".to_string(),
         n => format!("{n} Kontoauszüge markiert"),
@@ -1267,6 +1283,13 @@ const NORWEGIAN: Texts = Texts {
     not_closing_balance_of: "Inngående saldo er ikke utgående saldo på kontoutskriften",
     difference: "differanse",
     not_kmymoneys_balance: "Stemmer ikke med saldoen fra KMyMoney per 31.12.2024, differanse",
+    unreconciled: "Månedens kjøp og salg gir ikke beholdningen i depotet, differanse",
+    units: "andeler",
+    worked_out: "beregnet",
+    without_units: |trades| match trades {
+        1 => "1 handel uten antall".to_string(),
+        n => format!("{n} handler uten antall"),
+    },
     statements_flagged: |statements| match statements {
         1 => "1 kontoutskrift flagget".to_string(),
         n => format!("{n} kontoutskrifter flagget"),
@@ -1607,6 +1630,42 @@ impl Texts {
         }
     }
 
+    /// The trade a transaction on a depot's cash account is (US-82): its
+    /// security, and the units, negative for those sold, where known.
+    pub fn trade(&self, language: Language, trade: &TradeLine) -> String {
+        match trade.units {
+            Some(units) if trade.worked_out => format!(
+                "{}, {} {} ({})",
+                trade.security,
+                units_text(language, units),
+                self.units,
+                self.worked_out
+            ),
+            Some(units) => format!(
+                "{}, {} {}",
+                trade.security,
+                units_text(language, units),
+                self.units
+            ),
+            None => trade.security.clone(),
+        }
+    }
+
+    /// A security a month of a depot does not add up for (US-82): its
+    /// name and ISIN, the units unexplained, and how many of its trades
+    /// have none.
+    pub fn unreconciled(&self, language: Language, unreconciled: &Unreconciled) -> String {
+        let units = units_text(language, unreconciled.difference);
+        let mut text = format!(
+            "{} ({}): {} {units} {}",
+            unreconciled.security, unreconciled.isin, self.unreconciled, self.units
+        );
+        if unreconciled.unknown > 0 {
+            text.push_str(&format!("; {}", (self.without_units)(unreconciled.unknown)));
+        }
+        text
+    }
+
     /// Why a statement most likely does not continue the one before
     /// (US-34): "Kontoauszug fehlt: 01.02.2025–28.02.2025 · Nr. 2", or
     /// that the periods overlap.
@@ -1741,6 +1800,16 @@ impl Texts {
             GroupKind::NoBank => self.no_bank.to_string(),
         }
     }
+}
+
+/// Units in millionths, as `language` writes numbers, without the decimals
+/// they do not need: "16", "2,5".
+fn units_text(language: Language, units: i64) -> String {
+    let written = language.format_decimal(units, 6);
+    written
+        .trim_end_matches('0')
+        .trim_end_matches(',')
+        .to_string()
 }
 
 #[cfg(test)]

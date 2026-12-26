@@ -193,6 +193,14 @@ impl Document {
         }
     }
 
+    /// A recognized bank document's type, if it is one.
+    pub(crate) fn document_type(&self) -> Option<DocumentType> {
+        match self.kind() {
+            Kind::BankDocument { document_type, .. } if self.is_read() => document_type,
+            _ => None,
+        }
+    }
+
     /// What the app read of it, if it recognized it.
     pub fn read(&self) -> Option<ReadDocument> {
         self.is_read().then(|| ReadDocument {

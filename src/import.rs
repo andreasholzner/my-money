@@ -5,6 +5,8 @@
 
 mod again;
 mod continuity;
+mod depot;
+mod depot_documents;
 mod direkt1822;
 mod dkb;
 mod dnb;
@@ -12,10 +14,13 @@ mod flags;
 mod hvb;
 mod ing;
 mod layout;
+mod minveo;
 mod n26;
 mod small_senders;
 mod standing;
 mod store;
+mod units;
+mod whole_history;
 
 pub use again::{Interpreted, pending as read_again_pending, read_again, to_read_again};
 pub use flags::{accept, take_back};
@@ -50,6 +55,25 @@ pub struct StatementRead {
     pub closing: Money,
     /// In the order printed.
     pub transactions: Vec<PrintedTransaction>,
+    /// What the depot beside the account holds at the statement's end, as
+    /// a statement of a depot's cash account prints it (US-82); none for
+    /// any other.
+    pub holdings: Vec<Holding>,
+}
+
+/// A security in a depot at a statement's end, as printed (US-82).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Holding {
+    pub isin: String,
+    pub wkn: String,
+    pub name: String,
+    /// Millionths of a unit.
+    pub units: i64,
+    /// The currency its price is in, its own.
+    pub currency: String,
+    /// One unit's price that day, as an exact fraction: numerator and
+    /// denominator.
+    pub price: (i64, i64),
 }
 
 impl StatementRead {
@@ -126,13 +150,14 @@ pub struct PrintedTransaction {
 /// it is read again once there are others.
 static IMPORTERS: LazyLock<String> = LazyLock::new(|| OWN_IMPORTERS.join(" "));
 
-/// The importers that import what they read (US-23): DNB's, N26's, DKB's
-/// and BHW's (US-81).
-const OWN_IMPORTERS: [&str; 4] = [
+/// The importers that import what they read (US-23): DNB's, N26's, DKB's,
+/// BHW's (US-81) and Minveo's (US-82).
+const OWN_IMPORTERS: [&str; 5] = [
     dnb::IMPORTER,
     n26::IMPORTER,
     dkb::IMPORTER,
     small_senders::BHW,
+    minveo::IMPORTER,
 ];
 
 /// What the importer of `pdf`'s kind of statement reads of it; `None` if
@@ -143,6 +168,7 @@ pub fn read(pdf: &[u8]) -> Option<Reading> {
         .or_else(|| n26::read(&rows))
         .or_else(|| dkb::read(&rows))
         .or_else(|| small_senders::read_bhw(&rows))
+        .or_else(|| minveo::read(&rows))
 }
 
 /// Whether `importer` is one of the app's own, which import what they read
@@ -167,8 +193,8 @@ pub fn read_any(pdf: &[u8], bank: Bank) -> Option<Reading> {
         Bank::Bhw | Bank::BankOfScotland | Bank::Atb | Bank::Postbank | Bank::Wuestenrot => {
             small_senders::read(&rows)
         }
-        // Minveo's statements are read with their importer (US-82).
-        Bank::UnionInvestment | Bank::Storebrand | Bank::Minveo => None,
+        Bank::Minveo => minveo::read(&rows),
+        Bank::UnionInvestment | Bank::Storebrand => None,
     }
 }
 
@@ -1092,6 +1118,7 @@ mod tests {
                     facts: Facts::default(),
                 })
                 .collect(),
+            holdings: Vec::new(),
         }
     }
 

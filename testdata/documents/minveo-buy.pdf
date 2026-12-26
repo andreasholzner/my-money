@@ -1,0 +1,72 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 1734 >>
+stream
+BT /F1 9 Tf
+
+% A trade notice of DAB's, as Minveo's depot gets one for each buy: the
+
+% buy of the February 2021 sample statement. Names and numbers replaced.
+1 0 0 1 40 800 Tm (Herr) Tj
+1 0 0 1 40 789 Tm (Max Mustermann) Tj
+1 0 0 1 40 778 Tm (Musterstr. 1) Tj
+1 0 0 1 40 767 Tm (12345 Musterstadt Max Mustermann) Tj
+1 0 0 1 40 756 Tm (BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München > Sitz: Nürnberg HRB Nürnberg 31129 > USt.-Ident-Nr.: DE) Tj
+1 0 0 1 40 745 Tm (Depot-Nr.) Tj
+1 0 0 1 40 734 Tm (1234567006) Tj
+1 0 0 1 40 723 Tm (Abrechnungs-Nr.) Tj
+1 0 0 1 40 712 Tm (12345690 / 10.02.2021) Tj
+1 0 0 1 40 701 Tm (Depotinhaber3.19/ABREABHNHANDKF/GABAUFTL/011696/100221/212331) Tj
+1 0 0 1 40 690 Tm (München, 10.02.2021) Tj
+1 0 0 1 40 679 Tm (BELEGDRUCK=J) Tj
+1 0 0 1 40 668 Tm (ORIGINAL=1) Tj
+1 0 0 1 40 657 Tm (DEPOTNUMMER=1234567006) Tj
+1 0 0 1 40 646 Tm (Wertpapierabrechnung) Tj
+1 0 0 1 40 635 Tm (Kauf) Tj
+1 0 0 1 40 624 Tm (Kommissionsgeschäft) Tj
+1 0 0 1 40 613 Tm (Gattungsbezeichnung) Tj
+1 0 0 1 40 602 Tm (BEISPIEL MSCI WORLD UCITS ETF Registered Shares o.N.) Tj
+1 0 0 1 40 591 Tm (ISIN) Tj
+1 0 0 1 40 580 Tm (IE0000000001) Tj
+1 0 0 1 40 569 Tm (Nominal) Tj
+1 0 0 1 40 558 Tm (STK 16,000) Tj
+1 0 0 1 40 547 Tm (Kurs) Tj
+1 0 0 1 40 536 Tm (EUR 31,2400) Tj
+1 0 0 1 40 525 Tm (Wir haben für Sie gekauft) Tj
+1 0 0 1 40 514 Tm (Handelstag 10.02.2021) Tj
+1 0 0 1 40 503 Tm (Kurswert EUR 499,84-) Tj
+1 0 0 1 40 492 Tm (Variabl. Transaktionsentgelt EUR 0,16-) Tj
+1 0 0 1 40 481 Tm (Wert) Tj
+1 0 0 1 40 470 Tm (12.02.2021) Tj
+1 0 0 1 40 459 Tm (Konto-Nr.) Tj
+1 0 0 1 40 448 Tm (1234567006) Tj
+1 0 0 1 40 437 Tm (Betrag zu Ihren Lasten) Tj
+1 0 0 1 40 426 Tm (EUR 500,00) Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000338 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+2123
+%%EOF

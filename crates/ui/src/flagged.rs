@@ -92,6 +92,7 @@ pub fn Flags(id: i64, import: StatementImport, changed: Option<EventHandler>) ->
         incomplete,
         discontinuity,
         against_kmymoney,
+        unreconciled,
         ..
     } = import
     else {
@@ -129,6 +130,15 @@ pub fn Flags(id: i64, import: StatementImport, changed: Option<EventHandler>) ->
                     p { class: "likely", {texts.gap(language, &likely)} }
                 }
                 AcceptedReason { id, check: Check::Continuity, accepted: accepted.clone(), changed }
+            }
+        }
+        // Its month of the depot does not add up (US-82): only the
+        // documents that give the units clear it.
+        if !unreconciled.is_empty() {
+            div { class: "flag unreconciled", role: "alert",
+                for security in unreconciled.iter() {
+                    p { {texts.unreconciled(language, security)} }
+                }
             }
         }
         // It does not continue the history from KMyMoney (US-33).

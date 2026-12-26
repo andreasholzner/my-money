@@ -246,6 +246,7 @@ fn read_statement(
         opening: euros(opening),
         closing: euros(closing),
         transactions,
+        holdings: Vec::new(),
     })
 }
 

@@ -173,6 +173,7 @@ fn read_statement(
         opening,
         closing,
         transactions,
+        holdings: Vec::new(),
     })
 }
 

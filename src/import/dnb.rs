@@ -129,6 +129,7 @@ fn read_statement(rows: &[Row]) -> Result<StatementRead, ImportProblem> {
         opening,
         closing,
         transactions,
+        holdings: Vec::new(),
     })
 }
 

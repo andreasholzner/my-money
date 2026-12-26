@@ -170,8 +170,9 @@ fn parts(all: bool) -> String {
 }
 
 /// The legs of a transaction without a category that count: neither in a
-/// transfer nor proposed as one, nor derived, an opening balance, on a depot
-/// or of a trade; `?1` and `?2` bind the first and last day.
+/// transfer nor proposed as one, nor derived, an opening balance, the
+/// bookings of a statement missing (US-82), on a depot or of a trade other
+/// than a distribution; `?1` and `?2` bind the first and last day.
 fn without_category() -> String {
     format!(
         "SELECT NULL AS category, NULL AS origin, coalesce(leg.date, txn.date) AS day, leg.amount, \
@@ -179,10 +180,11 @@ fn without_category() -> String {
      FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
      WHERE coalesce(leg.date, txn.date) BETWEEN ?1 AND ?2 \
        AND leg.status IN {INCOME_OR_SPENDING} \
-       AND leg.source NOT IN ('opening', 'derived') \
+       AND leg.source NOT IN ('opening', 'derived', 'gap') \
        AND NOT account.depot \
-       AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
-       AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id)"
+       AND NOT {} \
+       AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id)",
+        crate::transfer::traded!("txn.id")
     )
 }
 

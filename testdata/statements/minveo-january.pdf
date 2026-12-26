@@ -1,0 +1,103 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 2468 >>
+stream
+BT /F1 6.5 Tf
+1 0 0 1 20 800 Tm (Herr) Tj
+1 0 0 1 20 791 Tm (Max Mustermann) Tj
+1 0 0 1 20 782 Tm (Beispielstr. 1) Tj
+1 0 0 1 20 773 Tm (80000 München) Tj
+1 0 0 1 20 764 Tm (                                                                                                                München, den 12.02.2021) Tj
+1 0 0 1 20 755 Tm (                                                                                                                   Stammnummer: 1234567) Tj
+1 0 0 1 20 746 Tm (                                                                                                        Konto/Depotnummer: 001234567006) Tj
+1 0 0 1 20 737 Tm (                                                                                                                        Vermögensstatus) Tj
+1 0 0 1 20 728 Tm (                                                                                                                         Mustermann Max) Tj
+1 0 0 1 20 719 Tm (                                                                                                           Erstellungsdatum: 11.02.2021) Tj
+1 0 0 1 20 710 Tm (       Vermögensstatus zum 31. Januar 2021) Tj
+1 0 0 1 20 701 Tm (       Depot und Geldkonto) Tj
+1 0 0 1 20 692 Tm (                                                                                                                                 in EUR) Tj
+1 0 0 1 20 683 Tm (       Investmentfonds                                                                                                           644,43) Tj
+1 0 0 1 20 674 Tm (       Depotwert gesamt                                                                                                          644,43) Tj
+1 0 0 1 20 665 Tm (       Geldkonten                                                                                                              1.686,61) Tj
+1 0 0 1 20 656 Tm (       Gesamtvermögen                                                                                                          2.331,04) Tj
+1 0 0 1 20 647 Tm (                                                                                                                Kursangaben ohne Gewähr) Tj
+1 0 0 1 20 638 Tm (                                                                                                                          Seite 1 von 2) Tj
+1 0 0 1 20 629 Tm (BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 4036 >>
+stream
+BT /F1 6.5 Tf
+1 0 0 1 20 800 Tm (                                                                                                                München, den 12.02.2021) Tj
+1 0 0 1 20 791 Tm (                                                                                                                   Stammnummer: 1234567) Tj
+1 0 0 1 20 782 Tm (                                                                                                        Konto/Depotnummer: 001234567006) Tj
+1 0 0 1 20 773 Tm (                                                                                                                        Vermögensstatus) Tj
+1 0 0 1 20 764 Tm (                                                                                                                         Mustermann Max) Tj
+1 0 0 1 20 755 Tm (                                                                                                           Erstellungsdatum: 11.02.2021) Tj
+1 0 0 1 20 746 Tm (       Depotübersicht zum 31. Januar 2021) Tj
+1 0 0 1 20 737 Tm (       Depot 001234567006) Tj
+1 0 0 1 20 728 Tm (       Investmentfonds EUR) Tj
+1 0 0 1 20 719 Tm (       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in) Tj
+1 0 0 1 20 710 Tm (       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR) Tj
+1 0 0 1 20 701 Tm (       BEISPIEL ASIA ETF 61,000 16,3934 6,5000 -603,50 396,50) Tj
+1 0 0 1 20 692 Tm (       A0CCCC/IE0000000003 EUR 1,000000 1,000000) Tj
+1 0 0 1 20 683 Tm (       Gesamtwert EUR-Investmentfonds in EUR -603,50 396,50) Tj
+1 0 0 1 20 674 Tm (       Investmentfonds USD) Tj
+1 0 0 1 20 665 Tm (       Bezeichnung Stück/Nominal Einstandskurs Tageskurs Gewinn Wert in) Tj
+1 0 0 1 20 656 Tm (       WKN/ISIN Währg. Deviseneinstand Devisenkurs Verlust EUR) Tj
+1 0 0 1 20 647 Tm (       BEISPIEL CHINA FONDS 2,000 150,0000 150,0000 -2,07 247,93) Tj
+1 0 0 1 20 638 Tm (       A0DDDD/LU0000000004 USD 1,210000 1,210000) Tj
+1 0 0 1 20 629 Tm (       Gesamtwert USD-Investmentfonds in EUR -2,07 247,93) Tj
+1 0 0 1 20 620 Tm (       Gesamtwert Investmentfonds in EUR -605,57 644,43) Tj
+1 0 0 1 20 611 Tm (       Depotwerte gesamt 001234567006 in EUR -605,57 644,43) Tj
+1 0 0 1 20 602 Tm (       Kontoübersicht vom 01.01.2021 bis 31.01.2021) Tj
+1 0 0 1 20 593 Tm (       Letzte Kontoübersicht vom 01.01.2021) Tj
+1 0 0 1 20 584 Tm (       IBAN DE12 7012 0400 1234 5670 06) Tj
+1 0 0 1 20 575 Tm (       Verrechnungskonto 1234567006 nach Buchungsdatum EUR) Tj
+1 0 0 1 20 566 Tm (       Transaktion             Instrument/Bezeichnung                        WKN                  Valuta        Soll              Haben) Tj
+1 0 0 1 20 557 Tm (                               Verwendungszweck) Tj
+1 0 0 1 20 548 Tm (       Saldovortrag per 31.12.20                                                                                               2.936,61) Tj
+1 0 0 1 20 539 Tm (       Kauf                    BEISPIEL ASIA ETF                          A0CCCC          15.01.21          1.000,00) Tj
+1 0 0 1 20 530 Tm (       Kauf                    BEISPIEL CHINA FONDS                       A0DDDD          15.01.21            250,00) Tj
+1 0 0 1 20 521 Tm (       Kontostand per 13.01.21                                                                                                 1.686,61) Tj
+1 0 0 1 20 512 Tm (       Kontostand per 31.01.21                                                                                                 1.686,61) Tj
+1 0 0 1 20 503 Tm (       Geldkonto nach Valutadatum 31.01.21) Tj
+1 0 0 1 20 494 Tm (       Gesamtwert Geldkonten 1.686,61) Tj
+1 0 0 1 20 485 Tm (                                                                                                                Kursangaben ohne Gewähr) Tj
+1 0 0 1 20 476 Tm (                                                                                                                          Seite 2 von 2) Tj
+1 0 0 1 20 467 Tm (BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München) Tj
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000216 00000 n 
+0000000342 00000 n 
+0000002861 00000 n 
+0000002987 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+7074
+%%EOF

@@ -1,0 +1,37 @@
+% A trade notice of DAB's, as Minveo's depot gets one for each buy: the
+% buy of the February 2021 sample statement. Names and numbers replaced.
+Herr
+Max Mustermann
+Musterstr. 1
+12345 Musterstadt Max Mustermann
+BNP Paribas S.A. Niederlassung Deutschland > Standort: München > Landsberger Straße 300 > 80687 München > Sitz: Nürnberg HRB Nürnberg 31129 > USt.-Ident-Nr.: DE
+Depot-Nr.
+1234567006
+Abrechnungs-Nr.
+12345690 / 10.02.2021
+Depotinhaber3.19/ABREABHNHANDKF/GABAUFTL/011696/100221/212331
+München, 10.02.2021
+BELEGDRUCK=J
+ORIGINAL=1
+DEPOTNUMMER=1234567006
+Wertpapierabrechnung
+Kauf
+Kommissionsgeschäft
+Gattungsbezeichnung
+BEISPIEL MSCI WORLD UCITS ETF Registered Shares o.N.
+ISIN
+IE0000000001
+Nominal
+STK 16,000
+Kurs
+EUR 31,2400
+Wir haben für Sie gekauft
+Handelstag 10.02.2021
+Kurswert EUR 499,84-
+Variabl. Transaktionsentgelt EUR 0,16-
+Wert
+12.02.2021
+Konto-Nr.
+1234567006
+Betrag zu Ihren Lasten
+EUR 500,00

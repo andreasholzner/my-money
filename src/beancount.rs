@@ -44,7 +44,7 @@ const IN_TRANSIT: &str = "Aktiva:Unterwegs";
 /// transaction moves in nothing but a depot.
 const OPENING: &str = "Eigenkapital:Anfangssalden";
 /// The other side of a difference between statements the owner accepted
-/// (US-34).
+/// (US-34), and of the bookings of a statement missing (US-82).
 const ACCEPTED: &str = "Eigenkapital:Abweichungen";
 
 /// The ledger as a beancount file, of one state of it.
@@ -87,6 +87,8 @@ struct LegRow {
     open_transfer: bool,
     /// An account's opening balance.
     opening: bool,
+    /// The bookings of a statement missing (US-82).
+    gap: bool,
 }
 
 /// A part of a transaction in a category, decided: not only proposed.
@@ -156,7 +158,8 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
     .await?;
     let legs = sqlx::query_as(&format!(
         "SELECT leg.txn_id, leg.account_id, leg.amount, coalesce(leg.date, txn.date) AS date, \
-                leg.statement_text, {} AS open_transfer, leg.source = 'opening' AS opening \
+                leg.statement_text, {} AS open_transfer, leg.source = 'opening' AS opening, \
+                leg.source = 'gap' AS gap \
          FROM leg JOIN txn ON txn.id = leg.txn_id ORDER BY leg.txn_id, leg.amount, leg.id",
         crate::transfer::open::OPEN_TRANSFER
     ))
@@ -641,6 +644,10 @@ fn transactions(
             IN_TRANSIT
         } else if legs.is_empty() || legs.iter().any(|leg| leg.opening) {
             OPENING
+        } else if legs.iter().any(|leg| leg.gap) {
+            // What two statements differ by, a statement between them
+            // missing.
+            ACCEPTED
         } else {
             UNCATEGORIZED
         };

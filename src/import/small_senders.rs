@@ -151,6 +151,7 @@ fn euros(
         opening: money(opening),
         closing: money(closing),
         transactions,
+        holdings: Vec::new(),
     }
 }
 

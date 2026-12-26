@@ -36,7 +36,9 @@ pub mod review;
 /// anew, in place of those proposed before, and so are the `rates` that
 /// were missing.
 ///
-/// Open to matching are the legs imported from statements that the owner
+/// Open to matching are, besides KMyMoney's legs of a transfer whose other
+/// leg gave way to the statements of its account (US-82), the legs
+/// imported from statements that the owner
 /// has neither categorized nor given a payee, nor KMyMoney a category
 /// (US-29), nor said they are no transfer (US-47): what the owner set says
 /// the transaction is income or spending. A leg the owner set to be a
@@ -164,7 +166,9 @@ async fn settle_status(tx: &mut SqliteConnection) -> sqlx::Result<()> {
 /// condition on `leg` and `txn`.
 fn open() -> String {
     format!(
-        "leg.source = 'statement' \
+        "(leg.source = 'statement' \
+         OR (leg.source = 'history' AND leg.transfer_to IS NOT NULL \
+             AND leg.transfer_to_derived = 0)) \
     AND leg.status IN ('plain', 'open', 'proposed', 'matched') \
     AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
     AND ((leg.transfer_to IS NOT NULL AND leg.transfer_to_derived = 0) \
@@ -489,6 +493,20 @@ macro_rules! income_or_spending {
     };
 }
 
+/// The SQL for a trade in the transaction `$txn` (an expression) that moves
+/// units or money for them: a buy, a sale, units added or removed. A
+/// distribution is income, categorized as any (US-82).
+macro_rules! traded {
+    ($txn:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = ",
+            $txn,
+            " AND trade.kind <> 'dividend')"
+        )
+    };
+}
+pub(crate) use traded;
+
 /// The SQL for a derived leg, a row `leg`.
 macro_rules! derived {
     () => {
@@ -512,11 +530,12 @@ pub(crate) const DERIVED: &str = derived!();
 
 /// A leg, a row `leg` of the transaction `txn`, the app reviews and guesses
 /// a category for (ADR-0010): read from a statement, income or spending,
-/// not of a trade.
+/// not of a trade, but for a distribution.
 pub(crate) const TO_CATEGORIZE: &str = concat!(
     "leg.source = 'statement' AND leg.status IN ",
     income_or_spending!(),
-    " AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id)"
+    " AND NOT ",
+    traded!("txn.id")
 );
 
 /// What says what the owner may do with a leg ([`may`]).
@@ -525,9 +544,10 @@ pub(crate) struct LegFacts {
     pub status: LegStatus,
     /// Read from a statement.
     pub from_statement: bool,
-    /// An account's opening balance.
+    /// An account's opening balance, or the bookings of a statement
+    /// missing (US-82): what it is follows from the statements.
     pub opening: bool,
-    /// A leg of a trade in a depot.
+    /// A leg of a trade in a depot, other than a distribution.
     pub traded: bool,
     /// Into how many parts its transaction is split.
     pub parts: i64,
@@ -542,8 +562,9 @@ pub(crate) struct LegFacts {
 /// The columns of [`LegFacts`] of the leg `leg`, in their order.
 pub(crate) const LEG_FACTS: &str = concat!(
     "leg.status, leg.source = 'statement', \
-     leg.source = 'opening', \
-     EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id), \
+     leg.source IN ('opening', 'gap'), ",
+    traded!("leg.txn_id"),
+    ", \
      (SELECT count(*) FROM split WHERE split.txn_id = leg.txn_id), \
      NOT EXISTS (SELECT 1 FROM leg AS other \
                  WHERE other.txn_id = leg.txn_id \

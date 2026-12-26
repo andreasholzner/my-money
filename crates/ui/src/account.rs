@@ -625,6 +625,11 @@ fn Row(
                     if row.payee_intermediary {
                         span { class: "intermediary", title: texts.intermediary_explained, " · {texts.intermediary}" }
                     }
+                    // The security a buy, a sale or a distribution is of
+                    // (US-82).
+                    if let Some(trade) = &row.trade {
+                        span { class: "trade", " · {texts.trade(language, trade)}" }
+                    }
                 }
                 if line == Line::Wide {
                     span { class: "text", {one_line(row.statement_text_of_its_own())} }

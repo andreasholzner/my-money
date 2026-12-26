@@ -1420,6 +1420,23 @@ pub struct TransactionRow {
     /// will be read again with a fixed importer (US-34).
     #[serde(default)]
     pub possibly_changing: bool,
+    /// For a buy, a sale or a distribution on a depot's cash account: its
+    /// security, and the units (US-82).
+    #[serde(default)]
+    pub trade: Option<TradeLine>,
+}
+
+/// A trade a transaction on a depot's cash account is (US-82).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TradeLine {
+    pub security: String,
+    /// Millionths of a unit, negative for units sold; `None` for a
+    /// distribution, or a trade whose units are not known.
+    pub units: Option<i64>,
+    /// Whether the units are worked out from the change in units the
+    /// statements print, not read from a notice or a report.
+    #[serde(default)]
+    pub worked_out: bool,
 }
 
 /// What a statement prints of a transaction besides its booking date,
@@ -1452,6 +1469,10 @@ pub struct Facts {
     pub card_fee: Option<i64>,
     /// The bank's own reference of the transaction.
     pub archive_reference: Option<String>,
+    /// The security a trade or a distribution is of, by the WKN the
+    /// statement prints with it (US-82).
+    #[serde(default)]
+    pub security: Option<String>,
 }
 
 impl Facts {
@@ -2195,6 +2216,20 @@ pub struct ArchivedDocument {
     pub import: Option<StatementImport>,
 }
 
+/// A security a month of a depot does not add up for (US-82): its trades
+/// that month, as the statement of the cash account prints them, leave
+/// units unexplained, or have none from any source.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Unreconciled {
+    pub security: String,
+    pub isin: String,
+    /// The units held at the month end beyond what the trades explain, in
+    /// millionths of a unit; negative for fewer.
+    pub difference: i64,
+    /// How many of its trades that month have no units.
+    pub unknown: u64,
+}
+
 /// What an importer made of a statement (US-23).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -2222,6 +2257,11 @@ pub enum StatementImport {
         /// day, from KMyMoney; `None` if it is that, if it is not the
         /// first, or if the account has no history from KMyMoney (US-33).
         against_kmymoney: Option<AgainstKmymoney>,
+        /// For a statement of a depot's cash account: the securities whose
+        /// trades that month do not add up to the change in their units
+        /// (US-82), until a document gives the units that are missing.
+        #[serde(default)]
+        unreconciled: Vec<Unreconciled>,
     },
     /// Not imported, and why.
     NotImported {
@@ -2245,9 +2285,11 @@ impl StatementImport {
                 incomplete,
                 discontinuity,
                 against_kmymoney,
+                unreconciled,
                 ..
             } => {
-                incomplete.is_some()
+                !unreconciled.is_empty()
+                    || incomplete.is_some()
                     || discontinuity.as_ref().is_some_and(|d| d.accepted.is_none())
                     || against_kmymoney
                         .as_ref()
@@ -2534,6 +2576,7 @@ mod tests {
             splits: vec![],
             facts: Facts::default(),
             possibly_changing: false,
+            trade: None,
         }
     }
 

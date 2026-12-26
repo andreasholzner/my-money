@@ -33,6 +33,7 @@ use my_money_types::{
 use super::again::is_current_importer;
 use super::continuity::{self, Continuity, continuity};
 use super::standing::{Candidate, SetAside, set_aside};
+use super::whole_history::of_whole_history;
 use super::{IMPORTERS, LikelyMisread, PrintedTransaction, Reading, StatementRead};
 use crate::archive::{self, Document, Placed};
 use crate::history::LAST_DAY;
@@ -54,23 +55,25 @@ pub enum Import {
 }
 
 /// The id of the account a statement is to be imported to, if it is one: a
-/// statement the app recognized, of a period ending after the cutover,
-/// filed under an account. One filed by hand is only filed.
+/// statement the app recognized, of a period ending after the cutover or
+/// of the whole history, filed under an account. One filed by hand is only
+/// filed.
 fn account_due(placed: &Placed) -> Option<i64> {
-    if !is_after_cutover(&placed.document) {
+    if !may_be_imported(&placed.document) {
         return None;
     }
     placed.account()
 }
 
 /// Whether `document` is a recognized statement of a period ending after
-/// the cutover.
-fn is_after_cutover(document: &Document) -> bool {
+/// the cutover, or one imported over the whole history.
+fn may_be_imported(document: &Document) -> bool {
     document.is_read_statement()
-        && document
-            .period_end
-            .as_deref()
-            .is_some_and(|end| end > LAST_DAY)
+        && (of_whole_history(document)
+            || document
+                .period_end
+                .as_deref()
+                .is_some_and(|end| end > LAST_DAY))
 }
 
 /// Imports the statement `document`, just filed in the change being made,
@@ -119,6 +122,7 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
         .map(|(document, _)| document)
         .collect();
     sync(ledger, None, &unchecked).await?;
+    super::depot::catch_up(ledger).await?;
     Ok(())
 }
 
@@ -294,6 +298,8 @@ async fn sync(
         forget(ledger, document).await?;
     }
 
+    super::whole_history::catch_up(ledger).await?;
+
     let mut result = result.transpose()?;
     if let Some(uploaded) = uploaded
         && let Some(&set_aside) = aside.get(&uploaded)
@@ -358,7 +364,7 @@ async fn read_issue_dates(ledger: &Changing<'_>) -> anyhow::Result<()> {
     for document in documents
         .iter()
         .map(|placed| &placed.document)
-        .filter(|document| document.issued.is_none() && is_after_cutover(document))
+        .filter(|document| document.issued.is_none() && may_be_imported(document))
     {
         let path = ledger.archive_dir().join(&document.path);
         let issued = tokio::task::spawn_blocking(move || {
@@ -507,9 +513,13 @@ async fn import(
     .bind(misread.and_then(|(_, t)| t).map(|t| t.amount))
     .execute(&mut *tx)
     .await?;
+    if let Some(read) = &read {
+        hold(&mut tx, document.id, read).await?;
+    }
     let (import, gone) = match (importer, read, problem) {
         (_, Some(read), _) => {
-            let (added, gone) = add(&mut tx, &read, document.id, account, replaces).await?;
+            let whole = of_whole_history(document);
+            let (added, gone) = add(&mut tx, &read, document.id, account, replaces, whole).await?;
             (Import::Imported(added), gone)
         }
         (_, _, Some(problem)) => (
@@ -527,6 +537,33 @@ async fn import(
     }
     tx.commit().await?;
     Ok(import)
+}
+
+/// Keeps what `read`, of the statement `document`, says the depot beside
+/// its account holds at its end (US-82), with what was read of it.
+async fn hold(
+    tx: &mut sqlx::SqliteConnection,
+    document: i64,
+    read: &StatementRead,
+) -> sqlx::Result<()> {
+    for holding in &read.holdings {
+        sqlx::query(
+            "INSERT INTO statement_holding (document_id, isin, wkn, name, units, currency, \
+                                            numerator, denominator) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(document)
+        .bind(&holding.isin)
+        .bind(&holding.wkn)
+        .bind(&holding.name)
+        .bind(holding.units)
+        .bind(&holding.currency)
+        .bind(holding.price.0)
+        .bind(holding.price.1)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }
 
 /// A transaction of a statement being replaced, as matched with those of
@@ -555,7 +592,8 @@ impl Leaving {
 }
 
 /// Adds the transactions of `read` booked after the cutover to `account`:
-/// earlier ones are in the history from KMyMoney. One that a statement it
+/// earlier ones are in the history from KMyMoney; all of them for a
+/// statement of the `whole` history. One that a statement it
 /// `replaces` has too, with the same booking date, amount and statement
 /// text, is that one, now of `document`. So is one that `document` had when
 /// read before (US-28), or failing that, one it had in the same place agreeing
@@ -567,6 +605,7 @@ async fn add(
     document: i64,
     account: i64,
     replaces: &[i64],
+    whole: bool,
 ) -> sqlx::Result<(u64, Vec<i64>)> {
     let legs = |documents: &[i64]| {
         sqlx::query_as::<_, Leaving>(
@@ -582,7 +621,7 @@ async fn add(
     let transactions: Vec<&PrintedTransaction> = read
         .transactions
         .iter()
-        .filter(|transaction| transaction.booking_date.as_str() > LAST_DAY)
+        .filter(|transaction| whole || transaction.booking_date.as_str() > LAST_DAY)
         .collect();
     let mut kept: Vec<Option<i64>> = vec![None; transactions.len()];
     for (transaction, kept) in transactions.iter().zip(&mut kept) {
@@ -638,15 +677,15 @@ async fn add(
                         document_id = ?5, date_of_use = ?6, value_date = ?7, other_party = ?8, \
                         kind = ?9, bank_category = ?10, iban = ?11, bic = ?12, reference = ?13, \
                         original_amount = ?14, original_currency = ?15, exchange_rate = ?16, \
-                        card_fee = ?17, archive_reference = ?18 \
+                        card_fee = ?17, archive_reference = ?18, wkn = ?19 \
                  WHERE id = ?1"
             }
             None => {
                 "INSERT INTO leg (txn_id, account_id, amount, statement_text, document_id, \
                                   date_of_use, value_date, other_party, kind, bank_category, \
                                   iban, bic, reference, original_amount, original_currency, \
-                                  exchange_rate, card_fee, archive_reference, source) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'statement')"
+                                  exchange_rate, card_fee, archive_reference, wkn, source) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'statement')"
             }
         };
         sqlx::query(query)
@@ -668,6 +707,7 @@ async fn add(
             .bind(&facts.exchange_rate)
             .bind(facts.card_fee)
             .bind(&facts.archive_reference)
+            .bind(&facts.security)
             .execute(&mut *tx)
             .await?;
         if let Some(leg) = leg {
@@ -761,6 +801,7 @@ impl Recorded {
                 }),
             discontinuity: continuity.discontinuity,
             against_kmymoney: continuity.against_kmymoney,
+            unreconciled: continuity.unreconciled,
         })
     }
 }
@@ -1082,6 +1123,7 @@ mod tests {
                 incomplete: None,
                 discontinuity: None,
                 against_kmymoney: None,
+                unreconciled: Vec::new(),
             })
         );
         app.ledger.close().await.unwrap();
