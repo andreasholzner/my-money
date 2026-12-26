@@ -180,6 +180,12 @@ _German_: Berichtswährung
 _Norwegian_: rapporteringsvaluta
 _Avoid_: Base currency, main currency
 
+**Counted amount**:
+An amount a report counts on one day, as income or as spending, in the reporting currency at that day's rate: a part of a transaction in its category, or a leg without a category that is neither a transfer nor proposed as one, nor an opening balance, nor derived, nor on a depot or of a trade. One whose rate is missing counts without its value, and its currency is named.
+_German_: gezählter Betrag
+_Norwegian_: medregnet beløp
+_Avoid_: Posting, entry, line, item
+
 **Backup binary**:
 The owner's own command-line program on the notebook that pulls the backup from the app into a folder that borg backs up, by hand or from cron. The only way a backup is made: the app never sends one by itself.
 _German_: Sicherungsprogramm
