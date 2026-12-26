@@ -17,7 +17,7 @@ use sqlx::SqliteConnection;
 use crate::ledger::Changing;
 use crate::payee::key;
 use crate::split::{By, GUESSED, NOT_GUESSED, ONLY_GUESSED};
-use crate::transfer::IN_TRANSFER;
+use crate::transfer::{IN_TRANSFER, TO_CATEGORIZE};
 
 /// How many earlier transactions in one direction a payee needs, at least, all of one
 /// category, for its next one to get that category.
@@ -85,10 +85,7 @@ async fn categorize(tx: &mut SqliteConnection) -> sqlx::Result<()> {
         "SELECT leg.txn_id, leg.amount, txn.payee_id \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
               JOIN payee ON payee.id = txn.payee_id \
-         WHERE leg.source = 'statement' AND payee.intermediary = 0 \
-           AND leg.status IN ('plain', 'not_transfer') \
-           AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
-           AND {ONLY_GUESSED}",
+         WHERE {TO_CATEGORIZE} AND payee.intermediary = 0 AND {ONLY_GUESSED}",
     ))
     .fetch_all(&mut *tx)
     .await?;

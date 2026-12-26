@@ -16,7 +16,7 @@ use my_money_types::{AccountName, Proposal, Review, ReviewConfirmation, ReviewGr
 use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::split::{NOT_GUESSED, ONLY_PROPOSED, PROPOSED};
-use crate::transfer::IN_TRANSFER;
+use crate::transfer::{IN_TRANSFER, TO_CATEGORIZE};
 
 /// GET [`my_money_types::REVIEW_PATH`], in the device's language.
 pub async fn list(State(ledger): State<Ledger>, language: Language) -> Response {
@@ -38,10 +38,7 @@ fn to_review() -> String {
         "FROM leg JOIN txn ON txn.id = leg.txn_id \
          JOIN account ON account.id = leg.account_id \
          LEFT JOIN payee ON payee.id = txn.payee_id \
-    WHERE txn.date > ?1 AND leg.source = 'statement' \
-      AND leg.status IN ('plain', 'not_transfer') \
-      AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
-      AND {ONLY_PROPOSED}"
+    WHERE txn.date > ?1 AND {TO_CATEGORIZE} AND {ONLY_PROPOSED}"
     )
 }
 

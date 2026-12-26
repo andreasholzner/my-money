@@ -20,6 +20,7 @@ use crate::language::Language;
 use crate::ledger::Ledger;
 use crate::reporting_currency;
 use crate::split::{AUTOMATIC, By};
+use crate::transfer::{DERIVED, MATCHED};
 
 /// GET [`my_money_types::DEVICE_PATH`]: the device's language and
 /// reporting currency (US-53).
@@ -285,45 +286,9 @@ impl Search {
         let query = query.trim();
         (!query.is_empty()).then(|| Search {
             text: query.to_lowercase(),
-            amount: parse_amount(query),
+            amount: my_money_types::parse_amount(query).map(i64::abs),
         })
     }
-}
-
-/// An amount as the owner types it, in hundredths, without its sign:
-/// "1.234,50", "1 234,50", "1234.5", "12".
-fn parse_amount(text: &str) -> Option<i64> {
-    let text: String = text
-        .chars()
-        .filter(|c| !matches!(c, ' ' | '\u{a0}'))
-        .collect();
-    let text = text.trim_start_matches(['-', '+', '\u{2212}']);
-    if text.is_empty()
-        || !text
-            .chars()
-            .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
-    {
-        return None;
-    }
-    let (whole, fraction) = match (text.rfind(','), text.rfind('.')) {
-        (Some(comma), _) => (text[..comma].replace('.', ""), &text[comma + 1..]),
-        (None, Some(point))
-            if text.matches('.').count() == 1 && (1..=2).contains(&(text.len() - point - 1)) =>
-        {
-            (text[..point].to_string(), &text[point + 1..])
-        }
-        _ => (text.replace('.', ""), ""),
-    };
-    if whole.contains(',') || fraction.len() > 2 || !fraction.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let whole: i64 = if whole.is_empty() {
-        0
-    } else {
-        whole.parse().ok()?
-    };
-    let fraction: i64 = format!("{fraction:0<2}").parse().ok()?;
-    whole.checked_mul(100)?.checked_add(fraction)
 }
 
 async fn read_page(
@@ -384,7 +349,7 @@ async fn read_page(
                 EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id \
                           AND {AUTOMATIC}) AS automatic, \
                 leg.source = 'statement' AS imported, \
-                leg.source IN ('derived', 'result') AS derived, leg.transfer_to, \
+                {DERIVED} AS derived, leg.transfer_to, \
                 (SELECT name FROM account AS other WHERE other.id = leg.transfer_to) \
                   AS transfer_to_name, \
                 sum(leg.amount) OVER (ORDER BY coalesce(leg.date, txn.date), txn.id, leg.id) \
@@ -424,13 +389,13 @@ async fn read_page(
     .bind(&txn_ids)
     .fetch_all(ledger.pool())
     .await?;
-    let others: Vec<OtherLeg> = sqlx::query_as(
+    let others: Vec<OtherLeg> = sqlx::query_as(&format!(
         "SELECT leg.txn_id, leg.id, leg.account_id, account.name AS account_name, leg.amount, \
-                account.currency, leg.status = 'matched' AS automatic \
+                account.currency, {MATCHED} AS automatic \
          FROM leg JOIN account ON account.id = leg.account_id JOIN txn ON txn.id = leg.txn_id \
          WHERE leg.txn_id IN (SELECT value FROM json_each(?)) AND leg.account_id <> ? \
          ORDER BY leg.id",
-    )
+    ))
     .bind(&txn_ids)
     .bind(account_id)
     .fetch_all(ledger.pool())
@@ -1260,6 +1225,7 @@ mod tests {
         // By amount, as either language writes it, without its sign.
         assert_eq!(found("1.234,50").await, rema);
         assert_eq!(found("1%C2%A0234,5").await, rema);
+        assert_eq!(found("1%E2%80%AF234,50").await, rema);
         assert_eq!(found("-1234,50").await, rema);
         assert_eq!(found("1234.50").await, rema);
         assert_eq!(found("3000").await.len(), 1);

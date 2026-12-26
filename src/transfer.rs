@@ -481,12 +481,43 @@ pub(crate) const TRANSFER_TARGET: &str =
 /// list for SQL's `IN`: see [`LegStatus::in_transfer`].
 pub(crate) const IN_TRANSFER: &str = "('history', 'matched', 'joined')";
 
+/// The SQL list for `IN` of the statuses of a leg that is income or
+/// spending.
+macro_rules! income_or_spending {
+    () => {
+        "('plain', 'not_transfer')"
+    };
+}
+
+/// The SQL for a derived leg, a row `leg`.
+macro_rules! derived {
+    () => {
+        "leg.source IN ('derived', 'result')"
+    };
+}
+
 /// The statuses of a leg that is income or spending, as a list for SQL's
 /// `IN`: nothing said of it, or said by the owner to be no transfer.
-pub(crate) const INCOME_OR_SPENDING: &str = "('plain', 'not_transfer')";
+pub(crate) const INCOME_OR_SPENDING: &str = income_or_spending!();
 
 /// A leg, a row `leg`, proposed as a transfer (US-47).
 pub(crate) const PROPOSED_TRANSFER: &str = "leg.status = 'proposed'";
+
+/// A leg, a row `leg`, in a transfer the app matched (US-44, US-46).
+pub(crate) const MATCHED: &str = "leg.status = 'matched'";
+
+/// A leg, a row `leg`, derived (US-80): the leg of a transfer on an account
+/// without imported statements, or such an account's result at closing.
+pub(crate) const DERIVED: &str = derived!();
+
+/// A leg, a row `leg` of the transaction `txn`, the app reviews and guesses
+/// a category for (ADR-0010): read from a statement, income or spending,
+/// not of a trade.
+pub(crate) const TO_CATEGORIZE: &str = concat!(
+    "leg.source = 'statement' AND leg.status IN ",
+    income_or_spending!(),
+    " AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id)"
+);
 
 /// What says what the owner may do with a leg ([`may`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -509,14 +540,16 @@ pub(crate) struct LegFacts {
 }
 
 /// The columns of [`LegFacts`] of the leg `leg`, in their order.
-pub(crate) const LEG_FACTS: &str = "leg.status, leg.source = 'statement', \
-    leg.source = 'opening', \
-    EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id), \
-    (SELECT count(*) FROM split WHERE split.txn_id = leg.txn_id), \
-    NOT EXISTS (SELECT 1 FROM leg AS other \
-                WHERE other.txn_id = leg.txn_id \
-                  AND other.source NOT IN ('statement', 'derived')), \
-    leg.source IN ('derived', 'result')";
+pub(crate) const LEG_FACTS: &str = concat!(
+    "leg.status, leg.source = 'statement', \
+     leg.source = 'opening', \
+     EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id), \
+     (SELECT count(*) FROM split WHERE split.txn_id = leg.txn_id), \
+     NOT EXISTS (SELECT 1 FROM leg AS other \
+                 WHERE other.txn_id = leg.txn_id \
+                   AND other.source NOT IN ('statement', 'derived')), ",
+    derived!()
+);
 
 /// The row of [`LEG_FACTS`] as [`LegFacts`].
 pub(crate) type LegFactsRow = (String, bool, bool, bool, i64, bool, bool);
@@ -1060,6 +1093,40 @@ fn day_text(day: time::Date) -> String {
 // Amounts in øre, written as whole kroner and hundredths: 1_234_50.
 #[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
+    mod statuses {
+        use my_money_types::LegStatus;
+
+        use super::super::{IN_TRANSFER, INCOME_OR_SPENDING};
+
+        /// The statuses a list for SQL's `IN` names, each name one the
+        /// ledger stores.
+        fn listed(list: &str) -> Vec<LegStatus> {
+            list.trim_matches(['(', ')'])
+                .split(", ")
+                .map(|name| {
+                    LegStatus::parse(name.trim_matches('\''))
+                        .unwrap_or_else(|| panic!("{name} is no status"))
+                })
+                .collect()
+        }
+
+        #[test]
+        fn the_lists_for_sql_hold_the_statuses_the_types_name() {
+            for status in LegStatus::ALL {
+                assert_eq!(
+                    listed(IN_TRANSFER).contains(&status),
+                    status.in_transfer(),
+                    "{status:?} in a transfer"
+                );
+                assert_eq!(
+                    listed(INCOME_OR_SPENDING).contains(&status),
+                    matches!(status, LegStatus::Plain | LegStatus::NotTransfer),
+                    "{status:?} income or spending"
+                );
+            }
+        }
+    }
+
     mod may {
         use my_money_types::{LegStatus, May};
 
