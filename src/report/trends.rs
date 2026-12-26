@@ -18,8 +18,8 @@ use my_money_types::{
 use std::collections::{BTreeSet, HashSet};
 use time::Date;
 
+use super::DAY_FORMAT;
 use super::counted::{Selection, Side, counted};
-use super::{DAY_FORMAT, transactions::with_subcategories};
 use crate::auth;
 use crate::language::Language;
 use crate::ledger::Ledger;
@@ -112,13 +112,13 @@ async fn read(
     let periods = by.periods(&first, &last);
     // The last month or year whole, as its transactions open (US-51).
     let last = periods.last().map_or(last, ReportPeriod::through);
-    let names = crate::category::names(ledger, language).await?;
+    let tree = crate::category::load(ledger.pool()).await?;
 
     // Each chosen category with everything under it; one may be under
     // another, so an amount may count in both.
     let mut chosen: Vec<(i64, HashSet<i64>)> = Vec::new();
     for &id in ids {
-        if let Some(categories) = with_subcategories(ledger, id, false).await? {
+        if let Some(categories) = tree.under(id) {
             chosen.push((id, categories.into_iter().collect()));
         }
     }
@@ -130,6 +130,7 @@ async fn read(
     let all: Vec<i64> = all.into_iter().collect();
     let counted = counted(
         ledger,
+        &tree,
         Date::parse(&first, DAY_FORMAT)?,
         Date::parse(&last, DAY_FORMAT)?,
         Selection::Categories(&all),
@@ -141,10 +142,7 @@ async fn read(
     for (id, under) in &chosen {
         let mut trend = Trend {
             id: *id,
-            name: names
-                .get(id)
-                .map(|(name, _)| name.clone())
-                .unwrap_or_default(),
+            name: tree.path(*id, language.shared()),
             income: counted.side_of(*id) == Side::Income,
             amounts: vec![0; periods.len()],
         };

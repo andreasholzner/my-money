@@ -376,7 +376,7 @@ async fn imported_legs(
     )
     .fetch_all(ledger.pool())
     .await?;
-    let names = crate::category::names(ledger, language).await?;
+    let tree = crate::category::load(ledger.pool()).await?;
     // A category the app came to itself (US-38, US-39) is nothing the
     // owner set.
     let splits: Vec<(i64, i64)> = sqlx::query_as(&format!(
@@ -393,12 +393,7 @@ async fn imported_legs(
             let categories: Vec<String> = splits
                 .iter()
                 .filter(|(txn, _)| *txn == row.txn_id)
-                .map(|(_, category)| {
-                    names
-                        .get(category)
-                        .map(|(name, _)| name.clone())
-                        .unwrap_or_default()
-                })
+                .map(|(_, category)| tree.path(*category, language.shared()))
                 .collect();
             let interpretation =
                 (row.payee.is_some() || !categories.is_empty()).then(|| Interpretation {

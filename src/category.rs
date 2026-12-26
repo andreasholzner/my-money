@@ -10,9 +10,10 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use std::collections::HashMap;
 
-use my_money_types::{CategoryChoice, CategoryChoices, CategoryOption, CategorySet};
+use my_money_types::{
+    Categories, Category, CategoryChoice, CategoryChoices, CategoryOption, CategorySet,
+};
 
 use crate::split::NOT_GUESSED;
 
@@ -74,13 +75,14 @@ async fn read_choices(
     .bind(payee)
     .fetch_all(ledger.pool())
     .await?;
-    let names = names(ledger, language).await?;
+    let tree = load(ledger.pool()).await?;
+    let (language, other) = (language.shared(), language.other().shared());
     let most = |count: fn(&(i64, i64, i64)) -> i64| {
         let mut used: Vec<&(i64, i64, i64)> = used.iter().filter(|u| count(u) > 0).collect();
         used.sort_by_cached_key(|u| {
             (
                 std::cmp::Reverse(count(u)),
-                names.get(&u.0).map(|(name, _)| name.to_lowercase()),
+                tree.path(u.0, language).to_lowercase(),
             )
         });
         used.into_iter().map(|u| u.0).collect::<Vec<i64>>()
@@ -91,48 +93,20 @@ async fn read_choices(
     most_used.retain(|id| !for_payee.contains(id));
     most_used.truncate(MOST_USED);
 
-    let parents: HashMap<i64, Option<i64>> = sqlx::query_as("SELECT id, parent_id FROM category")
-        .fetch_all(ledger.pool())
-        .await?
-        .into_iter()
+    let categories = tree
+        .walk(language)
+        .map(|(depth, category)| CategoryOption {
+            id: category.id,
+            name: tree.path(category.id, language),
+            other_name: tree.path(category.id, other),
+            depth,
+        })
         .collect();
-    let mut categories = Vec::new();
-    tree(&parents, &names, None, 0, &mut categories);
     Ok(Some(CategoryChoices {
         for_payee,
         most_used,
         categories,
     }))
-}
-
-/// Adds the subcategories of `parent`, `None` for the top, at `depth`,
-/// each followed by its own, by name.
-fn tree(
-    parents: &HashMap<i64, Option<i64>>,
-    names: &HashMap<i64, (String, String)>,
-    parent: Option<i64>,
-    depth: usize,
-    into: &mut Vec<CategoryOption>,
-) {
-    // No deeper than there are categories, a loop or not.
-    if depth > parents.len() {
-        return;
-    }
-    let mut children: Vec<(i64, &(String, String))> = parents
-        .iter()
-        .filter(|(_, p)| **p == parent)
-        .filter_map(|(id, _)| Some((*id, names.get(id)?)))
-        .collect();
-    children.sort_by_cached_key(|(id, (name, _))| (name.to_lowercase(), *id));
-    for (id, (name, other_name)) in children {
-        into.push(CategoryOption {
-            id,
-            name: name.clone(),
-            other_name: other_name.clone(),
-            depth,
-        });
-        tree(parents, names, Some(id), depth + 1, into);
-    }
 }
 
 /// PUT [`my_money_types::CATEGORY_ROUTE`]: sets the category of the
@@ -148,12 +122,9 @@ pub async fn choose(
         .change(async |ledger| set(ledger, row_id, choice.category_id).await)
         .await
     {
-        Ok(Ok(())) => match names(&ledger, language).await {
-            Ok(names) => Json(CategorySet {
-                name: names
-                    .get(&choice.category_id)
-                    .map(|(name, _)| name.clone())
-                    .unwrap_or_default(),
+        Ok(Ok(())) => match load(ledger.pool()).await {
+            Ok(tree) => Json(CategorySet {
+                name: tree.path(choice.category_id, language.shared()),
             })
             .into_response(),
             Err(error) => {
@@ -224,44 +195,22 @@ async fn set(
     Ok(Ok(()))
 }
 
-/// Every category's name, `Parent › Name` at any depth: in `language`, and
-/// in the other one.
-pub async fn names(
-    ledger: &Ledger,
-    language: Language,
-) -> sqlx::Result<HashMap<i64, (String, String)>> {
-    let all: Vec<(i64, Option<i64>, String, String)> =
+/// Every category of the ledger, as a tree.
+pub async fn load<'e>(db: impl sqlx::SqliteExecutor<'e>) -> sqlx::Result<Categories> {
+    let rows: Vec<(i64, Option<i64>, String, String)> =
         sqlx::query_as("SELECT id, parent_id, name_de, name_no FROM category")
-            .fetch_all(ledger.pool())
+            .fetch_all(db)
             .await?;
-    let own: HashMap<i64, (Option<i64>, String, String)> = all
-        .into_iter()
-        .map(|(id, parent, de, no)| {
-            let (name, other) = match language {
-                Language::German => (de, no),
-                Language::Norwegian => (no, de),
-            };
-            (id, (parent, name, other))
-        })
-        .collect();
-    let path = |id: i64| {
-        let mut names = Vec::new();
-        let mut others = Vec::new();
-        let mut at = Some(id);
-        // At most as deep as there are categories, a loop or not.
-        while let Some((parent, name, other)) = at.and_then(|id| own.get(&id)) {
-            names.push(name.as_str());
-            others.push(other.as_str());
-            if names.len() > own.len() {
-                break;
-            }
-            at = *parent;
-        }
-        names.reverse();
-        others.reverse();
-        (names.join(" › "), others.join(" › "))
-    };
-    Ok(own.keys().map(|&id| (id, path(id))).collect())
+    Ok(Categories::from(
+        rows.into_iter()
+            .map(|(id, parent_id, name_de, name_no)| Category {
+                id,
+                parent_id,
+                name_de,
+                name_no,
+            })
+            .collect::<Vec<_>>(),
+    ))
 }
 
 #[cfg(test)]

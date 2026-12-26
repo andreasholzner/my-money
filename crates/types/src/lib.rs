@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod categories;
+pub use categories::*;
 mod report;
 pub use report::*;
 mod trends;

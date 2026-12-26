@@ -4,7 +4,7 @@
 //! in the category. Each amount is converted as the report converts it, so
 //! the lines add up to the report's number.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use axum::{
     Json,
@@ -86,35 +86,6 @@ struct Part {
     note: Option<String>,
 }
 
-/// The categories `category` stands for: itself and, unless only its
-/// `own`, every category under it, at every level.
-pub(super) async fn with_subcategories(
-    ledger: &Ledger,
-    category: i64,
-    own: bool,
-) -> anyhow::Result<Option<Vec<i64>>> {
-    let all: Vec<(i64, Option<i64>)> = sqlx::query_as("SELECT id, parent_id FROM category")
-        .fetch_all(ledger.pool())
-        .await?;
-    if !all.iter().any(|(id, _)| *id == category) {
-        return Ok(None);
-    }
-    let mut found = vec![category];
-    let mut seen: HashSet<i64> = HashSet::from([category]);
-    let mut at = 0;
-    while !own && at < found.len() {
-        let parent = found[at];
-        for (id, _) in all.iter().filter(|(_, up)| *up == Some(parent)) {
-            // A loop is followed only once.
-            if seen.insert(*id) {
-                found.push(*id);
-            }
-        }
-        at += 1;
-    }
-    Ok(Some(found))
-}
-
 /// The transactions behind `total` over the days `from` through
 /// `through`, in `currency`; `None` for no such category.
 async fn read(
@@ -125,13 +96,20 @@ async fn read(
     currency: my_money_types::ReportingCurrency,
     total: Total,
 ) -> anyhow::Result<Option<ReportTransactions>> {
+    let tree = crate::category::load(ledger.pool()).await?;
     let mut counted = match total {
         Total::Category { category, own } => {
-            let Some(categories) = with_subcategories(ledger, category, own).await? else {
+            // Itself and, unless only its own, every category under it.
+            let categories = match own {
+                true => tree.contains(category).then(|| vec![category]),
+                false => tree.under(category),
+            };
+            let Some(categories) = categories else {
                 return Ok(None);
             };
             counted(
                 ledger,
+                &tree,
                 from,
                 through,
                 Selection::Categories(&categories),
@@ -140,7 +118,8 @@ async fn read(
             .await?
         }
         Total::Without(direction) => {
-            let mut counted = counted(ledger, from, through, Selection::Without, currency).await?;
+            let mut counted =
+                counted(ledger, &tree, from, through, Selection::Without, currency).await?;
             // On the side the report counts it on.
             let side = match direction {
                 Direction::In => Side::Income,
@@ -157,13 +136,7 @@ async fn read(
     // The newest first, a transaction's parts in their order.
     amounts.sort_by_key(|amount| std::cmp::Reverse((amount.day, amount.txn_id)));
 
-    let names = crate::category::names(ledger, language).await?;
-    let name = |id: i64| {
-        names
-            .get(&id)
-            .map(|(name, _)| name.clone())
-            .unwrap_or_default()
-    };
+    let name = |id: i64| tree.path(id, language.shared());
     let row_ids: BTreeSet<i64> = amounts.iter().filter_map(|amount| amount.row_id).collect();
     let rows: HashMap<i64, Row> = sqlx::query_as::<_, Row>(
         "SELECT leg.id AS row_id, leg.account_id, account.name AS account_name, \

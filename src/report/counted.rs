@@ -8,9 +8,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use time::Date;
 
-use my_money_types::{Money, ReportingCurrency};
+use my_money_types::{Categories, Money, ReportingCurrency};
 
-use super::{DAY_FORMAT, top};
+use super::DAY_FORMAT;
 use crate::ledger::Ledger;
 use crate::split::{By, PROPOSED};
 use crate::transfer::INCOME_OR_SPENDING;
@@ -88,29 +88,26 @@ impl Counted {
 /// only proposes is not decided yet, as in the export (US-9).
 #[derive(Debug)]
 struct Sides {
-    parent: HashMap<i64, Option<i64>>,
+    /// The categories that count as income, at every level.
     income: HashSet<i64>,
 }
 
 impl Sides {
-    async fn of_ledger(ledger: &Ledger) -> anyhow::Result<Sides> {
-        let parent: HashMap<i64, Option<i64>> =
-            sqlx::query_as("SELECT id, parent_id FROM category")
-                .fetch_all(ledger.pool())
-                .await?
-                .into_iter()
-                .collect();
+    async fn of_ledger(ledger: &Ledger, categories: &Categories) -> anyhow::Result<Sides> {
         let parts: Vec<(i64, i64)> = sqlx::query_as(&format!(
             "SELECT category_id, amount FROM split WHERE NOT ifnull({PROPOSED}, 0)"
         ))
         .fetch_all(ledger.pool())
         .await?;
-        let income = income_tops(&parent, parts);
-        Ok(Sides { parent, income })
+        let income = income_tops(categories, parts)
+            .into_iter()
+            .flat_map(|top| categories.under(top).unwrap_or_default())
+            .collect();
+        Ok(Sides { income })
     }
 
     fn of(&self, category: i64) -> Side {
-        if self.income.contains(&top(&self.parent, category)) {
+        if self.income.contains(&category) {
             Side::Income
         } else {
             Side::Spending
@@ -118,17 +115,19 @@ impl Sides {
     }
 }
 
-/// The top categories that count as income, with everything under them:
+/// The top categories that count as income, each with everything under it:
 /// those most of whose parts, in `parts` (a category and an amount each),
 /// bring money in. The others count as spending. The beancount export (US-9)
 /// files them so too.
 pub(crate) fn income_tops(
-    parent: &HashMap<i64, Option<i64>>,
+    categories: &Categories,
     parts: impl IntoIterator<Item = (i64, i64)>,
 ) -> HashSet<i64> {
     let mut leaning: HashMap<i64, i64> = HashMap::new();
     for (category, amount) in parts {
-        *leaning.entry(top(parent, category)).or_default() += amount.signum();
+        if let Some(top) = categories.top(category) {
+            *leaning.entry(top).or_default() += amount.signum();
+        }
     }
     leaning
         .into_iter()
@@ -191,6 +190,7 @@ fn without_category() -> String {
 /// `currency`.
 pub(super) async fn counted(
     ledger: &Ledger,
+    categories: &Categories,
     from: Date,
     through: Date,
     selection: Selection<'_>,
@@ -217,7 +217,7 @@ pub(super) async fn counted(
     }
     found.sort_by(|a, b| (&a.day, a.txn_id, a.id).cmp(&(&b.day, b.txn_id, b.id)));
 
-    let sides = Sides::of_ledger(ledger).await?;
+    let sides = Sides::of_ledger(ledger, categories).await?;
     let days = found
         .iter()
         .map(|found| Date::parse(&found.day, DAY_FORMAT))
@@ -291,6 +291,7 @@ mod tests {
 
         let march = counted(
             &app.ledger,
+            &crate::category::load(app.ledger.pool()).await.unwrap(),
             date!(2024 - 03 - 01),
             date!(2024 - 03 - 31),
             Selection::All,
@@ -348,6 +349,7 @@ mod tests {
     async fn march(app: &App, selection: Selection<'_>, currency: ReportingCurrency) -> Counted {
         counted(
             &app.ledger,
+            &crate::category::load(app.ledger.pool()).await.unwrap(),
             date!(2024 - 03 - 01),
             date!(2024 - 03 - 31),
             selection,
@@ -394,6 +396,7 @@ mod tests {
             async move {
                 counted(
                     &app.ledger,
+                    &crate::category::load(app.ledger.pool()).await.unwrap(),
                     from,
                     through,
                     Selection::Categories(&[zinsen]),
@@ -518,6 +521,7 @@ mod tests {
 
         let january = counted(
             &app.ledger,
+            &crate::category::load(app.ledger.pool()).await.unwrap(),
             date!(2025 - 01 - 01),
             date!(2025 - 01 - 31),
             Selection::All,

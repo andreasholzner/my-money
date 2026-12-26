@@ -173,30 +173,14 @@ pub fn category_name<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 pub(crate) async fn category_names(
     db: &mut sqlx::SqliteConnection,
 ) -> sqlx::Result<std::collections::HashMap<i64, String>> {
-    let all: std::collections::HashMap<i64, (Option<i64>, String)> =
-        sqlx::query_as::<_, (i64, Option<i64>, String)>(
-            "SELECT id, parent_id, name_de FROM category",
-        )
-        .fetch_all(db)
-        .await?
-        .into_iter()
-        .map(|(id, parent, name)| (id, (parent, name)))
-        .collect();
-    let path = |id: i64| {
-        let mut names = Vec::new();
-        let mut at = Some(id);
-        // At most as deep as there are categories, a loop or not.
-        while let Some((parent, name)) = at.and_then(|id| all.get(&id)) {
-            names.push(name.as_str());
-            if names.len() > all.len() {
-                break;
-            }
-            at = *parent;
-        }
-        names.reverse();
-        category_name(names)
-    };
-    Ok(all.keys().map(|&id| (id, path(id))).collect())
+    let tree = crate::category::load(db).await?;
+    Ok(tree
+        .walk(my_money_types::Language::German)
+        .map(|(_, category)| {
+            let names = tree.names(category.id, my_money_types::Language::German);
+            (category.id, category_name(names))
+        })
+        .collect())
 }
 
 /// Adds up movements into [`Figures`]: the command does it from the

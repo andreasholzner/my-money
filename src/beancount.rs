@@ -66,14 +66,6 @@ struct Account {
     depot: bool,
 }
 
-/// A category, under its German name.
-#[derive(sqlx::FromRow)]
-struct Category {
-    id: i64,
-    parent_id: Option<i64>,
-    name_de: String,
-}
-
 /// A transaction, with its payee's name.
 #[derive(sqlx::FromRow)]
 struct Txn {
@@ -135,7 +127,7 @@ struct Attached {
 /// What the file is made of.
 struct Data {
     accounts: Vec<Account>,
-    categories: Vec<Category>,
+    categories: my_money_types::Categories,
     txns: Vec<Txn>,
     legs: Vec<LegRow>,
     splits: Vec<SplitRow>,
@@ -155,9 +147,7 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
     )
     .fetch_all(pool)
     .await?;
-    let categories = sqlx::query_as("SELECT id, parent_id, name_de FROM category ORDER BY id")
-        .fetch_all(pool)
-        .await?;
+    let categories = crate::category::load(pool).await?;
     let txns = sqlx::query_as(
         "SELECT txn.id, txn.date, payee.name AS payee \
          FROM txn LEFT JOIN payee ON payee.id = txn.payee_id ORDER BY txn.date, txn.id",
@@ -519,26 +509,14 @@ fn render(data: &Data) -> anyhow::Result<String> {
 /// Every category's full name: the top ones and all under them under
 /// income, if most of their parts bring money in, else under spending.
 fn category_names(data: &Data, names: &mut Names) -> HashMap<i64, String> {
-    let parent: HashMap<i64, Option<i64>> = data
-        .categories
-        .iter()
-        .map(|category| (category.id, category.parent_id))
-        .collect();
     let income = crate::report::income_tops(
-        &parent,
+        &data.categories,
         data.splits
             .iter()
             .map(|split| (split.category_id, split.amount)),
     );
     let mut full: HashMap<i64, String> = HashMap::new();
-    let mut children: BTreeMap<Option<i64>, Vec<&Category>> = BTreeMap::new();
-    for category in &data.categories {
-        children
-            .entry(category.parent_id)
-            .or_default()
-            .push(category);
-    }
-    let mut todo: Vec<&Category> = children.get(&None).cloned().unwrap_or_default();
+    let mut todo: Vec<&my_money_types::Category> = data.categories.children(None).collect();
     todo.reverse();
     while let Some(category) = todo.pop() {
         let parent = match category.parent_id {
@@ -547,9 +525,7 @@ fn category_names(data: &Data, names: &mut Names) -> HashMap<i64, String> {
             None => EXPENSES.into(),
         };
         full.insert(category.id, names.unique(&parent, &category.name_de));
-        if let Some(under) = children.get(&Some(category.id)) {
-            todo.extend(under.iter().rev());
-        }
+        todo.extend(data.categories.children(Some(category.id)).rev());
     }
     full
 }

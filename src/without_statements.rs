@@ -238,16 +238,13 @@ pub(crate) async fn result_of(
         .fetch_optional(ledger.pool())
         .await?
         .flatten();
-    let names = crate::category::names(ledger, language).await?;
+    let tree = crate::category::load(ledger.pool()).await?;
     Ok(Some(AccountResult {
         date,
         amount,
         category: category.map(|id| AccountName {
             id,
-            name: names
-                .get(&id)
-                .map(|(name, _)| name.clone())
-                .unwrap_or_default(),
+            name: tree.path(id, language.shared()),
         }),
     }))
 }

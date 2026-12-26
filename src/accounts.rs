@@ -378,7 +378,7 @@ async fn read_page(
     page.truncate(PAGE_SIZE);
 
     let txn_ids = serde_json::to_string(&page.iter().map(|leg| leg.txn_id).collect::<Vec<_>>())?;
-    let names = crate::category::names(ledger, language).await?;
+    let tree = crate::category::load(ledger.pool()).await?;
     let splits: Vec<SplitRow> = sqlx::query_as(
         "SELECT split.txn_id, split.category_id, split.amount, split.currency, split.origin, \
                 split.note \
@@ -413,10 +413,7 @@ async fn read_page(
                 .clone()
                 .map(|split| SplitLine {
                     category_id: split.category_id,
-                    category: names
-                        .get(&split.category_id)
-                        .map(|(name, _)| name.clone())
-                        .unwrap_or_default(),
+                    category: tree.path(split.category_id, language.shared()),
                     amount: split.amount,
                     currency: split.currency.clone(),
                     note: split.note.clone(),

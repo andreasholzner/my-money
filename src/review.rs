@@ -68,11 +68,7 @@ pub async fn read(ledger: &Ledger, language: Language) -> anyhow::Result<Review>
     .fetch_all(ledger.pool())
     .await?;
 
-    let names: HashMap<i64, String> = crate::category::names(ledger, language)
-        .await?
-        .into_iter()
-        .map(|(id, (name, _))| (id, name))
-        .collect();
+    let tree = crate::category::load(ledger.pool()).await?;
     let mut groups: Vec<ReviewGroup> = Vec::new();
     let mut payees: Vec<Option<i64>> = Vec::new();
     for row in rows {
@@ -100,7 +96,7 @@ pub async fn read(ledger: &Ledger, language: Language) -> anyhow::Result<Review>
                 Some(proposal) => proposal.rows.push(row.id),
                 None => group.proposals.push(Proposal {
                     category_id,
-                    category: names.get(&category_id).cloned().unwrap_or_default(),
+                    category: tree.path(category_id, language.shared()),
                     rows: vec![row.id],
                 }),
             }

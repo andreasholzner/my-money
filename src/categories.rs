@@ -29,14 +29,8 @@ pub async fn list(State(ledger): State<Ledger>, language: Language) -> Response 
     }
 }
 
-/// One category as the ledger has it: id, parent, German and Norwegian
-/// name.
-type Stored = (i64, Option<i64>, String, String);
-
 async fn tree(ledger: &Ledger, language: Language) -> sqlx::Result<CategoryTree> {
-    let all: Vec<Stored> = sqlx::query_as("SELECT id, parent_id, name_de, name_no FROM category")
-        .fetch_all(ledger.pool())
-        .await?;
+    let tree = crate::category::load(ledger.pool()).await?;
     let used: HashMap<i64, i64> = sqlx::query_as(
         "SELECT category_id, count(DISTINCT txn_id) FROM split GROUP BY category_id",
     )
@@ -44,43 +38,19 @@ async fn tree(ledger: &Ledger, language: Language) -> sqlx::Result<CategoryTree>
     .await?
     .into_iter()
     .collect();
-    let mut categories = Vec::with_capacity(all.len());
-    add(&all, &used, language, None, 0, &mut categories);
-    Ok(CategoryTree { categories })
-}
-
-/// Adds the subcategories of `parent`, `None` for the top, at `depth`, by
-/// name in `language`, each followed by its own.
-fn add(
-    all: &[Stored],
-    used: &HashMap<i64, i64>,
-    language: Language,
-    parent: Option<i64>,
-    depth: usize,
-    into: &mut Vec<CategoryNode>,
-) {
-    // No deeper than there are categories, a loop or not.
-    if depth > all.len() {
-        return;
-    }
-    let name = |(_, _, de, no): &Stored| match language {
-        Language::German => de.to_lowercase(),
-        Language::Norwegian => no.to_lowercase(),
-    };
-    let mut children: Vec<&Stored> = all.iter().filter(|c| c.1 == parent).collect();
-    children.sort_by_cached_key(|c| (name(c), c.0));
-    for (id, parent_id, name_de, name_no) in children {
-        into.push(CategoryNode {
-            id: *id,
-            parent_id: *parent_id,
-            name_de: name_de.clone(),
-            name_no: name_no.clone(),
+    let categories = tree
+        .walk(language.shared())
+        .map(|(depth, category)| CategoryNode {
+            id: category.id,
+            parent_id: category.parent_id,
+            name_de: category.name_de.clone(),
+            name_no: category.name_no.clone(),
             depth,
-            transactions: used.get(id).copied().unwrap_or(0) as u64,
-            has_subcategories: all.iter().any(|c| c.1 == Some(*id)),
-        });
-        add(all, used, language, Some(*id), depth + 1, into);
-    }
+            transactions: used.get(&category.id).copied().unwrap_or(0) as u64,
+            has_subcategories: tree.children(Some(category.id)).next().is_some(),
+        })
+        .collect();
+    Ok(CategoryTree { categories })
 }
 
 /// POST [`my_money_types::CATEGORIES_PATH`]: creates a category.
@@ -215,26 +185,16 @@ async fn change_category(
     names: &CategoryNames,
 ) -> anyhow::Result<Result<(), NotChanged>> {
     let mut tx = ledger.pool().begin().await?;
-    let parents: HashMap<i64, Option<i64>> = sqlx::query_as("SELECT id, parent_id FROM category")
-        .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .collect();
-    if !parents.contains_key(&category_id) {
+    let tree = crate::category::load(&mut *tx).await?;
+    if !tree.contains(category_id) {
         return Ok(Err(NotChanged::NotThere));
     }
-    // Up from the new parent to the top, never passing itself.
-    let mut at = names.parent_id;
-    let mut steps = 0;
-    while let Some(id) = at {
-        if id == category_id {
-            return Ok(Err(NotChanged::Itself));
-        }
-        steps += 1;
-        if steps > parents.len() {
-            break;
-        }
-        at = parents.get(&id).copied().flatten();
+    // Never under itself or one of its own.
+    if names
+        .parent_id
+        .is_some_and(|parent| tree.is_under(parent, category_id))
+    {
+        return Ok(Err(NotChanged::Itself));
     }
     let names = match checked(&mut tx, Some(category_id), names).await? {
         Ok(names) => names,

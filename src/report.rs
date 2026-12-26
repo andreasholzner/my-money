@@ -10,7 +10,7 @@
 //! transfer (US-47), which are only counted. An opening balance and a trade
 //! are no income or spending either.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use axum::{
     Json,
@@ -18,7 +18,9 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{CategoryTotal, Guess, ReportQuery, ReportingCurrency, SpendingReport};
+use my_money_types::{
+    Categories, CategoryTotal, Guess, ReportQuery, ReportingCurrency, SpendingReport,
+};
 use time::{Date, macros::format_description};
 
 use crate::language::Language;
@@ -68,18 +70,6 @@ fn days(from: &str, through: &str) -> Option<(Date, Date)> {
     (from <= through).then_some((from, through))
 }
 
-/// The top category of `id`, following `parent` up; at most as many steps
-/// as there are categories, a loop or not.
-pub(super) fn top(parent: &HashMap<i64, Option<i64>>, mut id: i64) -> i64 {
-    for _ in 0..=parent.len() {
-        match parent.get(&id) {
-            Some(Some(up)) => id = *up,
-            _ => break,
-        }
-    }
-    id
-}
-
 /// The report over the days `from` through `through`, in `currency`.
 pub async fn read(
     ledger: &Ledger,
@@ -89,10 +79,7 @@ pub async fn read(
     currency: ReportingCurrency,
 ) -> anyhow::Result<SpendingReport> {
     let (first, last) = (from.format(DAY_FORMAT)?, through.format(DAY_FORMAT)?);
-    let categories: Vec<(i64, Option<i64>, String, String)> =
-        sqlx::query_as("SELECT id, parent_id, name_de, name_no FROM category")
-            .fetch_all(ledger.pool())
-            .await?;
+    let categories = crate::category::load(ledger.pool()).await?;
     let proposed_transfers: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM leg JOIN txn ON txn.id = leg.txn_id \
          WHERE {PROPOSED_TRANSFER} AND coalesce(leg.date, txn.date) BETWEEN ?1 AND ?2",
@@ -101,7 +88,7 @@ pub async fn read(
     .bind(&last)
     .fetch_one(ledger.pool())
     .await?;
-    let counted = counted(ledger, from, through, Selection::All, currency).await?;
+    let counted = counted(ledger, &categories, from, through, Selection::All, currency).await?;
 
     // Each category's own total and how much of it is only proposed.
     let mut own: HashMap<i64, (i64, i64)> = HashMap::new();
@@ -123,16 +110,8 @@ pub async fn read(
         }
     }
 
-    let mut children: BTreeMap<Option<i64>, Vec<(i64, String)>> = BTreeMap::new();
-    for (id, parent, name_de, name_no) in categories {
-        let name = match language {
-            Language::German => name_de,
-            Language::Norwegian => name_no,
-        };
-        children.entry(parent).or_default().push((id, name));
-    }
     let (mut income_side, mut spending_side) = (Vec::new(), Vec::new());
-    for total in totals(&children, &own, None, 0) {
+    for total in totals(&categories, &own, language, None) {
         match counted.side_of(total.id) {
             Side::Income => income_side.push(total),
             Side::Spending => spending_side.push(total),
@@ -152,25 +131,19 @@ pub async fn read(
 /// The totals of the categories under `parent`, each with its own, those
 /// with nothing in the period left out, the largest first, then by name.
 fn totals(
-    children: &BTreeMap<Option<i64>, Vec<(i64, String)>>,
+    categories: &Categories,
     own: &HashMap<i64, (i64, i64)>,
+    language: Language,
     parent: Option<i64>,
-    depth: usize,
 ) -> Vec<CategoryTotal> {
-    // Deeper than there are categories only in a loop.
-    if depth > children.values().map(Vec::len).sum::<usize>() {
-        return Vec::new();
-    }
-    let mut totals: Vec<(bool, CategoryTotal)> = children
-        .get(&parent)
-        .into_iter()
-        .flatten()
-        .map(|(id, name)| {
-            let subcategories = totals(children, own, Some(*id), depth + 1);
-            let own = own.get(id).copied();
+    let mut totals: Vec<(bool, CategoryTotal)> = categories
+        .children(parent)
+        .map(|category| {
+            let subcategories = totals(categories, own, language, Some(category.id));
+            let own = own.get(&category.id).copied();
             let total = CategoryTotal {
-                id: *id,
-                name: name.clone(),
+                id: category.id,
+                name: category.name(language.shared()).to_string(),
                 total: own.map_or(0, |own| own.0)
                     + subcategories.iter().map(|c| c.total).sum::<i64>(),
                 proposed: own.map_or(0, |own| own.1)

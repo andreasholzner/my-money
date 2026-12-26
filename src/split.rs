@@ -100,16 +100,13 @@ pub async fn split(
         .change(async |ledger| set(ledger, row_id, &parts).await)
         .await
     {
-        Ok(Ok(parts)) => match crate::category::names(&ledger, language).await {
-            Ok(names) => Json(SplitSet {
+        Ok(Ok(parts)) => match crate::category::load(ledger.pool()).await {
+            Ok(tree) => Json(SplitSet {
                 parts: parts
                     .into_iter()
                     .map(|(category_id, amount, currency, note)| SplitLine {
                         category_id,
-                        category: names
-                            .get(&category_id)
-                            .map(|(name, _)| name.clone())
-                            .unwrap_or_default(),
+                        category: tree.path(category_id, language.shared()),
                         amount,
                         currency,
                         note,
@@ -251,12 +248,9 @@ pub async fn undo(
         .change(async |ledger| undo_split(ledger, row_id).await)
         .await
     {
-        Ok(Ok(category_id)) => match crate::category::names(&ledger, language).await {
-            Ok(names) => Json(CategorySet {
-                name: names
-                    .get(&category_id)
-                    .map(|(name, _)| name.clone())
-                    .unwrap_or_default(),
+        Ok(Ok(category_id)) => match crate::category::load(ledger.pool()).await {
+            Ok(tree) => Json(CategorySet {
+                name: tree.path(category_id, language.shared()),
             })
             .into_response(),
             Err(error) => {
