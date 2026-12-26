@@ -216,6 +216,8 @@ pub fn moving_average(amounts: &[i64]) -> Vec<Option<i64>> {
 }
 
 #[cfg(test)]
+// Amounts in cents, written as whole units and hundredths: 1_234_50.
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
 

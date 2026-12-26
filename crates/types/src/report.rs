@@ -309,6 +309,8 @@ pub fn share(part: i64, whole: i64) -> Option<i64> {
 }
 
 #[cfg(test)]
+// Amounts in cents, written as whole units and hundredths: 1_234_50.
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
 
