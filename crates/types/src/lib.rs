@@ -394,7 +394,9 @@ pub fn category_merge_path(category_id: i64) -> String {
 /// too; not those of its subcategories.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CategoryTree {
+    /// Every category.
     pub categories: Categories,
+    /// How many transactions have a part in each category used, by its id.
     pub transactions: std::collections::BTreeMap<i64, u64>,
 }
 

@@ -76,7 +76,7 @@ pub fn TrendsScreen() -> Element {
     let opened = use_signal(|| None::<Opened>);
     let drilled = use_signal(this_month);
     let selected = use_signal(|| None::<usize>);
-    let nodes = tree
+    let categories = tree
         .read()
         .as_ref()
         .and_then(|tree| tree.as_ref().ok())
@@ -85,7 +85,7 @@ pub fn TrendsScreen() -> Element {
     rsx! {
         h1 { {texts.trends} }
         ReportingCurrencySwitch {}
-        Chooser { nodes }
+        Chooser { categories }
         Step { selected }
         if opened.read().is_none() {
             match &*trends.read() {
@@ -114,18 +114,18 @@ pub fn TrendsScreen() -> Element {
 /// The chosen categories, each removable, and the choice of another while
 /// fewer than six are chosen.
 #[component]
-fn Chooser(nodes: Categories) -> Element {
+fn Chooser(categories: Categories) -> Element {
     let (language, texts) = use_language();
     let choice = use_trend_choice();
     // `Parent › Name`, as the report's transactions name a category.
-    let path = |id: i64| nodes.path(id, language);
+    let path = |id: i64| categories.path(id, language);
     let current = choice();
     // A category deleted since it was chosen is gone from the choice.
     let chosen: Vec<i64> = current
         .categories
         .iter()
         .copied()
-        .filter(|id| nodes.is_empty() || nodes.contains(*id))
+        .filter(|id| categories.is_empty() || categories.contains(*id))
         .collect();
     let full = chosen.len() >= MAX_TREND_CATEGORIES;
     rsx! {
@@ -153,7 +153,7 @@ fn Chooser(nodes: Categories) -> Element {
         }
         if full {
             p { class: "at-most", {texts.at_most_six} }
-        } else if !nodes.is_empty() {
+        } else if !categories.is_empty() {
             select {
                 class: "add-category",
                 aria_label: texts.add_category,
@@ -168,7 +168,7 @@ fn Chooser(nodes: Categories) -> Element {
                     }
                 },
                 option { value: "", selected: true, {texts.add_category} }
-                for (depth, node) in nodes.walk(language) {
+                for (depth, node) in categories.walk(language) {
                     option {
                         key: "{node.id}",
                         value: "{node.id}",

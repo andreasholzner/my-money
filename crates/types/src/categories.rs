@@ -11,10 +11,13 @@ use crate::Language;
 /// One category: where it is and its two names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Category {
+    /// Its id in the ledger.
     pub id: i64,
-    /// `None` at the top.
+    /// The category it is under; `None` at the top.
     pub parent_id: Option<i64>,
+    /// Its own German name.
     pub name_de: String,
+    /// Its own Norwegian name.
     pub name_no: String,
 }
 
@@ -84,11 +87,7 @@ impl Categories {
     /// The category at the top above `id`, or `id` at the top itself;
     /// `None` for no such category.
     pub fn top(&self, id: i64) -> Option<i64> {
-        let mut at = self.by_id.get(&id)?;
-        while let Some(up) = at.parent_id.and_then(|up| self.by_id.get(&up)) {
-            at = up;
-        }
-        Some(at.id)
+        self.up_from(id).last().map(|c| c.id)
     }
 
     /// `id` and every category below it, at every level, each before
@@ -107,14 +106,18 @@ impl Categories {
 
     /// Whether `id` is `of` or one of the categories below it.
     pub fn is_under(&self, id: i64, of: i64) -> bool {
+        self.up_from(id).any(|c| c.id == of)
+    }
+
+    /// The category `id` and each above it, up to the top; none for no
+    /// such category.
+    fn up_from(&self, id: i64) -> impl Iterator<Item = &Category> {
         let mut at = self.by_id.get(&id);
-        while let Some(category) = at {
-            if category.id == of {
-                return true;
-            }
+        std::iter::from_fn(move || {
+            let category = at?;
             at = category.parent_id.and_then(|up| self.by_id.get(&up));
-        }
-        false
+            Some(category)
+        })
     }
 
     /// The categories right under `parent`, `None` for the top, by id.
@@ -148,12 +151,7 @@ impl Categories {
     /// Its names from the top down, in `language`; none for no such
     /// category.
     pub fn names(&self, id: i64, language: Language) -> Vec<&str> {
-        let mut names = Vec::new();
-        let mut at = self.by_id.get(&id);
-        while let Some(category) = at {
-            names.push(category.name(language));
-            at = category.parent_id.and_then(|up| self.by_id.get(&up));
-        }
+        let mut names: Vec<&str> = self.up_from(id).map(|c| c.name(language)).collect();
         names.reverse();
         names
     }
@@ -199,6 +197,11 @@ mod tests {
             tree.path(3, Language::Norwegian),
             "Husholdning › Dagligvarer › Økologisk"
         );
+        assert_eq!(
+            tree.names(3, Language::German),
+            ["Haushalt", "Lebensmittel", "Bio"]
+        );
+        assert_eq!(tree.names(9, Language::Norwegian), Vec::<&str>::new());
         assert_eq!(tree.path(4, Language::German), "Gehalt");
         assert_eq!(tree.path(9, Language::German), "");
     }
