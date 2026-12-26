@@ -33,3 +33,18 @@ statement does to each kind:
 
 `scripts/deploy.sh` rehearses every new migration on a copy of the deployed ledger and refuses the
 deploy if it fails ([docs/deployment.md](docs/deployment.md#deploying-a-change)).
+
+## Clippy stays clean
+
+CI on GitHub runs clippy with warnings as errors, on the host and on wasm, and fails on any
+warning. Before committing, run both and fix what they report, including warnings in code the
+change did not touch (a newer toolchain may add lints):
+
+```sh
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p my-money-types -p my-money-ui --target wasm32-unknown-unknown --locked -- -D warnings
+```
+
+Silence a lint only where the code means what it says, with `#[allow(…)]` on the smallest item
+and a comment saying why, as the tests do for amounts written as units and hundredths
+(`1_234_50`).
