@@ -10,7 +10,7 @@
 //! transfer (US-47), which are only counted. An opening balance and a trade
 //! are no income or spending either.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use axum::{
     Json,
@@ -18,15 +18,17 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{CategoryTotal, ReportQuery, ReportingCurrency, SpendingReport};
+use my_money_types::{CategoryTotal, Guess, ReportQuery, ReportingCurrency, SpendingReport};
 use time::{Date, macros::format_description};
 
 use crate::language::Language;
 use crate::ledger::Ledger;
-use crate::reporting_currency::Converter;
-use crate::split::PROPOSED;
-use crate::transfer::{INCOME_OR_SPENDING, PROPOSED_TRANSFER};
+use crate::split::By;
+use crate::transfer::PROPOSED_TRANSFER;
 
+mod counted;
+pub(crate) use counted::income_tops;
+use counted::{Selection, Side, counted};
 mod transactions;
 pub use transactions::transactions;
 mod trends;
@@ -78,62 +80,6 @@ pub(super) fn top(parent: &HashMap<i64, Option<i64>>, mut id: i64) -> i64 {
     id
 }
 
-/// The top categories that count as income, with everything under them:
-/// those most of whose parts, in `parts` (a category and an amount each),
-/// bring money in. The others count as spending. The beancount export (US-9)
-/// files them so too.
-pub(crate) fn income_tops(
-    parent: &HashMap<i64, Option<i64>>,
-    parts: impl IntoIterator<Item = (i64, i64)>,
-) -> HashSet<i64> {
-    let mut leaning: HashMap<i64, i64> = HashMap::new();
-    for (category, amount) in parts {
-        *leaning.entry(top(parent, category)).or_default() += amount.signum();
-    }
-    leaning
-        .into_iter()
-        .filter(|(_, leaning)| *leaning > 0)
-        .map(|(category, _)| category)
-        .collect()
-}
-
-/// The legs of a transaction without a category that count: neither in a
-/// transfer nor proposed as one, nor derived, an opening balance, on a depot
-/// or of a trade; `?1` and `?2` bind the first and last day. Of each, what
-/// `select` names.
-fn without_category(select: &str) -> String {
-    format!(
-        "SELECT {select} \
-     FROM leg JOIN txn ON txn.id = leg.txn_id JOIN account ON account.id = leg.account_id \
-     WHERE coalesce(leg.date, txn.date) BETWEEN ?1 AND ?2 \
-       AND leg.status IN {INCOME_OR_SPENDING} \
-       AND leg.source NOT IN ('opening', 'derived') \
-       AND NOT account.depot \
-       AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = txn.id) \
-       AND NOT EXISTS (SELECT 1 FROM split WHERE split.txn_id = txn.id)"
-    )
-}
-
-/// Each category's parent, and the top categories that count as income
-/// ([`income_tops`]), decided over all of the ledger's parts.
-pub(super) async fn income_categories(
-    ledger: &Ledger,
-) -> anyhow::Result<(HashMap<i64, Option<i64>>, HashSet<i64>)> {
-    let parent: HashMap<i64, Option<i64>> = sqlx::query_as("SELECT id, parent_id FROM category")
-        .fetch_all(ledger.pool())
-        .await?
-        .into_iter()
-        .collect();
-    // A category the app only proposes is not decided yet, as in the export.
-    let all_parts: Vec<(i64, i64)> = sqlx::query_as(&format!(
-        "SELECT category_id, amount FROM split WHERE NOT ifnull({PROPOSED}, 0)"
-    ))
-    .fetch_all(ledger.pool())
-    .await?;
-    let income = income_tops(&parent, all_parts);
-    Ok((parent, income))
-}
-
 /// The report over the days `from` through `through`, in `currency`.
 pub async fn read(
     ledger: &Ledger,
@@ -147,26 +93,6 @@ pub async fn read(
         sqlx::query_as("SELECT id, parent_id, name_de, name_no FROM category")
             .fetch_all(ledger.pool())
             .await?;
-    let (_, income) = income_categories(ledger).await?;
-
-    // Every part in the period: its category, whether only proposed, its
-    // amount, currency and day.
-    let parts: Vec<(i64, bool, i64, String, String)> = sqlx::query_as(&format!(
-        "SELECT split.category_id, {PROPOSED}, split.amount, split.currency, txn.date \
-         FROM split JOIN txn ON txn.id = split.txn_id \
-         WHERE txn.date BETWEEN ?1 AND ?2"
-    ))
-    .bind(&first)
-    .bind(&last)
-    .fetch_all(ledger.pool())
-    .await?;
-    let without: Vec<(i64, String, String)> = sqlx::query_as(&without_category(
-        "leg.amount, account.currency, coalesce(leg.date, txn.date)",
-    ))
-    .bind(&first)
-    .bind(&last)
-    .fetch_all(ledger.pool())
-    .await?;
     let proposed_transfers: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM leg JOIN txn ON txn.id = leg.txn_id \
          WHERE {PROPOSED_TRANSFER} AND coalesce(leg.date, txn.date) BETWEEN ?1 AND ?2",
@@ -175,47 +101,25 @@ pub async fn read(
     .bind(&last)
     .fetch_one(ledger.pool())
     .await?;
+    let counted = counted(ledger, from, through, Selection::All, currency).await?;
 
-    let mut converter = Converter::new(ledger, currency);
-    let currencies: BTreeSet<&str> = parts
-        .iter()
-        .map(|part| part.3.as_str())
-        .chain(without.iter().map(|leg| leg.1.as_str()))
-        .filter(|code| *code != currency.code())
-        .collect();
-    for code in &currencies {
-        converter.prefetch(code, from, through).await;
-    }
-    let mut missing = BTreeSet::new();
     // Each category's own total and how much of it is only proposed.
     let mut own: HashMap<i64, (i64, i64)> = HashMap::new();
-    for (category, proposed, amount, code, day) in &parts {
-        let Some(amount) = converter
-            .convert(*amount, code, Date::parse(day, DAY_FORMAT)?)
-            .await
-        else {
-            missing.insert(code.clone());
-            continue;
-        };
-        let entry = own.entry(*category).or_default();
-        entry.0 += amount;
-        if *proposed {
-            entry.1 += amount;
-        }
-    }
     let (mut without_in, mut without_out) = (0, 0);
-    for (amount, code, day) in &without {
-        let Some(amount) = converter
-            .convert(*amount, code, Date::parse(day, DAY_FORMAT)?)
-            .await
-        else {
-            missing.insert(code.clone());
+    for amount in &counted.amounts {
+        let Some(converted) = amount.converted else {
             continue;
         };
-        if amount > 0 {
-            without_in += amount;
-        } else {
-            without_out += amount;
+        match (amount.category, amount.side) {
+            (Some(category), _) => {
+                let entry = own.entry(category).or_default();
+                entry.0 += converted;
+                if amount.by == By::App(Guess::Proposed) {
+                    entry.1 += converted;
+                }
+            }
+            (None, Side::Income) => without_in += converted,
+            (None, Side::Spending) => without_out += converted,
         }
     }
 
@@ -229,10 +133,9 @@ pub async fn read(
     }
     let (mut income_side, mut spending_side) = (Vec::new(), Vec::new());
     for total in totals(&children, &own, None, 0) {
-        if income.contains(&total.id) {
-            income_side.push(total);
-        } else {
-            spending_side.push(total);
+        match counted.side_of(total.id) {
+            Side::Income => income_side.push(total),
+            Side::Spending => spending_side.push(total),
         }
     }
     Ok(SpendingReport {
@@ -242,7 +145,7 @@ pub async fn read(
         without_category_in: without_in,
         without_category_out: without_out,
         proposed_transfers: proposed_transfers as u64,
-        missing: missing.into_iter().collect(),
+        missing: counted.missing(),
     })
 }
 
@@ -334,7 +237,7 @@ mod tests {
 
     /// A transaction on `account` of `amount`, split into `parts`, each a
     /// category and its amount, in the account's `currency`.
-    fn txn(
+    pub(super) fn txn(
         date: &str,
         account: usize,
         currency: &str,
@@ -508,58 +411,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_category_most_of_whose_parts_bring_money_in_is_income_even_in_a_period_it_lost() {
-        let app = app(&bank()).await;
-
-        let march = report(&app, "2024-03-01", "2024-03-31", "NOK").await;
-
-        // Zinsen brought money in twice before, so its charge is income's.
-        let zinsen = march.income.iter().find(|c| c.name == "Zinsen").unwrap();
-        assert_eq!(zinsen.total, -5_00);
-        assert!(march.spending.iter().all(|c| c.name != "Zinsen"));
-        assert_eq!(march.total_income(), 30_000_00 - 5_00 + 200_00);
-        assert_eq!(march.total_spending(), 965_00 + 80_00);
-        app.ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn every_amount_is_converted_at_the_rate_of_its_own_day_asked_once_for_the_period() {
-        let bank = bank();
-        let app = app(&bank).await;
-
-        let march = report(&app, "2024-03-01", "2024-03-31", "EUR").await;
-
-        // At 11 kroner a euro until the 11th, at 11.50 from the 12th.
-        assert_eq!(
-            without_ids(march.income),
-            [
-                total("Gehalt", 2_727_27, vec![]),
-                total("Zinsen", -43, vec![])
-            ]
-        );
-        // -500, -200 and +50 kroner at 11, the 10 euros as they are.
-        assert_eq!(
-            without_ids(march.spending),
-            [total(
-                "Haushalt",
-                -87_26,
-                vec![total(
-                    "Lebensmittel",
-                    -78_17,
-                    vec![total("Obst", -9_09, vec![])]
-                )]
-            )]
-        );
-        assert_eq!(march.without_category_in, 17_39);
-        assert_eq!(march.without_category_out, -6_96);
-        assert_eq!(bank.requests(), 1, "one request for the month's rates");
-
-        report(&app, "2024-03-01", "2024-03-31", "EUR").await;
-        assert_eq!(bank.requests(), 1, "the rates are kept");
-        app.ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
     async fn an_amount_whose_rate_cannot_be_fetched_is_left_out_and_its_currency_named() {
         let bank = bank();
         bank.reachable(false);
@@ -568,20 +419,8 @@ mod tests {
         let march = report(&app, "2024-03-01", "2024-03-31", "NOK").await;
 
         // Without the 10 euros.
-        let haushalt = &march.spending[0];
-        assert_eq!(haushalt.total, -850_00);
+        assert_eq!(march.spending[0].total, -850_00);
         assert_eq!(march.missing, ["EUR"]);
-        assert_eq!(march.total_income(), 30_000_00 - 5_00 + 200_00);
-        assert_eq!(
-            bank.requests(),
-            1,
-            "Norges Bank is asked only once it failed"
-        );
-
-        bank.reachable(true);
-        let march = report(&app, "2024-03-01", "2024-03-31", "NOK").await;
-        assert_eq!(march.spending[0].total, -965_00);
-        assert_eq!(march.missing, Vec::<String>::new());
         app.ledger.close().await.unwrap();
     }
 
@@ -740,6 +579,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_money_in_without_a_category_misses_no_rate_of_the_money_out() {
+        let bank = bank();
+        bank.reachable(false);
+        let mut history = history();
+        history
+            .transactions
+            .push(txn("2024-03-20", N26, "EUR", -10_00, &[]));
+        let app = test_app::app_with_rates(&history, ExchangeRates::new(bank.clone())).await;
+        app.ledger.change(async |_| Ok(())).await.unwrap();
+        let without = async |direction: &str| {
+            transactions(
+                &app,
+                "2024-03-01",
+                "2024-03-31",
+                "NOK",
+                &format!("&direction={direction}"),
+            )
+            .await
+        };
+
+        let (money_in, money_out) = (without("in").await, without("out").await);
+
+        assert_eq!(money_in.missing, Vec::<String>::new());
+        assert_eq!(money_out.missing, ["EUR"]);
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_categorys_own_transactions_leave_out_those_of_its_subcategories() {
         let app = app(&bank()).await;
         let haushalt = category_id(&app, "Haushalt").await;
@@ -848,7 +715,7 @@ mod tests {
         app.ledger.close().await.unwrap();
     }
 
-    mod imported {
+    pub(super) mod imported {
         use super::*;
         use crate::test_app::{changed_all, sample};
 
@@ -866,7 +733,7 @@ mod tests {
         /// proposed (US-38, US-39), and its 10,000 kroner out on the 17th
         /// proposed as a transfer to two savings accounts, as both had
         /// 10,000 kroner in (US-47).
-        async fn app() -> App {
+        pub(in crate::report) async fn app() -> App {
             let mut accounts = test_app::accounts();
             accounts.push(test_app::account(
                 "DNB Sparekonto",
@@ -968,21 +835,6 @@ mod tests {
             let report = report(&app, "2025-01-01", "2025-01-31", "NOK").await;
             let strom = report.spending.iter().find(|c| c.name == "Strom").unwrap();
             assert_eq!(power_after.total, strom.total);
-            app.ledger.close().await.unwrap();
-        }
-
-        #[tokio::test]
-        async fn a_part_only_proposed_does_not_decide_a_categorys_side_as_in_the_export() {
-            let app = app().await;
-
-            let january = report(&app, "2025-01-01", "2025-01-31", "NOK").await;
-
-            let other = january
-                .spending
-                .iter()
-                .find(|c| c.name == "Sonstiges")
-                .expect("Sonstiges on the spending side");
-            assert_eq!((other.total, other.proposed), (42_683_21, 42_683_21));
             app.ledger.close().await.unwrap();
         }
 

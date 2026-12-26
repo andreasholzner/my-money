@@ -15,14 +15,14 @@ use my_money_types::{
     MAX_TREND_CATEGORIES, ReportPeriod, ReportingCurrency, Trend, TrendChoice, TrendQuery,
     TrendStep, Trends,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use time::Date;
 
-use super::{DAY_FORMAT, income_categories, top, transactions::with_subcategories};
+use super::counted::{Selection, Side, counted};
+use super::{DAY_FORMAT, transactions::with_subcategories};
 use crate::auth;
 use crate::language::Language;
 use crate::ledger::Ledger;
-use crate::reporting_currency::Converter;
 
 /// The cookie that keeps the device's [`TrendChoice`].
 pub const COOKIE_NAME: &str = "my_money_trend_choice";
@@ -79,10 +79,6 @@ pub async fn trends(
     }
 }
 
-/// A part of a transaction in a chosen category: its amount, currency and
-/// booking date.
-type Part = (i64, String, String);
-
 /// The index of the period of the day `date` (`YYYY-MM-DD`) among periods
 /// `by` that start with the one of `first`.
 fn index(by: TrendStep, first: &ReportPeriod, date: &str) -> Option<usize> {
@@ -116,65 +112,55 @@ async fn read(
     let periods = by.periods(&first, &last);
     // The last month or year whole, as its transactions open (US-51).
     let last = periods.last().map_or(last, ReportPeriod::through);
-    let (parent, income) = income_categories(ledger).await?;
     let names = crate::category::names(ledger, language).await?;
 
-    // Each chosen category's parts: amount, currency and day.
-    let mut chosen: Vec<(i64, Vec<Part>)> = Vec::new();
+    // Each chosen category with everything under it; one may be under
+    // another, so an amount may count in both.
+    let mut chosen: Vec<(i64, HashSet<i64>)> = Vec::new();
     for &id in ids {
-        let Some(categories) = with_subcategories(ledger, id, false).await? else {
-            continue;
-        };
-        let parts = sqlx::query_as(
-            "SELECT split.amount, split.currency, txn.date \
-             FROM split JOIN txn ON txn.id = split.txn_id \
-             WHERE txn.date BETWEEN ?1 AND ?2 \
-               AND split.category_id IN (SELECT value FROM json_each(?3))",
-        )
-        .bind(&first)
-        .bind(&last)
-        .bind(serde_json::to_string(&categories)?)
-        .fetch_all(ledger.pool())
-        .await?;
-        chosen.push((id, parts));
-    }
-
-    let mut converter = Converter::new(ledger, currency);
-    let currencies: BTreeSet<&str> = chosen
-        .iter()
-        .flat_map(|(_, parts)| parts.iter().map(|part| part.1.as_str()))
-        .filter(|code| *code != currency.code())
-        .collect();
-    if let Ok(from) = Date::parse(&first, DAY_FORMAT) {
-        let through = Date::parse(&last, DAY_FORMAT)?;
-        for code in &currencies {
-            converter.prefetch(code, from, through).await;
+        if let Some(categories) = with_subcategories(ledger, id, false).await? {
+            chosen.push((id, categories.into_iter().collect()));
         }
     }
-    let mut missing = BTreeSet::new();
+    let all: BTreeSet<i64> = chosen
+        .iter()
+        .flat_map(|(_, under)| under)
+        .copied()
+        .collect();
+    let all: Vec<i64> = all.into_iter().collect();
+    let counted = counted(
+        ledger,
+        Date::parse(&first, DAY_FORMAT)?,
+        Date::parse(&last, DAY_FORMAT)?,
+        Selection::Categories(&all),
+        currency,
+    )
+    .await?;
+
     let mut trends = Vec::new();
-    for (id, parts) in &chosen {
+    for (id, under) in &chosen {
         let mut trend = Trend {
             id: *id,
             name: names
                 .get(id)
                 .map(|(name, _)| name.clone())
                 .unwrap_or_default(),
-            income: income.contains(&top(&parent, *id)),
+            income: counted.side_of(*id) == Side::Income,
             amounts: vec![0; periods.len()],
         };
         let sign = trend.sign();
-        for (amount, code, day) in parts {
-            let Some(converted) = converter
-                .convert(*amount, code, Date::parse(day, DAY_FORMAT)?)
-                .await
-            else {
-                missing.insert(code.clone());
+        let in_it = counted
+            .amounts
+            .iter()
+            .filter(|amount| amount.category.is_some_and(|c| under.contains(&c)));
+        for amount in in_it {
+            let Some(converted) = amount.converted else {
                 continue;
             };
+            let day = amount.day.format(DAY_FORMAT)?;
             let at = periods
                 .first()
-                .and_then(|first| index(by, first, day))
+                .and_then(|first| index(by, first, &day))
                 .and_then(|at| trend.amounts.get_mut(at));
             if let Some(at) = at {
                 *at += sign * converted;
@@ -187,7 +173,7 @@ async fn read(
         by,
         periods,
         trends,
-        missing: missing.into_iter().collect(),
+        missing: counted.missing(),
     })
 }
 
@@ -323,21 +309,6 @@ mod tests {
             found.trends[0].amounts.last().copied(),
             Some(-march.spending[0].subcategories[0].total)
         );
-        app.ledger.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn an_amount_whose_rate_cannot_be_fetched_is_left_out_and_its_currency_named() {
-        let bank = bank();
-        bank.reachable(false);
-        let app = app(&bank).await;
-        let food = category_id(&app, "Lebensmittel").await;
-
-        let found = trends(&app, &[food], "month", "2024-03-31", "NOK").await;
-
-        // Without the 10 euros of 12 March.
-        assert_eq!(found.trends[0].amounts.last().copied(), Some(750_00));
-        assert_eq!(found.missing, ["EUR"]);
         app.ledger.close().await.unwrap();
     }
 

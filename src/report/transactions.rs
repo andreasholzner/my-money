@@ -17,10 +17,12 @@ use my_money_types::{
 };
 use time::Date;
 
-use super::{DAY_FORMAT, days, without_category};
+use anyhow::Context as _;
+
+use super::counted::{Selection, Side, counted};
+use super::{DAY_FORMAT, days};
 use crate::language::Language;
 use crate::ledger::Ledger;
-use crate::reporting_currency::Converter;
 use crate::split::By;
 
 /// GET [`my_money_types::REPORT_TRANSACTIONS_PATH`], the categories named
@@ -62,15 +64,10 @@ enum Total {
     Without(Direction),
 }
 
-/// A part or a leg behind the total, with its transaction's row.
+/// The row a counted amount is shown on: its account, the amount of the
+/// transaction there, its statement text and its payee.
 #[derive(sqlx::FromRow)]
-struct Behind {
-    txn_id: i64,
-    category_id: Option<i64>,
-    origin: Option<String>,
-    amount: i64,
-    currency: String,
-    date: String,
+struct Row {
     row_id: i64,
     account_id: i64,
     account_name: String,
@@ -128,60 +125,37 @@ async fn read(
     currency: my_money_types::ReportingCurrency,
     total: Total,
 ) -> anyhow::Result<Option<ReportTransactions>> {
-    let (first, last) = (from.format(DAY_FORMAT)?, through.format(DAY_FORMAT)?);
-    // A transaction's row: on an account the owner browses, not a depot.
-    const ROW: &str = "(SELECT row.id FROM leg AS row \
-         JOIN account AS on_account ON on_account.id = row.account_id \
-         WHERE row.txn_id = txn.id ORDER BY on_account.depot, row.id LIMIT 1)";
-    let found: Vec<Behind> = match total {
+    let mut counted = match total {
         Total::Category { category, own } => {
             let Some(categories) = with_subcategories(ledger, category, own).await? else {
                 return Ok(None);
             };
-            sqlx::query_as(&format!(
-                "SELECT txn.id AS txn_id, split.category_id, split.origin, split.amount, \
-                        split.currency, txn.date, leg.id AS row_id, leg.account_id, \
-                        account.name AS account_name, leg.amount AS transaction_amount, \
-                        leg.statement_text, payee.name AS payee \
-                 FROM split JOIN txn ON txn.id = split.txn_id \
-                 JOIN leg ON leg.id = {ROW} \
-                 JOIN account ON account.id = leg.account_id \
-                 LEFT JOIN payee ON payee.id = txn.payee_id \
-                 WHERE txn.date BETWEEN ?1 AND ?2 \
-                   AND split.category_id IN (SELECT value FROM json_each(?3)) \
-                 ORDER BY txn.date DESC, txn.id DESC, split.id"
-            ))
-            .bind(&first)
-            .bind(&last)
-            .bind(serde_json::to_string(&categories)?)
-            .fetch_all(ledger.pool())
+            counted(
+                ledger,
+                from,
+                through,
+                Selection::Categories(&categories),
+                currency,
+            )
             .await?
         }
         Total::Without(direction) => {
-            let found: Vec<Behind> = sqlx::query_as(&format!(
-                "{} ORDER BY coalesce(leg.date, txn.date) DESC, txn.id DESC, leg.id DESC",
-                without_category(
-                    "txn.id AS txn_id, NULL AS category_id, NULL AS origin, leg.amount, \
-                     account.currency, coalesce(leg.date, txn.date) AS date, \
-                     leg.id AS row_id, leg.account_id, account.name AS account_name, \
-                     leg.amount AS transaction_amount, leg.statement_text, \
-                     (SELECT name FROM payee WHERE payee.id = txn.payee_id) AS payee"
-                )
-            ))
-            .bind(&first)
-            .bind(&last)
-            .fetch_all(ledger.pool())
-            .await?;
+            let mut counted = counted(ledger, from, through, Selection::Without, currency).await?;
             // On the side the report counts it on.
-            found
-                .into_iter()
-                .filter(|leg| match direction {
-                    Direction::In => leg.amount > 0,
-                    Direction::Out => leg.amount <= 0,
-                })
-                .collect()
+            let side = match direction {
+                Direction::In => Side::Income,
+                Direction::Out => Side::Spending,
+            };
+            counted.amounts.retain(|amount| amount.side == side);
+            counted
         }
     };
+    // A part of a transaction without a leg has no row to show it on.
+    counted.amounts.retain(|amount| amount.row_id.is_some());
+    let missing = counted.missing();
+    let mut amounts = counted.amounts;
+    // The newest first, a transaction's parts in their order.
+    amounts.sort_by_key(|amount| std::cmp::Reverse((amount.day, amount.txn_id)));
 
     let names = crate::category::names(ledger, language).await?;
     let name = |id: i64| {
@@ -190,7 +164,21 @@ async fn read(
             .map(|(name, _)| name.clone())
             .unwrap_or_default()
     };
-    let txn_ids: BTreeSet<i64> = found.iter().map(|found| found.txn_id).collect();
+    let row_ids: BTreeSet<i64> = amounts.iter().filter_map(|amount| amount.row_id).collect();
+    let rows: HashMap<i64, Row> = sqlx::query_as::<_, Row>(
+        "SELECT leg.id AS row_id, leg.account_id, account.name AS account_name, \
+                leg.amount AS transaction_amount, leg.statement_text, payee.name AS payee \
+         FROM leg JOIN account ON account.id = leg.account_id \
+         JOIN txn ON txn.id = leg.txn_id LEFT JOIN payee ON payee.id = txn.payee_id \
+         WHERE leg.id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(&row_ids)?)
+    .fetch_all(ledger.pool())
+    .await?
+    .into_iter()
+    .map(|row| (row.row_id, row))
+    .collect();
+    let txn_ids: BTreeSet<i64> = amounts.iter().map(|amount| amount.txn_id).collect();
     let parts: Vec<Part> = sqlx::query_as(
         "SELECT txn_id, category_id, amount, currency, note FROM split \
          WHERE txn_id IN (SELECT value FROM json_each(?)) ORDER BY id",
@@ -198,18 +186,8 @@ async fn read(
     .bind(serde_json::to_string(&txn_ids)?)
     .fetch_all(ledger.pool())
     .await?;
-    let rows: Vec<i64> = found.iter().map(|found| found.row_id).collect();
-    let may = crate::transfer::may_of_legs(ledger.pool(), &rows).await?;
-
-    let mut converter = Converter::new(ledger, currency);
-    let currencies: BTreeSet<&str> = found
-        .iter()
-        .map(|found| found.currency.as_str())
-        .filter(|code| *code != currency.code())
-        .collect();
-    for code in &currencies {
-        converter.prefetch(code, from, through).await;
-    }
+    let row_list: Vec<i64> = row_ids.into_iter().collect();
+    let may = crate::transfer::may_of_legs(ledger.pool(), &row_list).await?;
     let mut splits: HashMap<i64, Vec<SplitLine>> = HashMap::new();
     for part in parts {
         splits.entry(part.txn_id).or_default().push(SplitLine {
@@ -221,49 +199,37 @@ async fn read(
         });
     }
 
-    let (mut total, mut missing, mut lines) = (0, BTreeSet::new(), Vec::new());
-    for found in found {
-        let converted = converter
-            .convert(
-                found.amount,
-                &found.currency,
-                Date::parse(&found.date, DAY_FORMAT)?,
-            )
-            .await;
-        match converted {
-            Some(amount) => total += amount,
-            None => {
-                missing.insert(found.currency.clone());
-            }
-        }
-        let category_guess = match By::of(found.origin.as_deref()) {
+    let mut lines = Vec::with_capacity(amounts.len());
+    for amount in amounts {
+        let row_id = amount.row_id.context("a counted amount without a row")?;
+        let row = rows
+            .get(&row_id)
+            .context("a counted amount's row is gone")?;
+        let category_guess = match amount.by {
             By::App(guess) => Some(guess),
             By::Owner | By::KMyMoney => None,
         };
         lines.push(ReportLine {
-            row_id: found.row_id,
-            account_id: found.account_id,
-            account_name: found.account_name,
-            date: found.date,
-            payee: found.payee,
-            statement_text: found.statement_text,
-            category: found.category_id.map(name),
-            category_guess: found.category_id.and(category_guess),
-            amount: found.amount,
-            currency: found.currency,
-            converted,
-            transaction_amount: found.transaction_amount,
-            splits: splits.get(&found.txn_id).cloned().unwrap_or_default(),
-            may: may
-                .get(&found.row_id)
-                .map(|(_, may)| *may)
-                .unwrap_or_default(),
+            row_id,
+            account_id: row.account_id,
+            account_name: row.account_name.clone(),
+            date: amount.day.format(DAY_FORMAT)?,
+            payee: row.payee.clone(),
+            statement_text: row.statement_text.clone(),
+            category: amount.category.map(name),
+            category_guess: amount.category.and(category_guess),
+            amount: amount.amount,
+            currency: amount.currency,
+            converted: amount.converted,
+            transaction_amount: row.transaction_amount,
+            splits: splits.get(&amount.txn_id).cloned().unwrap_or_default(),
+            may: may.get(&row_id).map(|(_, may)| *may).unwrap_or_default(),
         });
     }
     Ok(Some(ReportTransactions {
         currency,
+        total: lines.iter().filter_map(|line| line.converted).sum(),
         lines,
-        total,
-        missing: missing.into_iter().collect(),
+        missing,
     }))
 }
