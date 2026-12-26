@@ -77,6 +77,14 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             my_money_types::ACCOUNT_NUMBER_ROUTE,
             put(account_number::correct),
         )
+        .route(
+            my_money_types::ACCOUNT_NAME_ROUTE,
+            put(crate::account_page::rename),
+        )
+        .route(
+            my_money_types::ACCOUNT_DEPOT_ROUTE,
+            put(crate::account_page::choose_depot),
+        )
         .route(backup::LEDGER_PATH, get(backup::ledger_snapshot))
         .route(backup::BEANCOUNT_PATH, get(backup::beancount))
         .route(backup::DOCUMENTS_PATH, get(backup::documents))

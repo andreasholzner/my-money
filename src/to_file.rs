@@ -7,9 +7,14 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use my_money_types::{AccountChoice, AccountNumber, DocumentToFile, FileAs, FilingProblem, ToFile};
+use std::collections::{HashMap, hash_map::Entry};
 
-use crate::account_number::{NewAccount, NotMade};
+use my_money_types::{
+    AccountChoice, AccountNumber, DocumentToFile, FileAs, FilingProblem, NewAccountDetails,
+    NumberProblem, Proposed, ProposedAccounts, ToFile,
+};
+
+use crate::account_number::{NewAccount, NotMade, account_of, belongs, depot_of, plain};
 use crate::archive;
 use crate::ledger::{Changing, Ledger};
 use crate::recognition;
@@ -172,65 +177,278 @@ async fn file_as_in(
         FileAs::UnderAccount { account } if !filed && document.is_read_statement() => {
             under_account(ledger, &document, &accounts, &account).await
         }
-        FileAs::NewAccount { name } if !filed && document.is_read_statement() => {
-            new_account(ledger, &document, name.trim()).await
+        FileAs::NewAccount { account, depot } if !filed && document.is_read_statement() => {
+            new_accounts(ledger, &document, account, depot).await
         }
         _ => Ok(Err(FilingProblem::Invalid.into())),
     }
 }
 
-/// Files a statement whose number belongs to no account under a new account
-/// named `name`, with the statement's bank, currency, number and IBAN, which
-/// starts at the opening balance of its first statement, on the day before
-/// that one's period: its statements are then filed, and imported, like any
-/// account's.
-async fn new_account(
+/// Files a statement whose accounts the ledger does not have under the
+/// accounts proposed for it (US-92), as the owner changed them: a new
+/// account starts at the opening balance given, on the day before its first
+/// statement's period, a depot is linked to its cash account; one proposed
+/// that the ledger has is taken as it is, and a depot it has is linked to
+/// the new cash account if it has none. Refused, making neither, if either
+/// cannot be made, or if the statement would not be filed under it: its
+/// statements are then filed, and imported, like any account's.
+async fn new_accounts(
     ledger: &Changing<'_>,
     document: &archive::Document,
-    name: &str,
+    account: Option<NewAccountDetails>,
+    depot: Option<NewAccountDetails>,
 ) -> anyhow::Result<Result<(), NotFiled>> {
-    if name.is_empty() {
+    let accounts = crate::account_number::accounts(ledger).await?;
+    let number = document.number.as_deref().unwrap_or_default();
+    let iban = document.iban.as_deref().unwrap_or_default();
+    let existing = account_of(&accounts, number, iban, true).map(|a| a.id);
+    let existing_depot = document
+        .depot_number
+        .as_deref()
+        .map(|number| depot_of(&accounts, number).map(|depot| depot.id));
+    // Each proposed account given as new is one the ledger lacks, and
+    // each one it lacks is given.
+    let fits = existing.is_some() == account.is_none()
+        && matches!(
+            (existing_depot, &depot),
+            (None, None) | (Some(Some(_)), None) | (Some(None), Some(_))
+        );
+    if !fits {
         return Ok(Err(FilingProblem::Invalid.into()));
     }
     let first = archive::first_waiting_like(ledger, document)
         .await?
         .map(|placed| placed.document)
         .ok_or_else(|| anyhow::anyhow!("the statement {} waits no more", document.id))?;
-    // Read again: the ledger keeps only how a statement is filed.
-    let pdf = tokio::fs::read(ledger.archive_dir().join(&first.path)).await?;
-    let read = tokio::task::spawn_blocking(move || recognition::recognize_statement(&pdf)).await?;
-    let Some(opening) = read.and_then(|statement| statement.opening) else {
-        return Ok(Err(FilingProblem::NoOpeningBalance.into()));
+    let account = match &account {
+        Some(details) => match given(details, &first, false)? {
+            Ok(given) if belongs(&given.number, &given.iban, number, iban) => Some(given),
+            Ok(_) => return Ok(Err(FilingProblem::NotItsNumber.into())),
+            Err(problem) => return Ok(Err(problem.into())),
+        },
+        None => None,
     };
-    // An account's first statement starts from nothing, and has no start.
-    let day_before = match &first.period_start {
-        Some(start) => {
-            let format = time::macros::format_description!("[year]-[month]-[day]");
-            Some(
-                time::Date::parse(start, &format)?
-                    .previous_day()
-                    .ok_or_else(|| anyhow::anyhow!("{start} has no day before"))?
-                    .format(&format)?,
-            )
+    let depot = match &depot {
+        Some(details) => {
+            let printed = document.depot_number.as_deref().unwrap_or_default();
+            match given(details, &first, true)? {
+                Ok(given) if given.number.as_deref().map(plain) == Some(plain(printed)) => {
+                    Some(given)
+                }
+                Ok(_) => return Ok(Err(FilingProblem::NotItsNumber.into())),
+                Err(problem) => return Ok(Err(problem.into())),
+            }
         }
         None => None,
     };
-    let new = NewAccount {
-        name,
-        bank: document.bank.as_deref(),
-        currency: &opening.currency,
-        number: document.number.as_deref(),
-        // Empty for a statement that prints none (US-79).
-        iban: document.iban.as_deref().filter(|iban| !iban.is_empty()),
-        opening: day_before.as_deref().map(|day| (day, opening.amount)),
+    fn as_new(given: &Given, depot: bool) -> NewAccount<'_> {
+        NewAccount {
+            name: &given.name,
+            depot,
+            cash_account: None,
+            bank: Some(&given.bank),
+            currency: &given.currency,
+            number: given.number.as_deref(),
+            iban: if depot { None } else { given.iban.as_deref() },
+            opening: if depot {
+                None
+            } else {
+                given
+                    .opening
+                    .as_ref()
+                    .map(|(day, amount)| (day.as_str(), *amount))
+            },
+        }
+    }
+    // Both checked before either is made.
+    if let (Some(account), Some(depot)) = (&account, &depot)
+        && account.name == depot.name
+    {
+        return Ok(Err(FilingProblem::NameTaken.into()));
+    }
+    for (given, is_depot) in [(&account, false), (&depot, true)] {
+        if let Some(given) = given
+            && let Err(not_made) = crate::account_number::check(&accounts, &as_new(given, is_depot))
+        {
+            return Ok(Err(not_made.into()));
+        }
+    }
+    let cash_account = match &account {
+        Some(given) => match crate::account_number::make(ledger, as_new(given, false)).await? {
+            Ok(id) => id,
+            Err(not_made) => return Ok(Err(not_made.into())),
+        },
+        None => existing.ok_or_else(|| anyhow::anyhow!("no account to file under"))?,
     };
-    Ok(crate::account_number::make(ledger, new)
-        .await?
-        .map(|_| ())
-        .map_err(|not_made| match not_made {
-            NotMade::NameTaken => FilingProblem::NameTaken.into(),
-            NotMade::Problem(_) => FilingProblem::Invalid.into(),
-        }))
+    match (&depot, existing_depot.flatten()) {
+        (Some(given), _) => {
+            let new = NewAccount {
+                cash_account: Some(cash_account),
+                ..as_new(given, true)
+            };
+            if let Err(not_made) = crate::account_number::make(ledger, new).await? {
+                return Ok(Err(not_made.into()));
+            }
+        }
+        (None, Some(depot)) => {
+            sqlx::query(
+                "UPDATE account SET cash_account_id = ? WHERE id = ? AND cash_account_id IS NULL",
+            )
+            .bind(cash_account)
+            .bind(depot)
+            .execute(ledger.pool())
+            .await?;
+        }
+        (None, None) => {}
+    }
+    Ok(Ok(()))
+}
+
+impl From<NotMade> for NotFiled {
+    fn from(not_made: NotMade) -> NotFiled {
+        NotFiled::Problem(match not_made {
+            NotMade::NameTaken => FilingProblem::NameTaken,
+            NotMade::Problem(NumberProblem::Taken { account }) => {
+                FilingProblem::NumberTaken { account }
+            }
+        })
+    }
+}
+
+/// A new account as the owner gave it, trimmed, an empty number as none,
+/// with the day its opening balance is booked on.
+struct Given {
+    name: String,
+    bank: String,
+    currency: String,
+    number: Option<String>,
+    iban: Option<String>,
+    /// The day before its first statement's period, and the balance then;
+    /// an account's first statement starts from nothing, and has no start.
+    opening: Option<(String, i64)>,
+}
+
+/// `details` as given for an account, or a `depot`, whose first statement
+/// is `first`; refused without a name, a bank or a currency, or without the
+/// opening balance an account needs whose first statement has a start. A
+/// depot holds no money, and has none.
+fn given(
+    details: &NewAccountDetails,
+    first: &archive::Document,
+    depot: bool,
+) -> anyhow::Result<Result<Given, FilingProblem>> {
+    let trimmed = |text: &str| text.trim().to_string();
+    let optional = |text: &Option<String>| {
+        text.as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(String::from)
+    };
+    let (name, bank, currency) = (
+        trimmed(&details.name),
+        trimmed(&details.bank),
+        trimmed(&details.currency).to_uppercase(),
+    );
+    if name.is_empty() || bank.is_empty() || currency.is_empty() {
+        return Ok(Err(FilingProblem::Invalid));
+    }
+    let opening = match &first.period_start {
+        Some(_) if depot => None,
+        Some(start) => {
+            let Some(amount) = details.opening else {
+                return Ok(Err(FilingProblem::NoOpeningBalance));
+            };
+            let format = time::macros::format_description!("[year]-[month]-[day]");
+            let day = time::Date::parse(start, &format)?
+                .previous_day()
+                .ok_or_else(|| anyhow::anyhow!("{start} has no day before"))?
+                .format(&format)?;
+            Some((day, amount))
+        }
+        None => None,
+    };
+    Ok(Ok(Given {
+        name,
+        bank,
+        currency,
+        number: optional(&details.number),
+        iban: optional(&details.iban).map(|iban| plain(&iban)),
+        opening,
+    }))
+}
+
+/// The accounts proposed for the statement `document`, which waits in the
+/// list to file, its account's earliest and latest waiting statements read
+/// as `first` and `latest` (US-92): its account, unless the ledger has it,
+/// starting at the first's opening balance, named by the bank and the
+/// latest's name for it, or the bank alone, and by its number too if
+/// another account has that name; and the depot it names, if any, named the
+/// same way.
+fn propose(
+    document: &archive::Document,
+    first: Option<&recognition::Statement>,
+    latest: Option<&recognition::Statement>,
+    accounts: &[crate::account_number::Account],
+) -> ProposedAccounts {
+    let bank = document.bank.clone().unwrap_or_default();
+    let number = document.number.clone().unwrap_or_default();
+    let iban = document.iban.clone().filter(|iban| !iban.is_empty());
+    let name = |own: Option<&str>, fallback: Option<&str>, number: &str| {
+        let name = match own.or(fallback) {
+            Some(own) => format!("{bank} {own}"),
+            None => bank.clone(),
+        };
+        if accounts.iter().any(|account| account.name == name) {
+            format!("{name} {number}")
+        } else {
+            name
+        }
+    };
+    let opening = first.and_then(|first| first.opening.as_ref());
+    let currency = opening
+        .map(|money| money.currency.clone())
+        .unwrap_or_default();
+    let account = match account_of(accounts, &number, iban.as_deref().unwrap_or_default(), true) {
+        Some(account) => Proposed::Existing {
+            name: account.name.clone(),
+        },
+        None => Proposed::New(NewAccountDetails {
+            name: name(
+                latest.and_then(|latest| latest.account_name.as_deref()),
+                None,
+                &number,
+            ),
+            bank: bank.clone(),
+            // A statement that prints only the IBAN (N26) gives it as its
+            // number too.
+            number: Some(number.clone()).filter(|number| Some(number) != iban.as_ref()),
+            iban: iban.clone(),
+            currency: currency.clone(),
+            opening: opening.map(|money| money.amount),
+        }),
+    };
+    let depot = document.depot_number.as_deref().map(|depot_number| {
+        match depot_of(accounts, depot_number) {
+            Some(depot) => Proposed::Existing {
+                name: depot.name.clone(),
+            },
+            None => Proposed::New(NewAccountDetails {
+                name: name(
+                    latest
+                        .and_then(|latest| latest.depot.as_ref())
+                        .and_then(|depot| depot.name.as_deref()),
+                    Some("Depot"),
+                    depot_number,
+                ),
+                bank: bank.clone(),
+                number: Some(depot_number.to_string()),
+                iban: None,
+                currency: currency.clone(),
+                opening: None,
+            }),
+        }
+    });
+    ProposedAccounts { account, depot }
 }
 
 /// Files a statement whose number belongs to no account under the account
@@ -248,6 +466,14 @@ async fn under_account(
     else {
         return Ok(Err(FilingProblem::Invalid.into()));
     };
+    // It would wait still, for the depot it names (US-92).
+    if document
+        .depot_number
+        .as_deref()
+        .is_some_and(|number| depot_of(accounts, number).is_none())
+    {
+        return Ok(Err(FilingProblem::Invalid.into()));
+    }
     // Given as the account page gives it: a number another account has is
     // refused there as here.
     let number = AccountNumber {
@@ -259,25 +485,54 @@ async fn under_account(
         .map_err(|_| FilingProblem::Invalid.into()))
 }
 
-/// The documents waiting, oldest upload first, with the banks of the
-/// ledger's accounts and documents, those sent back to the list too (US-22), and every account but the
-/// depots, by name.
+/// The statement `document` is, read again: the ledger keeps only how a
+/// statement is filed.
+async fn read_statement(
+    ledger: &Ledger,
+    document: &archive::Document,
+) -> anyhow::Result<Option<recognition::Statement>> {
+    let pdf = tokio::fs::read(ledger.archive_dir().join(&document.path)).await?;
+    Ok(tokio::task::spawn_blocking(move || recognition::recognize_statement(&pdf)).await?)
+}
+
+/// The documents waiting, oldest upload first, each statement with the
+/// accounts proposed for it (US-92), with the banks of the ledger's
+/// accounts and documents, those sent back to the list too (US-22), and
+/// every account but the depots, by name.
 async fn read_list(ledger: &Ledger) -> anyhow::Result<ToFile> {
-    let documents = archive::to_file(ledger)
-        .await?
-        .into_iter()
-        .filter_map(|placed| match placed.place {
-            archive::Where::ToFile { read, was } => Some(DocumentToFile {
-                id: placed.document.id,
-                file: placed.document.uploaded_name,
-                uploaded_at: placed.document.uploaded_at,
-                read,
-                was,
-            }),
-            archive::Where::Filed { .. } => None,
-        })
-        .collect();
+    let waiting = archive::to_file(ledger).await?;
     let accounts = crate::account_number::accounts(ledger).await?;
+    // Each account's earliest and latest statements, read once for all of
+    // them.
+    let mut read_ones: HashMap<i64, Option<recognition::Statement>> = HashMap::new();
+    let mut documents = Vec::with_capacity(waiting.len());
+    for placed in &waiting {
+        let archive::Where::ToFile { read, was } = &placed.place else {
+            continue;
+        };
+        let document = &placed.document;
+        let proposed = if document.is_read_statement() {
+            let like = archive::waiting_like(&waiting, document);
+            let ends = [like.first(), like.last()].map(|end| end.map_or(document, |p| &p.document));
+            for end in ends {
+                if let Entry::Vacant(vacant) = read_ones.entry(end.id) {
+                    vacant.insert(read_statement(ledger, end).await?);
+                }
+            }
+            let [first, latest] = ends.map(|end| read_ones[&end.id].as_ref());
+            Some(propose(document, first, latest, &accounts))
+        } else {
+            None
+        };
+        documents.push(DocumentToFile {
+            id: document.id,
+            file: document.uploaded_name.clone(),
+            uploaded_at: document.uploaded_at.clone(),
+            read: read.clone(),
+            was: was.clone(),
+            proposed,
+        });
+    }
     let mut banks: Vec<String> = accounts
         .iter()
         .filter_map(|account| account.bank.clone())
@@ -309,8 +564,8 @@ mod tests {
     use crate::test_app::*;
     use axum::http::{StatusCode, header};
     use my_money_types::{
-        AccountChoice, DocumentType, Filing, FilingProblem, Kind, Outcome, Period, Place,
-        ReadDocument, TO_FILE_PATH, ToFile,
+        AccountChoice, DocumentType, Filing, FilingProblem, Kind, NewAccountDetails, Outcome,
+        Period, Place, Proposed, ProposedAccounts, ReadDocument, TO_FILE_PATH, ToFile,
     };
 
     /// The accounts without DKB's number, so its statements wait to be
@@ -758,12 +1013,15 @@ mod tests {
         });
         assert_eq!(file(&app, letter, by_hand).await.0, StatusCode::NO_CONTENT);
 
-        // Accounts are renamed by no screen yet.
-        sqlx::query("UPDATE account SET name = 'Brukskonto' WHERE name = 'DNB brukskonto'")
-            .execute(app.ledger.pool())
-            .await
-            .unwrap();
-        app.ledger.change(async |_| Ok(())).await.unwrap();
+        let id = account(&app, "DNB brukskonto").await.id;
+        let renamed = request(
+            &app,
+            "PUT",
+            &my_money_types::account_name_path(id),
+            Some(&serde_json::json!({"name": "Brukskonto"})),
+        )
+        .await;
+        assert_eq!(renamed.status(), StatusCode::NO_CONTENT);
 
         assert_eq!(archive(&app).await, vec!["DNB/12345678903/2025-02-20.pdf"]);
         let filed: my_money_types::Archive = get_json(&app, my_money_types::ARCHIVE_PATH).await;
@@ -774,7 +1032,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_account_made_from_a_statement_starts_at_the_opening_balance_of_its_first() {
+    async fn one_tap_makes_the_account_proposed_and_files_its_statements_under_it() {
         let app = app(&history(without_dkb())).await;
         // DKB's statement of 2023 in the old layout, with another opening
         // balance than the later one's.
@@ -784,26 +1042,11 @@ mod tests {
             &[("dkb.pdf", &sample("dkb-new")), ("dkb gammel.pdf", &first)],
         )
         .await;
+
         // The later statement chosen: the account still starts at the first's.
-        let id = id_of(&app, &sample("dkb-new")).await;
-        let new = |name: &str| serde_json::json!({"how": "new_account", "name": name});
+        let filed = file_as_proposed(&app, &sample("dkb-new"), |_| {}).await;
 
-        assert_eq!(
-            file(&app, id, new("DKB-Cash")).await,
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                serde_json::to_string(&FilingProblem::NameTaken).unwrap()
-            )
-        );
-        assert_eq!(
-            file(&app, id, new("  ")).await.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            file(&app, id, new(" DKB Girokonto ")).await.0,
-            StatusCode::NO_CONTENT
-        );
-
+        assert_eq!(filed.0, StatusCode::NO_CONTENT, "{filed:?}");
         assert!(to_file(&app).await.documents.is_empty());
         let made = account(&app, "DKB Girokonto").await;
         assert_eq!(
@@ -842,16 +1085,328 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn each_field_of_the_account_proposed_can_be_changed_before() {
+        let app = app(&history(without_dkb())).await;
+        upload(&app, &[("dkb.pdf", &sample("dkb-new"))]).await;
+
+        let filed = file_as_proposed(&app, &sample("dkb-new"), |new| {
+            new.name = " Lønnskonto ".into();
+            new.bank = "Deutsche Kreditbank".into();
+            new.number = Some("10 1234 5678".into());
+            new.iban = Some("DE22 1203 0000 1012 3456 78".into());
+            new.currency = "eur".into();
+            new.opening = Some(-5_00);
+        })
+        .await;
+
+        assert_eq!(filed.0, StatusCode::NO_CONTENT, "{filed:?}");
+        let made = account(&app, "Lønnskonto").await;
+        assert_eq!(
+            (
+                made.currency.as_str(),
+                made.number.as_deref(),
+                made.iban.as_deref(),
+                made.balance
+            ),
+            (
+                "EUR",
+                Some("10 1234 5678"),
+                Some("DE22120300001012345678"),
+                -5_00
+            )
+        );
+        let overview: my_money_types::Overview =
+            get_json(&app, my_money_types::OVERVIEW_PATH).await;
+        assert!(
+            overview.groups.iter().any(|g| g.kind
+                == my_money_types::GroupKind::Bank("Deutsche Kreditbank".into())
+                && g.accounts.iter().any(|a| a.name == "Lønnskonto")),
+            "{overview:?}"
+        );
+        assert!(to_file(&app).await.documents.is_empty());
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_account_proposed_as_changed_is_refused_if_it_cannot_be_made_or_take_the_statement()
+    {
+        let app = app(&history(without_dkb())).await;
+        upload(&app, &[("dkb.pdf", &sample("dkb-new"))]).await;
+        let problem = |problem: FilingProblem| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                serde_json::to_string(&problem).unwrap(),
+            )
+        };
+        let pdf = sample("dkb-new");
+
+        assert_eq!(
+            file_as_proposed(&app, &pdf, |new| new.name = "DKB-Cash".into()).await,
+            problem(FilingProblem::NameTaken)
+        );
+        assert_eq!(
+            file_as_proposed(&app, &pdf, |new| new.name = "  ".into()).await,
+            problem(FilingProblem::Invalid)
+        );
+        assert_eq!(
+            file_as_proposed(&app, &pdf, |new| new.currency = String::new()).await,
+            problem(FilingProblem::Invalid)
+        );
+        assert_eq!(
+            file_as_proposed(&app, &pdf, |new| new.opening = None).await,
+            problem(FilingProblem::NoOpeningBalance)
+        );
+        // Its statement would not be filed under it.
+        assert_eq!(
+            file_as_proposed(&app, &pdf, |new| {
+                new.number = Some("1012345679".into());
+                new.iban = None;
+            })
+            .await,
+            problem(FilingProblem::NotItsNumber)
+        );
+        // N26 Konto has that IBAN.
+        assert_eq!(
+            file_as_proposed(&app, &pdf, |new| {
+                new.iban = Some("DE11 1001 1001 2600 0000 01".into());
+            })
+            .await,
+            problem(FilingProblem::NumberTaken {
+                account: "N26 Konto".into()
+            })
+        );
+        assert_eq!(to_file(&app).await.documents.len(), 1);
+        let overview: my_money_types::Overview =
+            get_json(&app, my_money_types::OVERVIEW_PATH).await;
+        assert_eq!(overview.accounts().count(), 5);
+        app.ledger.close().await.unwrap();
+    }
+
+    /// The proposal for the document waiting with the PDF `pdf`.
+    async fn proposal_for(app: &App, pdf: &[u8]) -> Option<ProposedAccounts> {
+        let id = id_of(app, pdf).await;
+        to_file(app)
+            .await
+            .documents
+            .into_iter()
+            .find(|d| d.id == id)
+            .and_then(|d| d.proposed)
+    }
+
+    fn new_details(proposed: &Proposed) -> NewAccountDetails {
+        match proposed {
+            Proposed::New(details) => details.clone(),
+            Proposed::Existing { name } => panic!("{name} proposed as existing"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_statement_of_an_account_the_ledger_lacks_proposes_one_filled_in_from_it() {
+        let mut accounts = without_dkb();
+        accounts.retain(|a| a.name != "DNB Sparekonto Pluss");
+        let app = app(&history(accounts)).await;
+        // The later statement waits too: the account starts at the first's.
+        let first = changed("dkb-old", " 1.000,00 H", " 1.234,56 H");
+        upload(
+            &app,
+            &[
+                ("dkb.pdf", &sample("dkb-new")),
+                ("alt.pdf", &first),
+                ("sparing.pdf", &sample("dnb-savings")),
+            ],
+        )
+        .await;
+
+        let proposed = proposal_for(&app, &sample("dkb-new")).await;
+
+        assert_eq!(
+            proposed,
+            Some(ProposedAccounts {
+                account: Proposed::New(NewAccountDetails {
+                    name: "DKB Girokonto".into(),
+                    bank: "DKB".into(),
+                    number: Some("1012345678".into()),
+                    iban: Some("DE22120300001012345678".into()),
+                    currency: "EUR".into(),
+                    opening: Some(1_234_56),
+                }),
+                depot: None,
+            })
+        );
+        // Named as the statement names the account.
+        let dnb = proposal_for(&app, &sample("dnb-savings")).await.unwrap();
+        assert_eq!(new_details(&dnb.account).name, "DNB Sparekonto Pluss");
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_proposed_name_another_account_has_is_told_apart_by_the_number() {
+        let mut accounts = without_dkb();
+        accounts[1].number = None;
+        let app = app(&history(accounts)).await;
+        upload(&app, &[("sparing.pdf", &sample("dnb-savings"))]).await;
+
+        let dnb = proposal_for(&app, &sample("dnb-savings")).await.unwrap();
+
+        assert_eq!(
+            new_details(&dnb.account).name,
+            "DNB Sparekonto Pluss 1234.60.11112"
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    /// Uploads DKB's statement as if it named the depot `1012 345 678`
+    /// beside its account, as Minveo's do (US-85): no recognizer reads a
+    /// depot yet, so the test says what one would have read.
+    async fn upload_naming_a_depot(app: &App) {
+        upload(app, &[("dkb.pdf", &sample("dkb-new"))]).await;
+        let id = id_of(app, &sample("dkb-new")).await;
+        sqlx::query("UPDATE document SET depot_number = '1012 345 678' WHERE id = ?")
+            .bind(id)
+            .execute(app.ledger.pool())
+            .await
+            .unwrap();
+    }
+
+    /// The ledger's depot, numbered as the statement names it.
+    fn depot() -> crate::history::Account {
+        crate::history::Account {
+            name: "Fondsdepot".into(),
+            currency: "EUR".into(),
+            bank: Some("DKB".into()),
+            closed: false,
+            depot: true,
+            loan: false,
+            number: Some("1012345678".into()),
+            iban: None,
+        }
+    }
+
+    /// The name of the depot whose cash account the account `name` is, as
+    /// its page says.
+    async fn depot_of(app: &App, name: &str) -> Option<String> {
+        let id = account(app, name).await.id;
+        let page: my_money_types::TransactionPage =
+            get_json(app, &my_money_types::transactions_path(id)).await;
+        let depot = page.account.depot?;
+        page.depots
+            .into_iter()
+            .find(|choice| choice.id == depot)
+            .map(|choice| choice.name)
+    }
+
+    #[tokio::test]
+    async fn a_statement_naming_a_depot_too_proposes_both_and_one_tap_makes_them_linked() {
+        let app = app(&history(without_dkb())).await;
+        upload_naming_a_depot(&app).await;
+
+        let proposed = proposal_for(&app, &sample("dkb-new")).await.unwrap();
+        assert_eq!(new_details(&proposed.account).name, "DKB Girokonto");
+        assert_eq!(
+            proposed.depot.as_ref().map(new_details),
+            Some(NewAccountDetails {
+                name: "DKB Depot".into(),
+                bank: "DKB".into(),
+                number: Some("1012 345 678".into()),
+                iban: None,
+                currency: "EUR".into(),
+                opening: None,
+            })
+        );
+        // Not under an account without a number: it would wait still.
+        let id = id_of(&app, &sample("dkb-new")).await;
+        let under = serde_json::json!({"how": "under_account", "account": "DKB-Cash"});
+        assert_eq!(
+            file(&app, id, under).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let filed = file_as_proposed(&app, &sample("dkb-new"), |_| {}).await;
+
+        assert_eq!(filed.0, StatusCode::NO_CONTENT, "{filed:?}");
+        assert!(to_file(&app).await.documents.is_empty());
+        assert_eq!(
+            depot_of(&app, "DKB Girokonto").await.as_deref(),
+            Some("DKB Depot")
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_depot_the_ledger_has_is_taken_as_it_is_and_linked_to_the_new_cash_account() {
+        let mut accounts = without_dkb();
+        accounts.push(depot());
+        let app = app(&history(accounts)).await;
+        upload_naming_a_depot(&app).await;
+
+        let proposed = proposal_for(&app, &sample("dkb-new")).await.unwrap();
+        assert_eq!(
+            proposed.depot,
+            Some(Proposed::Existing {
+                name: "Fondsdepot".into()
+            })
+        );
+        // The depot's number, which the IBAN contains, is no account's.
+        assert_eq!(new_details(&proposed.account).name, "DKB Girokonto");
+        let filed = file_as_proposed(&app, &sample("dkb-new"), |_| {}).await;
+
+        assert_eq!(filed.0, StatusCode::NO_CONTENT, "{filed:?}");
+        assert!(to_file(&app).await.documents.is_empty());
+        assert_eq!(
+            depot_of(&app, "DKB Girokonto").await.as_deref(),
+            Some("Fondsdepot")
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_statement_of_a_cash_account_the_ledger_has_waits_for_its_depot_and_proposes_it() {
+        let app = app(&history(accounts())).await;
+        upload_naming_a_depot(&app).await;
+
+        let proposed = proposal_for(&app, &sample("dkb-new")).await;
+        assert_eq!(
+            proposed.as_ref().map(|p| &p.account),
+            Some(&Proposed::Existing {
+                name: "DKB-Cash".into()
+            })
+        );
+        assert_eq!(
+            proposed.and_then(|p| p.depot).map(|d| new_details(&d).name),
+            Some("DKB Depot".into())
+        );
+        // A depot whose number is not the statement's is refused.
+        let id = id_of(&app, &sample("dkb-new")).await;
+        let depot = |number: &str| {
+            serde_json::json!({"how": "new_account", "account": null, "depot": {
+                "name": "Depot", "bank": "DKB", "number": number, "iban": null,
+                "currency": "EUR", "opening": null,
+            }})
+        };
+        assert_eq!(
+            file(&app, id, depot("1012345679")).await,
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                serde_json::to_string(&FilingProblem::NotItsNumber).unwrap()
+            )
+        );
+        assert_eq!(
+            file(&app, id, depot("1012345678")).await.0,
+            StatusCode::NO_CONTENT
+        );
+
+        assert!(to_file(&app).await.documents.is_empty());
+        assert_eq!(depot_of(&app, "DKB-Cash").await.as_deref(), Some("Depot"));
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_new_account_from_its_first_statement_starts_at_nothing() {
         let app = app(&history(without_dkb())).await;
         upload(&app, &[("ny.pdf", &sample("dnb-first"))]).await;
-        let id = id_of(&app, &sample("dnb-first")).await;
 
-        let (status, _) = file(
-            &app,
-            id,
-            serde_json::json!({"how": "new_account", "name": "Fastrente"}),
-        )
+        let (status, _) = file_as_proposed(&app, &sample("dnb-first"), |new| {
+            new.name = "Fastrente".into();
+        })
         .await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);

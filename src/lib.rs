@@ -2,6 +2,7 @@
 //! directory, served over HTTP (ADR-0007).
 
 pub mod account_number;
+pub mod account_page;
 pub mod accounts;
 pub mod api_key;
 pub mod archive;

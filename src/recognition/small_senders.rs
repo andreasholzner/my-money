@@ -218,6 +218,8 @@ fn euro_statement(
             amount,
         }),
         issued,
+        account_name: None,
+        depot: None,
     }
 }
 

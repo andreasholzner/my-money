@@ -74,12 +74,15 @@ test("a statement of an account without a number is filed under it, which takes 
   await expect(page.locator(".account-number")).toHaveText("Kontonummer: 1234.60.11112");
 });
 
-test("a statement no account has is filed under a new account, its other statements with it", async ({ page }) => {
+test("a statement no account has proposes one, filed under it with one tap, its other statements with it", async ({ page }) => {
   await page.goto("/to-file");
   const dkb = card(page, "dkb-new.pdf");
 
-  await dkb.getByLabel("Unter einem neuen Konto").check();
-  await dkb.getByLabel("Name des neuen Kontos").fill("DKB Girokonto");
+  // Filled in from the statement, and chosen.
+  await expect(dkb.getByLabel("Unter einem neuen Konto")).toBeChecked();
+  await expect(dkb.getByLabel("Name des neuen Kontos")).toHaveValue("DKB Girokonto");
+  await expect(dkb.getByLabel("IBAN")).toHaveValue("DE22 1203 0000 1012 3456 78");
+  await expect(dkb.getByLabel("Anfangssaldo")).toHaveValue("1.000,00");
   await dkb.getByRole("button", { name: "Ablegen" }).click();
 
   // Both of DKB's statements are filed under it.

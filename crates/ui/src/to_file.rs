@@ -3,14 +3,15 @@
 //! bank, an account or none, as a statement with its period or a bank
 //! document with its type and date. A statement whose number belongs to no
 //! account goes under an account without a number, which takes it, or under
-//! a new account; a bank document whose number no account has (US-21) is
+//! the accounts proposed for it, filled in from it and changed as the
+//! owner likes (US-92); a bank document whose number no account has (US-21) is
 //! filed by hand, filled in with what the app read of it. One uploaded by
 //! mistake is deleted.
 
 use dioxus::prelude::*;
 use my_money_types::{
-    AccountChoice, DocumentToFile, DocumentType, FileAs, Filing, FilingProblem, Kind, Period,
-    document_pdf_path,
+    AccountChoice, DocumentToFile, DocumentType, FileAs, Filing, FilingProblem, Kind,
+    NewAccountDetails, Period, Proposed, ProposedAccounts, document_pdf_path, parse_amount,
 };
 
 use crate::{api, use_language};
@@ -64,7 +65,7 @@ fn DocumentItem(
 ) -> Element {
     let (language, texts) = use_language();
     let id = document.id;
-    let mut failed = use_signal(|| None::<&'static str>);
+    let mut failed = use_signal(|| None::<String>);
     let delete = move |_| async move {
         let sure = web_sys::window()
             .and_then(|window| window.confirm_with_message(texts.confirm_delete).ok())
@@ -74,15 +75,17 @@ fn DocumentItem(
         }
         match api::delete_document(id).await {
             Ok(()) => changed.call(()),
-            Err(_) => failed.set(Some(texts.failed)),
+            Err(_) => failed.set(Some(texts.failed.to_string())),
         }
     };
     let filed = move |result: Result<(), Option<FilingProblem>>| match result {
         Ok(()) => changed.call(()),
         Err(problem) => failed.set(Some(match problem {
-            Some(FilingProblem::NameTaken) => texts.name_taken,
-            Some(FilingProblem::NoOpeningBalance) => texts.no_opening_balance,
-            _ => texts.filing_failed,
+            Some(FilingProblem::NameTaken) => texts.name_taken.to_string(),
+            Some(FilingProblem::NoOpeningBalance) => texts.no_opening_balance.to_string(),
+            Some(FilingProblem::NotItsNumber) => texts.not_its_number.to_string(),
+            Some(FilingProblem::NumberTaken { account }) => (texts.number_taken)(&account),
+            _ => texts.filing_failed.to_string(),
         })),
     };
     rsx! {
@@ -103,7 +106,12 @@ fn DocumentItem(
             }
             match &document.read {
                 Some(read) if matches!(read.kind, Kind::Statement(_)) => rsx! {
-                    ReadForm { id, accounts, filed }
+                    ReadForm {
+                        id,
+                        accounts,
+                        proposed: document.proposed.clone(),
+                        filed,
+                    }
                 },
                 read => rsx! {
                     HandForm {
@@ -315,19 +323,57 @@ pub fn HandForm(
     }
 }
 
-/// Filing a statement whose number belongs to no account: under an account
-/// without a number, which takes the statement's, or under a new account.
+/// Filing a statement whose accounts the ledger does not have: under an
+/// account without a number, which takes the statement's, or under the
+/// accounts proposed for it (US-92), filled in and chosen, so one tap files
+/// it; each field can be changed before.
 #[component]
 fn ReadForm(
     id: i64,
     accounts: Vec<AccountChoice>,
+    proposed: Option<ProposedAccounts>,
     filed: EventHandler<Result<(), Option<FilingProblem>>>,
 ) -> Element {
-    let (_, texts) = use_language();
-    let unnumbered: Vec<AccountChoice> = accounts.into_iter().filter(|a| !a.numbered).collect();
-    let mut new = use_signal(|| unnumbered.is_empty());
+    let (language, texts) = use_language();
+    let proposed = proposed.unwrap_or(ProposedAccounts {
+        account: Proposed::New(NewAccountDetails {
+            name: String::new(),
+            bank: String::new(),
+            number: None,
+            iban: None,
+            currency: String::new(),
+            opening: None,
+        }),
+        depot: None,
+    });
+    // A statement of an account the ledger has waits only for its depot;
+    // one naming a depot the ledger lacks waits for it under any account.
+    let account_is_new = matches!(proposed.account, Proposed::New(_));
+    let depot_is_new = matches!(proposed.depot, Some(Proposed::New(_)));
+    let unnumbered: Vec<AccountChoice> = if account_is_new && !depot_is_new {
+        accounts.into_iter().filter(|a| !a.numbered).collect()
+    } else {
+        vec![]
+    };
+    let mut new = use_signal(|| true);
     let mut account = use_signal(String::new);
-    let mut name = use_signal(String::new);
+    let initial = proposed.clone();
+    let new_account = use_signal(|| match &initial.account {
+        Proposed::New(details) => Some(details.clone()),
+        Proposed::Existing { .. } => None,
+    });
+    let mut opening = use_signal(|| match &initial.account {
+        Proposed::New(NewAccountDetails {
+            opening: Some(amount),
+            ..
+        }) => language.format_decimal(*amount, 2),
+        _ => String::new(),
+    });
+    let new_depot = use_signal(|| match &initial.depot {
+        Some(Proposed::New(details)) => Some(details.clone()),
+        _ => None,
+    });
+    let mut not_an_amount = use_signal(|| false);
     // As the accounts are now: another document filed meanwhile may have
     // given the last account without a number one, or the chosen one.
     let new_now = new() || unnumbered.is_empty();
@@ -340,11 +386,51 @@ fn ReadForm(
         async move {
             event.prevent_default();
             let how = if new_now {
-                FileAs::NewAccount { name: name() }
+                let mut account = new_account();
+                if let Some(account) = &mut account {
+                    account.opening = match opening().trim() {
+                        "" => None,
+                        text => match parse_amount(text) {
+                            Some(amount) => Some(amount),
+                            None => {
+                                not_an_amount.set(true);
+                                return;
+                            }
+                        },
+                    };
+                }
+                FileAs::NewAccount {
+                    account,
+                    depot: new_depot(),
+                }
             } else {
                 FileAs::UnderAccount { account: chosen }
             };
+            not_an_amount.set(false);
             filed.call(api::file_document(id, &how).await);
+        }
+    };
+    let field = move |mut details: Signal<Option<NewAccountDetails>>,
+                      label: &'static str,
+                      get: fn(&NewAccountDetails) -> String,
+                      set: fn(&mut NewAccountDetails, String),
+                      required: bool| {
+        let value = details().as_ref().map(get).unwrap_or_default();
+        rsx! {
+            label {
+                {label}
+                input {
+                    aria_label: label,
+                    r#type: "text",
+                    required,
+                    value: "{value}",
+                    oninput: move |event: FormEvent| {
+                        if let Some(details) = details.write().as_mut() {
+                            set(details, event.value());
+                        }
+                    },
+                }
+            }
         }
     };
     rsx! {
@@ -380,27 +466,62 @@ fn ReadForm(
                         }
                     }
                 }
-            }
-            label { class: "choice",
-                input {
-                    r#type: "radio",
-                    name: "how-{id}",
-                    checked: new_now,
-                    onchange: move |_| new.set(true),
+                label { class: "choice",
+                    input {
+                        r#type: "radio",
+                        name: "how-{id}",
+                        checked: new_now,
+                        onchange: move |_| new.set(true),
+                    }
+                    {texts.new_account}
                 }
-                {texts.new_account}
             }
             if new_now {
-                label {
-                    {texts.new_account_name}
-                    input {
-                        aria_label: texts.new_account_name,
-                        r#type: "text",
-                        required: true,
-                        value: "{name}",
-                        oninput: move |event| name.set(event.value()),
+                fieldset { class: "proposed",
+                    legend { {texts.proposed_account} }
+                    match &proposed.account {
+                        Proposed::Existing { name } => rsx! {
+                            p { class: "existing", {(texts.existing_taken)(name)} }
+                        },
+                        Proposed::New(_) => rsx! {
+                            {field(new_account, texts.new_account_name, |d| d.name.clone(), |d, v| d.name = v, true)}
+                            {field(new_account, texts.bank, |d| d.bank.clone(), |d, v| d.bank = v, true)}
+                            {field(new_account, texts.account_number, |d| d.number.clone().unwrap_or_default(), move |d, v| d.number = Some(v).filter(|v| !v.trim().is_empty()), false)}
+                            {field(new_account, "IBAN", |d| d.iban.clone().map(|iban| my_money_types::iban_in_groups(&iban)).unwrap_or_default(), |d, v| d.iban = Some(v).filter(|v| !v.trim().is_empty()), false)}
+                            {field(new_account, texts.currency, |d| d.currency.clone(), |d, v| d.currency = v, true)}
+                            label {
+                                {texts.opening_balance}
+                                input {
+                                    aria_label: texts.opening_balance,
+                                    r#type: "text",
+                                    inputmode: "decimal",
+                                    value: "{opening}",
+                                    oninput: move |event| opening.set(event.value()),
+                                }
+                            }
+                        },
                     }
                 }
+                match &proposed.depot {
+                    None => rsx! {},
+                    Some(Proposed::Existing { name }) => rsx! {
+                        fieldset { class: "proposed",
+                            legend { {texts.proposed_depot} }
+                            p { class: "existing", {(texts.existing_taken)(name)} }
+                        }
+                    },
+                    Some(Proposed::New(_)) => rsx! {
+                        fieldset { class: "proposed",
+                            legend { {texts.proposed_depot} }
+                            {field(new_depot, texts.new_depot_name, |d| d.name.clone(), |d, v| d.name = v, true)}
+                            {field(new_depot, texts.depot_number, |d| d.number.clone().unwrap_or_default(), |d, v| d.number = Some(v), true)}
+                            {field(new_depot, texts.currency, |d| d.currency.clone(), |d, v| d.currency = v, true)}
+                        }
+                    },
+                }
+            }
+            if not_an_amount() {
+                p { role: "alert", {texts.not_an_amount} }
             }
             button { r#type: "submit", {texts.file_it} }
         }

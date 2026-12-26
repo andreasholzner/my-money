@@ -256,6 +256,44 @@ pub async fn id_of(app: &App, of: &[u8]) -> i64 {
         .id
 }
 
+/// Files the statement waiting with the bytes `of` under the accounts
+/// proposed for it (US-92), the new account changed by `edit` first, as
+/// the owner may; the answer's status and body.
+pub async fn file_as_proposed(
+    app: &App,
+    of: &[u8],
+    edit: impl FnOnce(&mut my_money_types::NewAccountDetails),
+) -> (StatusCode, String) {
+    let id = id_of(app, of).await;
+    let list: my_money_types::ToFile = get_json(app, my_money_types::TO_FILE_PATH).await;
+    let proposed = list
+        .documents
+        .into_iter()
+        .find(|document| document.id == id)
+        .and_then(|document| document.proposed)
+        .expect("accounts proposed");
+    let new = |proposed: my_money_types::Proposed| match proposed {
+        my_money_types::Proposed::New(details) => Some(details),
+        my_money_types::Proposed::Existing { .. } => None,
+    };
+    let mut account = new(proposed.account);
+    if let Some(account) = &mut account {
+        edit(account);
+    }
+    let how = my_money_types::FileAs::NewAccount {
+        account,
+        depot: proposed.depot.and_then(new),
+    };
+    let response = request(
+        app,
+        "POST",
+        &my_money_types::filing_path(id),
+        Some(&serde_json::to_value(how).unwrap()),
+    )
+    .await;
+    (response.status(), text(response).await)
+}
+
 /// The sample `name`, with `to` put in place of `from` in its text: the
 /// same statement, changed where it says what it is. The samples keep
 /// their text uncompressed, so the bytes stay where they were.

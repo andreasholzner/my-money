@@ -802,6 +802,8 @@ mod tests {
                 },
                 opening: Some(nok(opening)),
                 issued: end.into(),
+                account_name: None,
+                depot: None,
             },
             reading: Reading {
                 importer: "dnb-2",

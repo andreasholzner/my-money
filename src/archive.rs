@@ -12,7 +12,7 @@ use std::io::Write;
 use my_money_types::{DocumentType, Filing, Kind, OtherStatement, Period, Place, ReadDocument};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use crate::account_number::{Account, account_of, accounts, plain};
+use crate::account_number::{Account, account_of, accounts, depot_of, plain};
 use crate::ledger::{Changing, Ledger};
 
 mod write;
@@ -60,6 +60,9 @@ pub struct Document {
     /// The recognizer and its version that read a recognized document, as
     /// [`crate::recognition::Bank::recognizer`] gives it (US-28).
     pub recognizer: Option<String>,
+    /// The depot a recognized statement names beside its account, as it
+    /// prints it (US-92).
+    pub depot_number: Option<String>,
 }
 
 impl Document {
@@ -95,7 +98,10 @@ impl Document {
                 let Some(number) = &self.number else {
                     return filed(None);
                 };
-                match account_of(accounts, number, self.iban()) {
+                match account_of(accounts, number, self.iban(), self.is_statement()) {
+                    // A statement of a depot's cash account waits for the
+                    // depot too (US-92).
+                    Some(_) if self.lacks_its_depot(accounts) => Place::ToFile(self.read()),
                     Some(account) => filed(Some(account)),
                     None => Place::ToFile(self.read()),
                 }
@@ -184,6 +190,13 @@ impl Document {
             number: self.number.clone().unwrap_or_default(),
             kind: self.kind(),
         })
+    }
+
+    /// Whether it names a depot the ledger does not have.
+    fn lacks_its_depot(&self, accounts: &[Account]) -> bool {
+        self.depot_number
+            .as_deref()
+            .is_some_and(|number| depot_of(accounts, number).is_none())
     }
 
     fn iban(&self) -> &str {
@@ -349,21 +362,38 @@ pub async fn first_waiting_like(
     ledger: &Ledger,
     statement: &Document,
 ) -> sqlx::Result<Option<Placed>> {
-    let mut waiting = to_file(ledger).await?;
-    waiting.retain(|placed| {
-        placed.document.is_read_statement()
-            && placed.document.account_key() == statement.account_key()
+    let waiting = to_file(ledger).await?;
+    let first = first_like(&waiting, statement).map(|placed| placed.document.id);
+    Ok(waiting
+        .into_iter()
+        .find(|placed| Some(placed.document.id) == first))
+}
+
+/// The first of the statements among `waiting` printing the number of
+/// `statement`'s account, as [`first_waiting_like`].
+pub fn first_like<'a>(waiting: &'a [Placed], statement: &Document) -> Option<&'a Placed> {
+    waiting_like(waiting, statement).into_iter().next()
+}
+
+/// The statements among `waiting` printing the number of `statement`'s
+/// account, by period, the first first.
+pub fn waiting_like<'a>(waiting: &'a [Placed], statement: &Document) -> Vec<&'a Placed> {
+    let mut like: Vec<&Placed> = waiting
+        .iter()
+        .filter(|placed| {
+            placed.is_to_file()
+                && placed.document.is_read_statement()
+                && placed.document.account_key() == statement.account_key()
+        })
+        .collect();
+    like.sort_by_key(|placed| {
+        (
+            placed.document.period_start.is_some(),
+            placed.document.period_start.clone(),
+            placed.document.period_end.clone(),
+        )
     });
-    Ok(waiting.into_iter().min_by(|a, b| {
-        let key = |placed: &Placed| {
-            (
-                placed.document.period_start.is_some(),
-                placed.document.period_start.clone(),
-                placed.document.period_end.clone(),
-            )
-        };
-        key(a).cmp(&key(b))
-    }))
+    like
 }
 
 /// The document with `id`, placed, if there is one.
@@ -577,8 +607,8 @@ async fn store(
     sqlx::query(
         "INSERT INTO document (path, sha256, uploaded_name, uploaded_at, filing, kind, bank, \
                                number, iban, period_start, period_end, date, document_type, issued, \
-                               recognizer) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               recognizer, depot_number) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(path)
     .bind(sha256)
@@ -599,6 +629,7 @@ async fn store(
     .bind(read.and_then(|read| read.document_type).map(DocumentType::code))
     .bind(read.and_then(|read| read.issued))
     .bind(read.map(|read| read.recognizer))
+    .bind(read.and_then(|read| read.depot_number))
     .execute(&mut *tx)
     .await?;
     let moved = target.clone();

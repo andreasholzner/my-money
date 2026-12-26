@@ -27,6 +27,17 @@ pub const TRANSACTIONS_ROUTE: &str = "/api/accounts/{account_id}/transactions";
 /// route, as the server declares it.
 pub const ACCOUNT_NUMBER_ROUTE: &str = "/api/accounts/{account_id}/number";
 
+/// Where an account is renamed on its page (US-92): a `PUT` of an
+/// [`AccountRename`], answered `204`; `404` for a depot or no account,
+/// `422` with a [`NameProblem`]. The route, as the server declares it.
+pub const ACCOUNT_NAME_ROUTE: &str = "/api/accounts/{account_id}/name";
+
+/// Where the depot whose cash account an account is (ADR-0013) is chosen
+/// on its page (US-92): a `PUT` of a [`DepotChoice`], answered `204`; `404`
+/// for a depot or no account, `422` for a depot that is none. The route,
+/// as the server declares it.
+pub const ACCOUNT_DEPOT_ROUTE: &str = "/api/accounts/{account_id}/depot";
+
 /// Where an account is marked as one whose statements are not imported,
 /// and its closing date set (US-80): a `PUT` of [`WithoutStatements`],
 /// answered `204`; `404` for a depot or no account, `422` for a closing
@@ -164,6 +175,16 @@ pub fn filing_path(id: i64) -> String {
 /// [`ACCOUNT_NUMBER_ROUTE`] for one account.
 pub fn account_number_path(account_id: i64) -> String {
     ACCOUNT_NUMBER_ROUTE.replace("{account_id}", &account_id.to_string())
+}
+
+/// [`ACCOUNT_NAME_ROUTE`] for one account.
+pub fn account_name_path(account_id: i64) -> String {
+    ACCOUNT_NAME_ROUTE.replace("{account_id}", &account_id.to_string())
+}
+
+/// [`ACCOUNT_DEPOT_ROUTE`] for one account.
+pub fn account_depot_path(account_id: i64) -> String {
+    ACCOUNT_DEPOT_ROUTE.replace("{account_id}", &account_id.to_string())
 }
 
 /// [`WITHOUT_STATEMENTS_ROUTE`] for one account.
@@ -1226,6 +1247,10 @@ pub struct AccountSummary {
     /// Its result booked at closing (US-80), as on its page.
     #[serde(default)]
     pub result: Option<AccountResult>,
+    /// The id of the depot whose cash account it is (ADR-0013), as on its
+    /// page (US-92).
+    #[serde(default)]
+    pub depot: Option<i64>,
 }
 
 /// Whether an account's statements are imported (US-80), and the day it
@@ -1259,6 +1284,28 @@ pub struct AccountResult {
 pub struct AccountNumber {
     pub number: Option<String>,
     pub iban: Option<String>,
+}
+
+/// An account's new name (US-92).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountRename {
+    pub name: String,
+}
+
+/// Why an account was not renamed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameProblem {
+    /// Another account has the name already.
+    Taken,
+    /// No name at all.
+    Empty,
+}
+
+/// The depot whose cash account an account is, or none (US-92).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DepotChoice {
+    pub depot: Option<i64>,
 }
 
 /// Why an account's number was not changed (US-22).
@@ -1305,6 +1352,10 @@ pub struct TransactionQuery {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TransactionPage {
     pub account: AccountSummary,
+    /// The ledger's depots, by name: to choose the one whose cash account
+    /// it is (US-92).
+    #[serde(default)]
+    pub depots: Vec<AccountName>,
     /// The years the account has transactions in, newest first: to jump to.
     pub years: Vec<i32>,
     /// Newest first.
@@ -1993,6 +2044,44 @@ pub struct DocumentToFile {
     /// How it was filed: by hand, under an account the ledger has no more;
     /// or until it was sent back to the list (US-22).
     pub was: Option<Filing>,
+    /// A recognized statement whose accounts the ledger does not have: the
+    /// accounts proposed for it, filled in from the statement (US-92).
+    #[serde(default)]
+    pub proposed: Option<ProposedAccounts>,
+}
+
+/// The accounts a statement is proposed to be filed under (US-92): its own
+/// account and, for a statement of a depot's cash account, the depot
+/// (ADR-0013), each new or one the ledger has.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProposedAccounts {
+    pub account: Proposed,
+    pub depot: Option<Proposed>,
+}
+
+/// An account proposed for a statement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Proposed {
+    /// One the ledger has, by its name: taken as it is.
+    Existing { name: String },
+    /// A new one, as the statement fills it in.
+    New(NewAccountDetails),
+}
+
+/// A new account, as proposed from a statement or as the owner changed it
+/// before confirming it (US-92).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NewAccountDetails {
+    pub name: String,
+    pub bank: String,
+    pub number: Option<String>,
+    pub iban: Option<String>,
+    pub currency: String,
+    /// In minor units: the balance it starts at, that of its first
+    /// statement; `None` where it could not be read. A depot holds no
+    /// money and has none.
+    pub opening: Option<i64>,
 }
 
 /// An account a document can be filed under.
@@ -2020,10 +2109,13 @@ pub enum FileAs {
     /// A statement whose number belongs to no account: under this account,
     /// which has no number and takes the statement's.
     UnderAccount { account: String },
-    /// A statement whose number belongs to no account: under a new account
-    /// of this name, with the statement's bank, currency and number, starting
-    /// at its opening balance.
-    NewAccount { name: String },
+    /// A statement whose accounts the ledger does not have: under the
+    /// accounts proposed for it (US-92), as the owner changed them; `None`
+    /// for one proposed that the ledger has, taken as it is.
+    NewAccount {
+        account: Option<NewAccountDetails>,
+        depot: Option<NewAccountDetails>,
+    },
 }
 
 /// Why a document could not be filed as asked.
@@ -2035,6 +2127,11 @@ pub enum FilingProblem {
     /// The statement's opening balance could not be read, which a new
     /// account would start at.
     NoOpeningBalance,
+    /// A new account's number and IBAN, or a new depot's number, that are
+    /// not the statement's: it would not be filed under it (US-92).
+    NotItsNumber,
+    /// Another account has a new account's number or IBAN.
+    NumberTaken { account: String },
     /// The form does not fit the document: no such account, one with a
     /// number already, no bank, a date that is none.
     Invalid,
@@ -2318,6 +2415,7 @@ mod tests {
             without_statements: false,
             closing_date: None,
             result: None,
+            depot: None,
         }
     }
 

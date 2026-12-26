@@ -277,6 +277,16 @@ pub struct Texts {
     pub name_taken: &'static str,
     pub no_opening_balance: &'static str,
     pub filing_failed: &'static str,
+    /// The accounts proposed for a statement (US-92): a new account and a
+    /// new depot, each with its fields, and one the ledger has, named.
+    pub proposed_account: &'static str,
+    pub proposed_depot: &'static str,
+    pub existing_taken: fn(&str) -> String,
+    pub currency: &'static str,
+    pub new_depot_name: &'static str,
+    pub depot_number: &'static str,
+    pub not_an_amount: &'static str,
+    pub not_its_number: &'static str,
     /// The period of a first statement, which has no start: until its end.
     pub until: &'static str,
     /// The statement archive (US-20) and the menu's way there.
@@ -308,6 +318,12 @@ pub struct Texts {
     /// Correcting an account's number on its page (US-22).
     pub change_number: &'static str,
     pub number_explained: &'static str,
+    /// Renaming an account on its page (US-92).
+    pub account_name: &'static str,
+    pub name_empty: &'static str,
+    /// The depot whose cash account an account is (US-92), or none.
+    pub depot_of_account: &'static str,
+    pub no_depot: &'static str,
     /// An account whose statements are not imported (US-80): the switch on
     /// its page, what it means, its closing date, its result and the
     /// category of all results; and a row derived.
@@ -715,6 +731,14 @@ const GERMAN: Texts = Texts {
     name_taken: "Ein Konto mit diesem Namen gibt es schon.",
     no_opening_balance: "Der Anfangssaldo des Kontoauszugs konnte nicht gelesen werden.",
     filing_failed: "Konnte nicht abgelegt werden.",
+    proposed_account: "Neues Konto",
+    proposed_depot: "Neues Depot",
+    existing_taken: |name| format!("Vorhanden: {name}"),
+    currency: "Währung",
+    new_depot_name: "Name des neuen Depots",
+    depot_number: "Depotnummer",
+    not_an_amount: "Der Anfangssaldo ist kein Betrag.",
+    not_its_number: "Mit dieser Nummer würde der Kontoauszug nicht unter dem Konto abgelegt.",
     until: "bis",
     archive: "Archiv",
     archive_empty: "Das Archiv ist leer.",
@@ -735,6 +759,10 @@ const GERMAN: Texts = Texts {
     refiled: "Neu abgelegt.",
     read_from_document: "Die App hat die Ablage aus dem Kontoauszug gelesen; von Hand wird sie nicht geändert.",
     change_number: "Nummer ändern",
+    account_name: "Name",
+    name_empty: "Ein Konto braucht einen Namen.",
+    depot_of_account: "Verrechnungskonto des Depots",
+    no_depot: "Keines",
     number_explained: "Kontoauszüge, die die App erkennt, werden unter dem Konto mit ihrer Nummer abgelegt.",
     without_statements: "Kontoauszüge werden nicht importiert",
     without_statements_explained: "Umbuchungen von und zu diesem Konto werden aus dem Kontoauszug des anderen Kontos auch hier gebucht.",
@@ -1119,6 +1147,14 @@ const NORWEGIAN: Texts = Texts {
     name_taken: "Det finnes allerede en konto med dette navnet.",
     no_opening_balance: "Inngående saldo på kontoutskriften kunne ikke leses.",
     filing_failed: "Kunne ikke arkiveres.",
+    proposed_account: "Ny konto",
+    proposed_depot: "Nytt depot",
+    existing_taken: |name| format!("Finnes: {name}"),
+    currency: "Valuta",
+    new_depot_name: "Navn på det nye depotet",
+    depot_number: "Depotnummer",
+    not_an_amount: "Inngående saldo er ikke et beløp.",
+    not_its_number: "Med dette nummeret ville kontoutskriften ikke bli arkivert under kontoen.",
     until: "til",
     archive: "Arkiv",
     archive_empty: "Arkivet er tomt.",
@@ -1139,6 +1175,10 @@ const NORWEGIAN: Texts = Texts {
     refiled: "Arkivert på nytt.",
     read_from_document: "Appen leste arkiveringen fra kontoutskriften; den endres ikke for hånd.",
     change_number: "Endre nummer",
+    account_name: "Navn",
+    name_empty: "En konto trenger et navn.",
+    depot_of_account: "Oppgjørskonto for depotet",
+    no_depot: "Ingen",
     number_explained: "Kontoutskrifter appen gjenkjenner, arkiveres under kontoen med nummeret deres.",
     without_statements: "Kontoutskrifter importeres ikke",
     without_statements_explained: "Overføringer til og fra denne kontoen føres også her, ut fra den andre kontoens kontoutskrift.",

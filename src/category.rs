@@ -425,6 +425,8 @@ mod tests {
             .change(async |ledger| {
                 let new = crate::account_number::NewAccount {
                     name: "DNB Brukskonto 2",
+                    depot: false,
+                    cash_account: None,
                     bank: Some("DNB"),
                     currency: "NOK",
                     number: None,

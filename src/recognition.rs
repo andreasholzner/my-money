@@ -57,6 +57,21 @@ pub struct Statement {
     /// period's last day where it prints none (DKB until 2023). Of two
     /// statements of an account, the later issued is the newer (US-27).
     pub issued: String,
+    /// The statement's own name for the account, "Pluss brukskonto",
+    /// "Girokonto": what a new account proposed from it is named by
+    /// (US-92). `None` where it prints none.
+    pub account_name: Option<String>,
+    /// The depot whose cash account the statement is of (ADR-0013), if it
+    /// names one: a new depot is proposed beside a new account (US-92).
+    pub depot: Option<StatementDepot>,
+}
+
+/// A depot a statement names, as it prints it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatementDepot {
+    pub number: String,
+    /// Its name, as for an account; `None` where it prints none.
+    pub name: Option<String>,
 }
 
 use my_money_types::{Money, Period};
@@ -189,10 +204,10 @@ fn dnb(lines: &[&str]) -> Option<Statement> {
     if !lines.iter().any(|l| l.contains("DNBANOKKXXX")) {
         return None;
     }
-    let number = after(lines, "Kontoutskrift for")?
-        .split_whitespace()
-        .next()?
-        .to_string();
+    // "Kontoutskrift for 1234.56.78903      Pluss brukskonto".
+    let mut heading = after(lines, "Kontoutskrift for")?.split_whitespace();
+    let number = heading.next()?.to_string();
+    let account_name = Some(heading.collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
     let iban = iban(after(lines, "Internasjonalt kontonummer (IBAN)")?)?;
     let end = date(first_word(after(lines, "Ny saldo per")?)?)?;
     let (start, opening) = match after(lines, "Saldo forrige utskrift") {
@@ -220,6 +235,8 @@ fn dnb(lines: &[&str]) -> Option<Statement> {
         period: Period { start, end },
         opening,
         issued,
+        account_name,
+        depot: None,
     })
 }
 
@@ -264,6 +281,8 @@ fn n26(lines: &[&str]) -> Option<Statement> {
         },
         opening,
         issued,
+        account_name: None,
+        depot: None,
     })
 }
 
@@ -293,6 +312,8 @@ fn dkb(lines: &[&str]) -> Option<Statement> {
             opening: dkb_old_opening(lines),
             // This layout prints no date of its own.
             issued: end,
+            account_name: None,
+            depot: None,
         });
     }
     let mut account = after(lines, "Girokonto")?.split(',');
@@ -332,6 +353,8 @@ fn dkb(lines: &[&str]) -> Option<Statement> {
         },
         opening: opening_balance,
         issued,
+        account_name: Some("Girokonto".into()),
+        depot: None,
     })
 }
 
@@ -350,6 +373,8 @@ fn ing_diba(lines: &[&str]) -> Option<Statement> {
         (l.starts_with("Girokonto Nummer") || l.starts_with("Extra-Konto Nummer"))
             && l.split_whitespace().count() == 3
     })?;
+    // "Girokonto Nummer 0123456789": the name, then the number.
+    let account_name = lines[at].split_whitespace().next().map(String::from);
     let number = lines[at].split_whitespace().last()?.to_string();
     let heading = lines.get(at + 1)?.strip_prefix("Kontoauszug")?.trim();
     let issued = date(after(lines, "Datum")?)?;
@@ -384,6 +409,8 @@ fn ing_diba(lines: &[&str]) -> Option<Statement> {
         },
         opening,
         issued,
+        account_name,
+        depot: None,
     })
 }
 
@@ -453,6 +480,8 @@ fn hvb(lines: &[&str]) -> Option<Statement> {
         },
         opening,
         issued: date(issued)?,
+        account_name: None,
+        depot: None,
     })
 }
 
@@ -519,6 +548,8 @@ fn direkt1822(lines: &[&str]) -> Option<Statement> {
             amount,
         }),
         issued: end,
+        account_name: None,
+        depot: None,
     })
 }
 
@@ -729,6 +760,8 @@ mod tests {
                 period: period("2025-01-01", "2025-01-31"),
                 opening: Some(money("NOK", 12_345_67)),
                 issued: "2025-01-31".into(),
+                account_name: Some("Pluss brukskonto".into()),
+                depot: None,
             })
         );
     }
@@ -744,6 +777,8 @@ mod tests {
                 period: period("2025-01-01", "2025-12-31"),
                 opening: Some(money("NOK", 100_000_00)),
                 issued: "2025-12-31".into(),
+                account_name: Some("Sparekonto Pluss".into()),
+                depot: None,
             })
         );
     }
@@ -759,6 +794,8 @@ mod tests {
                 period: period("2025-01-01", "2025-12-31"),
                 opening: Some(money("NOK", 100_000_00)),
                 issued: "2025-12-31".into(),
+                account_name: Some("Sparekonto".into()),
+                depot: None,
             })
         );
     }
@@ -777,6 +814,8 @@ mod tests {
                 },
                 opening: Some(money("NOK", 0)),
                 issued: "2025-12-01".into(),
+                account_name: Some("Fastrenteinnskudd 6 mnd".into()),
+                depot: None,
             })
         );
     }
@@ -792,6 +831,8 @@ mod tests {
                 period: period("2025-01-01", "2025-01-31"),
                 opening: Some(money("EUR", 1_000_00)),
                 issued: "2025-02-03".into(),
+                account_name: None,
+                depot: None,
             })
         );
     }
@@ -807,6 +848,8 @@ mod tests {
                 period: period("2022-12-31", "2023-01-24"),
                 opening: Some(money("EUR", 1_000_00)),
                 issued: "2023-01-24".into(),
+                account_name: None,
+                depot: None,
             })
         );
     }
@@ -822,6 +865,8 @@ mod tests {
                 period: period("2023-07-05", "2023-10-04"),
                 opening: Some(money("EUR", 1_000_00)),
                 issued: "2023-10-05".into(),
+                account_name: Some("Girokonto".into()),
+                depot: None,
             })
         );
     }
@@ -837,6 +882,8 @@ mod tests {
                 period: period("2021-02-01", "2021-02-28"),
                 opening: Some(money("EUR", 1_500_00)),
                 issued: "2021-02-26".into(),
+                account_name: Some("Girokonto".into()),
+                depot: None,
             })
         );
     }
@@ -852,6 +899,8 @@ mod tests {
                 period: period("2023-01-01", "2023-12-31"),
                 opening: Some(money("EUR", 1_000_00)),
                 issued: "2023-12-29".into(),
+                account_name: Some("Extra-Konto".into()),
+                depot: None,
             })
         );
     }
@@ -873,6 +922,8 @@ mod tests {
             period,
             opening: Some(money("EUR", opening)),
             issued: issued.into(),
+            account_name: None,
+            depot: None,
         };
         // The IBAN at the end, and the old balance on its line.
         assert_eq!(
@@ -912,6 +963,8 @@ mod tests {
             period,
             opening: Some(money("EUR", opening)),
             issued: issued.into(),
+            account_name: None,
+            depot: None,
         };
         // Until August 2008: of the month it is headed with.
         assert_eq!(
@@ -955,6 +1008,8 @@ mod tests {
                 period: period("2021-01-01", "2021-12-31"),
                 opening: eur(1_234_56),
                 issued: "2021-12-31".into(),
+                account_name: None,
+                depot: None,
             })
         );
         // Bank of Scotland's, of the year of its number, with its number
@@ -966,6 +1021,8 @@ mod tests {
             period,
             opening: Some(money("EUR", opening)),
             issued: issued.into(),
+            account_name: None,
+            depot: None,
         };
         assert_eq!(
             recognize_statement(&sample("bos-2013")),
@@ -993,6 +1050,8 @@ mod tests {
                 period: period("2018-01-01", "2018-12-31"),
                 opening: eur(2_000_00),
                 issued: "2019-05-03".into(),
+                account_name: None,
+                depot: None,
             })
         );
         // Postbank's prints no period, only the day it ends on.
@@ -1008,6 +1067,8 @@ mod tests {
                 },
                 opening: eur(1_234_56),
                 issued: "2007-02-07".into(),
+                account_name: None,
+                depot: None,
             })
         );
         // Wüstenrot's, inside its yearly letter, dated by the month.
@@ -1020,6 +1081,8 @@ mod tests {
                 period: period("2019-01-01", "2019-12-31"),
                 opening: eur(1_000_00),
                 issued: "2020-01-01".into(),
+                account_name: None,
+                depot: None,
             })
         );
     }

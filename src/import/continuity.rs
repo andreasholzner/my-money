@@ -637,14 +637,8 @@ mod http_tests {
 
         // Its number belongs to no account: it starts at the statement's
         // opening balance, on 30.11.2024.
-        let filed = request(
-            &app,
-            "POST",
-            &my_money_types::filing_path(id_of(&app, &straddling).await),
-            Some(&serde_json::json!({"how": "new_account", "name": "Brukskonto"})),
-        )
-        .await;
-        assert_eq!(filed.status(), axum::http::StatusCode::NO_CONTENT);
+        let filed = file_as_proposed(&app, &straddling, |new| new.name = "Brukskonto".into()).await;
+        assert_eq!(filed.0, axum::http::StatusCode::NO_CONTENT);
 
         assert_eq!(against_kmymoney(&app, &straddling).await, None);
         app.ledger.close().await.unwrap();

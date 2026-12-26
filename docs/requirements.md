@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-92, US-85, US-82, then US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. Minveo first, as its documents are all there and settle the model of a depot (ADR-0013); the zips and the proposed accounts before it, as its documents need them. |
+| 4    | US-85, US-82, then US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. Minveo first, as its documents are all there and settle the model of a depot (ADR-0013); the zips and the proposed accounts before it, as its documents need them. |
 
 ## Story index
 
@@ -130,7 +130,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-89](#us-89--recognize-the-documents-of-the-small-senders) | ✅    | Recognize the documents of the small senders | [Statements](#statements)         |
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
 | [US-91](#us-91--upload-a-zip-of-documents)                    | ✅    | Upload a zip of documents                    | [Statements](#statements)         |
-| [US-92](#us-92--propose-a-new-account-from-a-statement)       | 📋    | Propose a new account from a statement       | [Statements](#statements)         |
+| [US-92](#us-92--propose-a-new-account-from-a-statement)       | ✅    | Propose a new account from a statement       | [Statements](#statements)         |
 
 ### Maintaining this file
 
@@ -710,7 +710,7 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 ### US-92 — Propose a new account from a statement
 
-**Planned 📋** — As the owner, I want the app to propose a new account, filled in from the statement, when a statement names an account the ledger does not have, so a new account takes one tap to confirm and I can add to it later.
+**Done ✅** — As the owner, I want the app to propose a new account, filled in from the statement, when a statement names an account the ledger does not have, so a new account takes one tap to confirm and I can add to it later.
 
 **Acceptance criteria:**
 - A recognized statement whose account the ledger does not have shows, in the list of documents to file (US-19), a proposed account filled in from the statement: its bank, whether it is an account or a depot, its number and IBAN, its currency, the opening balance of its first statement, and a name made of the bank and the statement's name for the account (such as "Minveo Verrechnungskonto").
@@ -721,7 +721,7 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 **Decisions:** US-92 → [ADR-0013](adr/0013-a-depots-money-is-an-account-of-its-own.md)
 
-**Notes:** Builds on US-19, where the owner types the new account's name and only bank, currency and number come from the statement. Asked for instead of setting up Minveo's accounts in KMyMoney, so new accounts work the same way after the cutover (owner, 2026-12-26).
+**Notes:** Builds on US-19, where the owner types the new account's name and only bank, currency and number come from the statement. Asked for instead of setting up Minveo's accounts in KMyMoney, so new accounts work the same way after the cutover (owner, 2026-12-26). A depot has no page until US-61, so its cash account is chosen on the cash account's page (owner, 2026-12-26). Decided while building it, for the owner to confirm (2026-12-26): whether a proposed account is an account or a depot is shown but not changed, as a cash account made a depot would never match its own statements; a number or IBAN changed so that the statement would no longer be filed under the account is refused; the name is the bank and the name the latest waiting statement prints for the account (DNB, ING Diba and DKB's later layout print one), else the bank alone, with the number added if another account has that name; a statement of an account the ledger has that names a depot it lacks waits in the list, proposing the depot, and is not filed under another account meanwhile; a depot the ledger has is linked to the new cash account only if it has none; a statement is never filed under a depot. Until US-85 reads a depot from Minveo's statements, the two accounts are checked by tests only.
 
 ## Reconciliation
 

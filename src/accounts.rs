@@ -118,6 +118,7 @@ async fn read_overview(
             without_statements: false,
             closing_date: None,
             result: None,
+            depot: None,
         };
         match groups.iter_mut().find(|group| group.kind == kind) {
             Some(group) => group.accounts.push(account),
@@ -476,6 +477,12 @@ async fn read_page(
             }
         })
         .collect();
+    // The depots, by name, each with its cash account, if it has one.
+    let mut depots: Vec<(i64, String, Option<i64>)> =
+        sqlx::query_as("SELECT id, name, cash_account_id FROM account WHERE depot ORDER BY id")
+            .fetch_all(ledger.pool())
+            .await?;
+    depots.sort_by(|a, b| language.collator().compare(&a.1, &b.1));
     Ok(Some(TransactionPage {
         account: AccountSummary {
             id,
@@ -488,7 +495,15 @@ async fn read_page(
             without_statements,
             closing_date,
             result: crate::without_statements::result_of(ledger, id, language).await?,
+            depot: depots
+                .iter()
+                .find(|(_, _, cash_account)| *cash_account == Some(id))
+                .map(|(depot, _, _)| *depot),
         },
+        depots: depots
+            .into_iter()
+            .map(|(id, name, _)| AccountName { id, name })
+            .collect(),
         years: years.iter().filter_map(|year| year.parse().ok()).collect(),
         rows,
         more,

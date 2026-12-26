@@ -49,11 +49,31 @@ pub async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
         .await
 }
 
-/// The account a statement printing `number` and `iban` belongs to.
-pub fn account_of<'a>(accounts: &'a [Account], number: &str, iban: &str) -> Option<&'a Account> {
-    accounts
-        .iter()
-        .find(|account| belongs(&account.number, &account.iban, number, iban))
+/// The account a document printing `number` and `iban` belongs to; a
+/// statement's is never a depot, which holds no money (ADR-0013).
+pub fn account_of<'a>(
+    accounts: &'a [Account],
+    number: &str,
+    iban: &str,
+    statement: bool,
+) -> Option<&'a Account> {
+    accounts.iter().find(|account| {
+        !(statement && account.depot) && belongs(&account.number, &account.iban, number, iban)
+    })
+}
+
+/// The depot whose number is `number`, spaces and dots not counting: a
+/// depot is found by its own number only, never by an IBAN, which contains
+/// the number its cash account shares with it (US-85).
+pub fn depot_of<'a>(accounts: &'a [Account], number: &str) -> Option<&'a Account> {
+    let number = plain(number);
+    accounts.iter().find(|account| {
+        account.depot
+            && account
+                .number
+                .as_deref()
+                .is_some_and(|own| plain(own) == number)
+    })
 }
 
 /// Whether an account with `own_number` and `own_iban` is the one a document
@@ -181,9 +201,14 @@ pub async fn give(
     Ok(Ok(()))
 }
 
-/// A new account, made from its first statement (US-19).
+/// A new account, made from its first statement (US-19, US-92).
 pub struct NewAccount<'a> {
     pub name: &'a str,
+    /// A depot, which holds securities; its number is found by itself
+    /// alone (US-85).
+    pub depot: bool,
+    /// A depot's cash account (ADR-0013).
+    pub cash_account: Option<i64>,
     pub bank: Option<&'a str>,
     pub currency: &'a str,
     pub number: Option<&'a str>,
@@ -208,25 +233,22 @@ pub async fn make(
     ledger: &Changing<'_>,
     new: NewAccount<'_>,
 ) -> anyhow::Result<Result<i64, NotMade>> {
-    let accounts = accounts(ledger).await?;
-    if accounts.iter().any(|account| account.name == new.name) {
-        return Ok(Err(NotMade::NameTaken));
-    }
-    if let Some(other) = taken(&accounts, 0, new.number, new.iban) {
-        return Ok(Err(NotMade::Problem(NumberProblem::Taken {
-            account: other.name.clone(),
-        })));
+    if let Err(not_made) = check(&accounts(ledger).await?, &new) {
+        return Ok(Err(not_made));
     }
     let mut tx = ledger.pool().begin().await?;
     let account: i64 = sqlx::query_scalar(
-        "INSERT INTO account (name, currency, bank, closed, depot, loan, number, iban) \
-         VALUES (?, ?, ?, 0, 0, 0, ?, ?) RETURNING id",
+        "INSERT INTO account (name, currency, bank, closed, depot, loan, number, iban, \
+                              cash_account_id) \
+         VALUES (?, ?, ?, 0, ?, 0, ?, ?, ?) RETURNING id",
     )
     .bind(new.name)
     .bind(new.currency)
     .bind(new.bank)
+    .bind(new.depot)
     .bind(new.number)
     .bind(new.iban)
+    .bind(new.cash_account)
     .fetch_one(&mut *tx)
     .await?;
     if let Some((day, amount)) = new.opening
@@ -249,8 +271,29 @@ pub async fn make(
     Ok(Ok(account))
 }
 
+/// Whether `new` can be made beside `accounts`: not if another account has
+/// its name, or another its number or IBAN, a depot another depot's
+/// number.
+pub fn check(accounts: &[Account], new: &NewAccount<'_>) -> Result<(), NotMade> {
+    if accounts.iter().any(|account| account.name == new.name) {
+        return Err(NotMade::NameTaken);
+    }
+    let other = if new.depot {
+        new.number.and_then(|number| depot_of(accounts, number))
+    } else {
+        taken(accounts, 0, new.number, new.iban)
+    };
+    match other {
+        Some(other) => Err(NotMade::Problem(NumberProblem::Taken {
+            account: other.name.clone(),
+        })),
+        None => Ok(()),
+    }
+}
+
 /// The account other than `account_id` that has `number` or `iban`: given to
-/// `account_id` too, it would file a statement under either.
+/// `account_id` too, it would file a statement under either. Not a depot,
+/// whose number its cash account's IBAN contains (US-85).
 fn taken<'a>(
     accounts: &'a [Account],
     account_id: i64,
@@ -259,7 +302,7 @@ fn taken<'a>(
 ) -> Option<&'a Account> {
     accounts
         .iter()
-        .filter(|a| a.id != account_id)
+        .filter(|a| a.id != account_id && !a.depot)
         .find(|other| {
             number.is_some_and(|n| belongs(&other.number, &other.iban, n, ""))
                 || iban.is_some_and(|i| belongs(&other.number, &other.iban, i, i))
@@ -348,7 +391,7 @@ mod tests {
             numbered(2, None, Some("NO91 1226 5604 461")),
             numbered(3, None, None),
         ];
-        let of = |number, iban| account_of(&accounts, number, iban).map(|a| a.id);
+        let of = |number, iban| account_of(&accounts, number, iban, true).map(|a| a.id);
         assert_eq!(of("1003088091", "DE81120300001003088091"), Some(1));
         assert_eq!(of("1226.56.04461", ""), Some(2));
         assert_eq!(of("1226.56.04462", ""), None);
@@ -367,6 +410,8 @@ mod tests {
         let app = app(&history(accounts())).await;
         let new = |name, number, opening| NewAccount {
             name,
+            depot: false,
+            cash_account: None,
             bank: Some("DKB"),
             currency: "EUR",
             number,

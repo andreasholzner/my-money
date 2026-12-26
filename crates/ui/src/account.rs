@@ -6,8 +6,8 @@
 
 use dioxus::prelude::*;
 use my_money_types::{
-    AccountNumber, AccountSummary, Categorized, Facts, Guess, Language, Line, NumberProblem,
-    TransactionQuery, TransactionRow, WithoutStatements,
+    AccountName, AccountNumber, AccountSummary, Categorized, Facts, Guess, Language, Line,
+    NameProblem, NumberProblem, TransactionQuery, TransactionRow, WithoutStatements,
 };
 
 use crate::category::CategoryPicker;
@@ -49,7 +49,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     let mut year = use_signal(|| None::<i32>);
     let mut month = use_signal(|| None::<u32>);
 
-    let mut account = use_signal(|| None::<(AccountSummary, Vec<i32>)>);
+    let mut account = use_signal(|| None::<(AccountSummary, Vec<i32>, Vec<AccountName>)>);
     let mut rows = use_signal(Vec::<TransactionRow>::new);
     let mut more = use_signal(|| false);
     let mut loading = use_signal(|| true);
@@ -60,6 +60,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     // The row whose split is being changed (US-42).
     let mut splitting = use_signal(|| None::<i64>);
     let mut editing_number = use_signal(|| false);
+    let mut editing_name = use_signal(|| false);
     // Only the answer to the latest request counts: typing a search sends
     // one per letter.
     let mut generation = use_signal(|| 0_u32);
@@ -107,7 +108,7 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
             match answer {
                 Ok(page) => {
                     failed.set(false);
-                    account.set(Some((page.account, page.years)));
+                    account.set(Some((page.account, page.years, page.depots)));
                     loaded.extend(page.rows);
                     if load == Load::More {
                         rows.write().extend(loaded);
@@ -138,11 +139,26 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
     let (currency, years) = account
         .read()
         .as_ref()
-        .map(|(summary, years)| (summary.currency.clone(), years.clone()))
+        .map(|(summary, years, _)| (summary.currency.clone(), years.clone()))
         .unwrap_or_default();
     rsx! {
-        if let Some((summary, _)) = &*account.read() {
+        if let Some((summary, _, depots)) = &*account.read() {
             h1 { {summary.name.clone()} }
+            if editing_name() {
+                NameForm {
+                    account: summary.clone(),
+                    done: move |saved: bool| {
+                        editing_name.set(false);
+                        if saved {
+                            load(Load::Again);
+                        }
+                    },
+                }
+            } else {
+                p { class: "rename-account",
+                    button { r#type: "button", onclick: move |_| editing_name.set(true), {texts.rename} }
+                }
+            }
             p { class: "account-balance",
                 "{texts.balance}: "
                 span { class: "amount", {language.format_money(summary.balance, &summary.currency)} }
@@ -173,6 +189,13 @@ fn Transactions(id: i64, at: Option<i64>) -> Element {
             } else {
                 p { class: "change-number",
                     button { r#type: "button", onclick: move |_| editing_number.set(true), {texts.change_number} }
+                }
+            }
+            if !depots.is_empty() {
+                DepotChoiceForm {
+                    account: summary.clone(),
+                    depots: depots.clone(),
+                    changed: move |_| load(Load::Again),
                 }
             }
             WithoutStatementsForm {
@@ -374,6 +397,89 @@ fn WithoutStatementsForm(account: AccountSummary, changed: EventHandler<()>) -> 
             if failed() {
                 p { role: "alert", {texts.not_saved} }
             }
+        }
+    }
+}
+
+/// Renaming the account (US-92), filled in with its name; `done` says
+/// whether it was saved.
+#[component]
+fn NameForm(account: AccountSummary, done: EventHandler<bool>) -> Element {
+    let (_, texts) = use_language();
+    let id = account.id;
+    let mut name = use_signal(|| account.name.clone());
+    let mut failed = use_signal(|| None::<&'static str>);
+    let submit = move |event: FormEvent| async move {
+        event.prevent_default();
+        match api::rename_account(id, &name()).await {
+            Ok(()) => done.call(true),
+            Err(Some(NameProblem::Taken)) => failed.set(Some(texts.name_taken)),
+            Err(Some(NameProblem::Empty)) => failed.set(Some(texts.name_empty)),
+            Err(None) => failed.set(Some(texts.not_saved)),
+        }
+    };
+    rsx! {
+        form { class: "filing account-name-form", onsubmit: submit,
+            label {
+                {texts.account_name}
+                input {
+                    aria_label: texts.account_name,
+                    r#type: "text",
+                    required: true,
+                    value: "{name}",
+                    oninput: move |event| name.set(event.value()),
+                }
+            }
+            if let Some(message) = failed() {
+                p { role: "alert", {message} }
+            }
+            div { class: "buttons",
+                button { r#type: "submit", {texts.save} }
+                button { r#type: "button", onclick: move |_| done.call(false), {texts.cancel} }
+            }
+        }
+    }
+}
+
+/// The depot whose cash account the account is (US-92, ADR-0013), chosen
+/// among the ledger's depots, or none: saved as soon as it is chosen.
+#[component]
+fn DepotChoiceForm(
+    account: AccountSummary,
+    depots: Vec<AccountName>,
+    changed: EventHandler<()>,
+) -> Element {
+    let (_, texts) = use_language();
+    let id = account.id;
+    let mut failed = use_signal(|| false);
+    let choose = move |event: FormEvent| async move {
+        let depot = event.value().parse::<i64>().ok();
+        match api::choose_depot(id, depot).await {
+            Ok(()) => {
+                failed.set(false);
+                changed.call(());
+            }
+            Err(_) => failed.set(true),
+        }
+    };
+    rsx! {
+        p { class: "account-depot",
+            label {
+                "{texts.depot_of_account}: "
+                select { aria_label: texts.depot_of_account, onchange: choose,
+                    option { value: "", selected: account.depot.is_none(), {texts.no_depot} }
+                    for depot in depots.iter() {
+                        option {
+                            value: "{depot.id}",
+                            selected: account.depot == Some(depot.id),
+                            {depot.name.clone()}
+                        }
+                    }
+                }
+            }
+        }
+        if failed() {
+            p { role: "alert", {texts.not_saved} }
         }
     }
 }
