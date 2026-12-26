@@ -8,6 +8,7 @@ use std::sync::Arc;
 use time::{Date, Duration, OffsetDateTime, macros::format_description};
 
 use crate::ledger::Ledger;
+use my_money_types::Money;
 
 /// How far before a day a rate is looked for: the last banking day before
 /// it lies within, over Easter or Christmas too.
@@ -163,16 +164,15 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Each of `amounts` (in minor units, the code of its currency, its day)
-    /// in the currency `to` at the rates of its own day, through NOK; `None`
-    /// where a rate is missing. An amount of zero, or one already in `to`,
-    /// needs none.
-    pub async fn convert(&mut self, amounts: &[(i64, &str, Date)], to: &str) -> Vec<Option<i64>> {
-        let needs_rate = |(amount, code, _): &(i64, &str, Date)| *amount != 0 && *code != to;
+    /// Each of `amounts` in the currency `to` at the rates of its own day,
+    /// through NOK; `None` where a rate is missing. An amount of zero, or one
+    /// already in `to`, needs none.
+    pub async fn convert(&mut self, amounts: &[(Money, Date)], to: &str) -> Vec<Option<i64>> {
+        let needs_rate = |money: &Money| money.amount != 0 && money.currency != to;
         let needed = amounts
             .iter()
-            .filter(|amount| needs_rate(amount))
-            .flat_map(|(_, code, day)| [(code.to_string(), *day), (to.to_string(), *day)]);
+            .filter(|(money, _)| needs_rate(money))
+            .flat_map(|(money, day)| [(money.currency.clone(), *day), (to.to_string(), *day)]);
         let found = self.find(needed).await;
         let rate = |code: &str, day: Date| match found.get(&(code.to_string(), day)) {
             Some(Found::Rate(rate)) => Some(*rate),
@@ -180,11 +180,12 @@ impl<'a> Session<'a> {
         };
         amounts
             .iter()
-            .map(|amount @ (value, code, day)| {
-                if !needs_rate(amount) {
-                    return Some(*value);
+            .map(|(money, day)| {
+                if !needs_rate(money) {
+                    return Some(money.amount);
                 }
-                Some(Rate::convert(*value, rate(code, *day)?, rate(to, *day)?))
+                let (from, to) = (rate(&money.currency, *day)?, rate(to, *day)?);
+                Some(Rate::convert(money.amount, from, to))
             })
             .collect()
     }
@@ -520,6 +521,12 @@ pub(crate) mod tests {
         }
     }
 
+    /// `amount` minor units of `currency` on `day`.
+    fn on(amount: i64, currency: &str, day: Date) -> (Money, Date) {
+        let currency = currency.to_string();
+        (Money { currency, amount }, day)
+    }
+
     /// A ledger fetching its rates from a fake Norges Bank.
     async fn ledger() -> (Ledger, Arc<Bank>, tempfile::TempDir) {
         let data = tempfile::tempdir().unwrap();
@@ -541,9 +548,9 @@ pub(crate) mod tests {
             .rates()
             .convert(
                 &[
-                    (100_00, "EUR", date!(2025 - 03 - 03)),
-                    (-10_00, "EUR", date!(2025 - 03 - 17)),
-                    (100_00, "EUR", date!(2025 - 03 - 31)),
+                    on(100_00, "EUR", date!(2025 - 03 - 03)),
+                    on(-10_00, "EUR", date!(2025 - 03 - 17)),
+                    on(100_00, "EUR", date!(2025 - 03 - 31)),
                 ],
                 "NOK",
             )
@@ -553,7 +560,7 @@ pub(crate) mod tests {
         assert_eq!(bank.requests(), 1);
         let again = ledger
             .rates()
-            .convert(&[(1_00, "EUR", date!(2025 - 03 - 20))], "NOK")
+            .convert(&[on(1_00, "EUR", date!(2025 - 03 - 20))], "NOK")
             .await;
         assert_eq!(again, [Some(11_70)]);
         assert_eq!(bank.requests(), 1, "a later look finds the rates kept");
@@ -564,7 +571,7 @@ pub(crate) mod tests {
         let (ledger, bank, _data) = ledger().await;
         bank.publish("EUR", date!(2025 - 04 - 14), "12.0205");
         bank.publish("SEK", date!(2025 - 04 - 14), "1.0921");
-        let amounts = [(100_00, "SEK", date!(2025 - 04 - 14))];
+        let amounts = [on(100_00, "SEK", date!(2025 - 04 - 14))];
 
         // 100 SEK are 109.21 NOK, which are 9.0853 EUR.
         assert_eq!(ledger.rates().convert(&amounts, "EUR").await, [Some(9_09)]);
@@ -581,9 +588,9 @@ pub(crate) mod tests {
             .rates()
             .convert(
                 &[
-                    (0, "EUR", date!(2025 - 04 - 14)),
-                    (5_00, "SEK", date!(2025 - 04 - 14)),
-                    (7_00, "NOK", date!(2025 - 04 - 14)),
+                    on(0, "EUR", date!(2025 - 04 - 14)),
+                    on(5_00, "SEK", date!(2025 - 04 - 14)),
+                    on(7_00, "NOK", date!(2025 - 04 - 14)),
                 ],
                 "SEK",
             )
@@ -600,15 +607,15 @@ pub(crate) mod tests {
         bank.publish("EUR", date!(2025 - 04 - 14), "12.0205");
         bank.publish("SEK", date!(2025 - 04 - 14), "1.0921");
         bank.publish("USD", date!(2025 - 04 - 14), "10.50");
-        let usd = [(1_00, "USD", date!(2025 - 04 - 14))];
+        let usd = [on(1_00, "USD", date!(2025 - 04 - 14))];
         ledger.rates().convert(&usd, "NOK").await;
         bank.reachable(false);
         let asked = bank.requests();
 
         let mut offline = ledger.rates();
         let amounts = [
-            (1_00, "EUR", date!(2025 - 04 - 14)),
-            (1_00, "SEK", date!(2025 - 04 - 14)),
+            on(1_00, "EUR", date!(2025 - 04 - 14)),
+            on(1_00, "SEK", date!(2025 - 04 - 14)),
         ];
         assert_eq!(offline.convert(&amounts, "NOK").await, [None, None]);
         assert_eq!(offline.convert(&usd, "NOK").await, [Some(10_50)], "kept");

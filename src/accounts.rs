@@ -140,10 +140,8 @@ async fn read_overview(
         .map(|(currency, amount)| Money { currency, amount })
         .collect();
     let day = reporting_currency::latest_day();
-    let amounts: Vec<(i64, &str, time::Date)> = net_worth
-        .iter()
-        .map(|money| (money.amount, money.currency.as_str(), day))
-        .collect();
+    let amounts: Vec<(Money, time::Date)> =
+        net_worth.iter().map(|money| (money.clone(), day)).collect();
     let converted = ledger
         .rates()
         .convert(&amounts, currency.code())

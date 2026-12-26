@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use time::Date;
 
-use my_money_types::ReportingCurrency;
+use my_money_types::{Money, ReportingCurrency};
 
 use super::{DAY_FORMAT, top};
 use crate::ledger::Ledger;
@@ -222,10 +222,13 @@ pub(super) async fn counted(
         .iter()
         .map(|found| Date::parse(&found.day, DAY_FORMAT))
         .collect::<Result<Vec<_>, _>>()?;
-    let to_convert: Vec<(i64, &str, Date)> = found
+    let to_convert: Vec<(Money, Date)> = found
         .iter()
         .zip(&days)
-        .map(|(found, day)| (found.amount, found.currency.as_str(), *day))
+        .map(|(found, day)| {
+            let (amount, currency) = (found.amount, found.currency.clone());
+            (Money { currency, amount }, *day)
+        })
         .collect();
     let converted = ledger.rates().convert(&to_convert, currency.code()).await;
     let mut amounts = Vec::with_capacity(found.len());
