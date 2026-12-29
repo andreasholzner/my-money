@@ -1,0 +1,124 @@
+{
+    "chart": {
+        "result": [
+            {
+                "meta": {
+                    "currency": "NOK",
+                    "symbol": "BOUV.OL",
+                    "exchangeName": "OSL",
+                    "isCMEFuture": false,
+                    "fullExchangeName": "Oslo",
+                    "instrumentType": "EQUITY",
+                    "firstTradeDate": 1179212400,
+                    "regularMarketTime": 1798557909,
+                    "hasPrePostMarketData": false,
+                    "gmtoffset": 3600,
+                    "timezone": "CET",
+                    "exchangeTimezoneName": "Europe/Oslo",
+                    "regularMarketPrice": 56.3,
+                    "regularMarketChangePercent": 0.716,
+                    "fulldayPrice": 56.3,
+                    "fulldayChange": 0.4,
+                    "fulldayChangePercent": 0.716,
+                    "fiftyTwoWeekHigh": 61.9,
+                    "fiftyTwoWeekLow": 42.15,
+                    "regularMarketDayHigh": 56.4,
+                    "regularMarketDayLow": 55.8,
+                    "regularMarketVolume": 79931,
+                    "longName": "Bouvet ASA",
+                    "shortName": "BOUVET",
+                    "chartPreviousClose": 76.5,
+                    "priceHint": 2,
+                    "currentTradingPeriod": {
+                        "pre": {
+                            "timezone": "CET",
+                            "end": 1798531200,
+                            "start": 1798531200,
+                            "gmtoffset": 3600
+                        },
+                        "regular": {
+                            "timezone": "CET",
+                            "end": 1798557600,
+                            "start": 1798531200,
+                            "gmtoffset": 3600
+                        },
+                        "post": {
+                            "timezone": "CET",
+                            "end": 1798557600,
+                            "start": 1798557600,
+                            "gmtoffset": 3600
+                        }
+                    },
+                    "dataGranularity": "1d",
+                    "range": "",
+                    "validRanges": [
+                        "1d",
+                        "5d",
+                        "1mo",
+                        "3mo",
+                        "6mo",
+                        "1y",
+                        "2y",
+                        "5y",
+                        "10y",
+                        "ytd",
+                        "max"
+                    ]
+                },
+                "timestamp": [
+                    1735804800,
+                    1735891200,
+                    1736150400,
+                    1736236800
+                ],
+                "indicators": {
+                    "quote": [
+                        {
+                            "low": [
+                                75.5,
+                                75.30000305175781,
+                                75.5,
+                                76.0
+                            ],
+                            "close": [
+                                76.0,
+                                76.19999694824219,
+                                77.30000305175781,
+                                77.69999694824219
+                            ],
+                            "high": [
+                                76.9000015258789,
+                                76.4000015258789,
+                                78.0999984741211,
+                                78.69999694824219
+                            ],
+                            "volume": [
+                                24406,
+                                17197,
+                                36281,
+                                26473
+                            ],
+                            "open": [
+                                75.5,
+                                75.5,
+                                75.5,
+                                76.0
+                            ]
+                        }
+                    ],
+                    "adjclose": [
+                        {
+                            "adjclose": [
+                                66.86129760742188,
+                                67.0372543334961,
+                                68.0049819946289,
+                                68.35688018798828
+                            ]
+                        }
+                    ]
+                }
+            }
+        ],
+        "error": null
+    }
+}

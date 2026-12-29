@@ -11,6 +11,7 @@ use sqlx::{
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::exchange_rate::ExchangeRates;
+use crate::online_price::OnlinePrices;
 
 /// The ledger's file in the data directory.
 pub const DB_FILENAME: &str = "ledger.db";
@@ -33,6 +34,9 @@ pub struct Ledger {
     changing: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// Where the exchange rates come from when one is not kept (US-45).
     exchange_rates: ExchangeRates,
+    /// Where the prices of securities come from when one is not kept
+    /// (US-59).
+    online_prices: OnlinePrices,
 }
 
 impl Ledger {
@@ -65,6 +69,7 @@ impl Ledger {
             created_at,
             changing: Default::default(),
             exchange_rates: ExchangeRates::without_source(),
+            online_prices: OnlinePrices::without_source(),
         })
     }
 
@@ -80,6 +85,20 @@ impl Ledger {
 
     pub fn exchange_rates(&self) -> &ExchangeRates {
         &self.exchange_rates
+    }
+
+    /// The ledger, fetching the prices of securities it does not keep
+    /// through `online_prices` (US-59); without, it has only those it
+    /// keeps. Set before the ledger is cloned.
+    pub fn with_online_prices(self, online_prices: OnlinePrices) -> Ledger {
+        Ledger {
+            online_prices,
+            ..self
+        }
+    }
+
+    pub fn online_prices(&self) -> &OnlinePrices {
+        &self.online_prices
     }
 
     /// A session of exchange rates for one look at a screen or one change

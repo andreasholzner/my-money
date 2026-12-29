@@ -3,9 +3,9 @@
 
 use my_money_types::{
     DepotMismatch, DocumentType, Filing, Gap, GroupKind, ImportProblem, Kind, Language, Mismatched,
-    Misread, Missing, Numbers, OtherStatement, Outcome, Period, Place, ReadDocument,
-    ReadTransaction, Refusal, StatementChange, Suspect, ThingToDo, TradeLine, Unreconciled,
-    Upstream, Version,
+    Misread, Missing, NoPrice, NoPriceReason, Numbers, OtherStatement, Outcome, Period, Place,
+    ReadDocument, ReadTransaction, Refusal, StatementChange, Suspect, ThingToDo, TradeLine,
+    Unreconciled, Upstream, Version,
 };
 
 /// A transaction a check names (US-34): its date, its statement text on one
@@ -488,6 +488,10 @@ pub struct Texts {
     /// The line when exchange rates could not be fetched, so transfers
     /// between currencies wait (US-46).
     pub no_exchange_rate: &'static str,
+    /// The line of the securities whose prices could not be fetched online
+    /// (US-59), before them, and why for each.
+    pub no_prices: &'static str,
+    pub no_price_reason: fn(NoPriceReason) -> &'static str,
     pub no_payee: &'static str,
     pub split_last_time: &'static str,
     pub only_automatic: &'static str,
@@ -926,6 +930,12 @@ const GERMAN: Texts = Texts {
     nothing_to_review: "Nichts zu prüfen.",
     confirm: |category, transactions| format!("{category} bestätigen ({transactions})"),
     no_exchange_rate: "Wechselkurse nicht abrufbar: Umbuchungen zwischen Währungen warten",
+    no_prices: "Kurse nicht abrufbar",
+    no_price_reason: |reason| match reason {
+        NoPriceReason::NoIsin => "ohne ISIN",
+        NoPriceReason::NotFound => "bei Yahoo Finance nicht gefunden",
+        NoPriceReason::Failed => "Abruf fehlgeschlagen",
+    },
     no_payee: "Ohne Empfänger",
     split_last_time: "letztes Mal aufgeteilt",
     only_automatic: "Nur automatische Kategorien",
@@ -1361,6 +1371,12 @@ const NORWEGIAN: Texts = Texts {
     nothing_to_review: "Ingenting å gå gjennom.",
     confirm: |category, transactions| format!("Bekreft {category} ({transactions})"),
     no_exchange_rate: "Valutakurser kunne ikke hentes: overføringer mellom valutaer venter",
+    no_prices: "Kurser kunne ikke hentes",
+    no_price_reason: |reason| match reason {
+        NoPriceReason::NoIsin => "uten ISIN",
+        NoPriceReason::NotFound => "ikke funnet hos Yahoo Finance",
+        NoPriceReason::Failed => "henting feilet",
+    },
     no_payee: "Uten mottaker",
     split_last_time: "delt opp sist",
     only_automatic: "Bare automatiske kategorier",
@@ -1446,6 +1462,15 @@ impl Texts {
             ThingToDo::OpenTransfers { transfers } => (self.open_transfers)(*transfers),
             ThingToDo::ToReview { transactions } => (self.to_review)(*transactions),
             ThingToDo::NoExchangeRate => self.no_exchange_rate.to_string(),
+            ThingToDo::NoPrices { securities } => {
+                let securities: Vec<String> = securities
+                    .iter()
+                    .map(|NoPrice { security, reason }| {
+                        format!("{security} ({})", (self.no_price_reason)(*reason))
+                    })
+                    .collect();
+                format!("{}: {}", self.no_prices, securities.join(", "))
+            }
             ThingToDo::Deploy { commits } => (self.not_deployed)(*commits),
         }
     }
@@ -2285,6 +2310,30 @@ mod tests {
         assert_eq!(
             norwegian.thing_to_do(&ThingToDo::NoExchangeRate),
             "Valutakurser kunne ikke hentes: overføringer mellom valutaer venter"
+        );
+        let no_prices = ThingToDo::NoPrices {
+            securities: vec![
+                NoPrice {
+                    security: "Bouvet".into(),
+                    reason: NoPriceReason::Failed,
+                },
+                NoPrice {
+                    security: "UniGlobal".into(),
+                    reason: NoPriceReason::NotFound,
+                },
+                NoPrice {
+                    security: "Fonds A".into(),
+                    reason: NoPriceReason::NoIsin,
+                },
+            ],
+        };
+        assert_eq!(
+            german.thing_to_do(&no_prices),
+            "Kurse nicht abrufbar: Bouvet (Abruf fehlgeschlagen), UniGlobal (bei Yahoo Finance nicht gefunden), Fonds A (ohne ISIN)"
+        );
+        assert_eq!(
+            norwegian.thing_to_do(&no_prices),
+            "Kurser kunne ikke hentes: Bouvet (henting feilet), UniGlobal (ikke funnet hos Yahoo Finance), Fonds A (uten ISIN)"
         );
         assert_eq!((german.confirm)("Strom", 3), "Strom bestätigen (3)");
         assert_eq!((norwegian.confirm)("Strøm", 1), "Bekreft Strøm (1)");

@@ -373,11 +373,11 @@ fn Frame() -> Element {
 }
 
 /// The screen where a kind of task gets done; none for a reload, which is
-/// done where the line is, nor for missing exchange rates, which come by
-/// themselves.
+/// done where the line is, nor for missing exchange rates and prices, which
+/// come by themselves.
 fn where_done(kind: TaskKind) -> Option<Route> {
     match kind {
-        TaskKind::Reload | TaskKind::NoExchangeRate => None,
+        TaskKind::Reload | TaskKind::NoExchangeRate | TaskKind::NoPrices => None,
         TaskKind::ToFile => Some(Route::ToFileScreen {}),
         TaskKind::NotImported => Some(Route::NotImportedScreen {}),
         TaskKind::ReadAgain => Some(Route::ReadAgainScreen {}),

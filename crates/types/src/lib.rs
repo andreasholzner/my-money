@@ -1006,6 +1006,9 @@ pub enum TaskKind {
     /// could not be asked for (US-46).
     #[serde(rename = "no-exchange-rate")]
     NoExchangeRate,
+    /// Securities whose prices could not be fetched online (US-59).
+    #[serde(rename = "no-prices")]
+    NoPrices,
     /// The last backup is too old, or there has been none (US-12).
     #[serde(rename = "backup")]
     Backup,
@@ -1029,6 +1032,7 @@ impl TaskKind {
             TaskKind::OpenTransfers => "open-transfers",
             TaskKind::ToReview => "to-review",
             TaskKind::NoExchangeRate => "no-exchange-rate",
+            TaskKind::NoPrices => "no-prices",
             TaskKind::Backup => "backup",
             TaskKind::Deploy => "deploy",
         }
@@ -1055,6 +1059,7 @@ impl TaskKind {
             "open-transfers" => Some(TaskKind::OpenTransfers),
             "to-review" => Some(TaskKind::ToReview),
             "no-exchange-rate" => Some(TaskKind::NoExchangeRate),
+            "no-prices" => Some(TaskKind::NoPrices),
             "backup" => Some(TaskKind::Backup),
             "deploy" => Some(TaskKind::Deploy),
             _ => None,
@@ -1094,6 +1099,9 @@ pub enum ThingToDo {
     /// Exchange rates could not be fetched, so transfers between currencies
     /// are not matched until they can be (US-46).
     NoExchangeRate,
+    /// These securities' prices could not be fetched online, each with why
+    /// (US-59).
+    NoPrices { securities: Vec<NoPrice> },
     /// The last confirmed backup is `days_ago` whole days old; `None` if no
     /// backup has been confirmed yet (US-12).
     Backup { days_ago: Option<i64> },
@@ -1117,6 +1125,7 @@ impl ThingToDo {
             ThingToDo::OpenTransfers { .. } => TaskKind::OpenTransfers,
             ThingToDo::ToReview { .. } => TaskKind::ToReview,
             ThingToDo::NoExchangeRate => TaskKind::NoExchangeRate,
+            ThingToDo::NoPrices { .. } => TaskKind::NoPrices,
             ThingToDo::Backup { .. } => TaskKind::Backup,
             ThingToDo::Deploy { .. } => TaskKind::Deploy,
         }
@@ -1908,6 +1917,26 @@ pub enum Missing {
 pub struct Numbers {
     pub first: i64,
     pub last: i64,
+}
+
+/// A security whose prices could not be fetched online (US-59), and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoPrice {
+    /// The security's name.
+    pub security: String,
+    pub reason: NoPriceReason,
+}
+
+/// Why a security's prices could not be fetched online (US-59).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NoPriceReason {
+    /// The security has no ISIN to look it up by.
+    NoIsin,
+    /// Yahoo Finance knows no security of its ISIN.
+    NotFound,
+    /// Yahoo Finance could not be asked, or its answer not read.
+    Failed,
 }
 
 /// The statements to read again (US-28): read by an older version of the

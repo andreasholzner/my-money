@@ -1,0 +1,49 @@
+{
+    "explains": [],
+    "count": 2,
+    "quotes": [
+        {
+            "exchange": "OSL",
+            "shortname": "BOUVET",
+            "quoteType": "EQUITY",
+            "symbol": "BOUV.OL",
+            "index": "quotes",
+            "score": 20029.0,
+            "typeDisp": "Equity",
+            "longname": "Bouvet ASA",
+            "exchDisp": "Oslo",
+            "sector": "Technology",
+            "industry": "Information Technology Services",
+            "dispSecIndFlag": true,
+            "isYahooFinance": true
+        },
+        {
+            "exchange": "STU",
+            "shortname": "Bouvet ASA",
+            "quoteType": "EQUITY",
+            "symbol": "NO0010360266.SG",
+            "index": "quotes",
+            "score": 20001.0,
+            "typeDisp": "Equity",
+            "exchDisp": "Stuttgart",
+            "isYahooFinance": true
+        }
+    ],
+    "news": [],
+    "nav": [],
+    "lists": [],
+    "researchReports": [],
+    "screenerFieldResults": [],
+    "totalTime": 18,
+    "timeTakenForQuotes": 411,
+    "timeTakenForNews": 0,
+    "timeTakenForAlgowatchlist": 400,
+    "timeTakenForPredefinedScreener": 400,
+    "timeTakenForCrunchbase": 0,
+    "timeTakenForNav": 400,
+    "timeTakenForResearchReports": 0,
+    "timeTakenForQuestions": 0,
+    "timeTakenForScreenerField": 0,
+    "timeTakenForCulturalAssets": 0,
+    "timeTakenForSearchLists": 0
+}

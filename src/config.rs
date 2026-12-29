@@ -43,6 +43,14 @@ pub fn norges_bank_api() -> String {
         .unwrap_or_else(|_| crate::exchange_rate::NORGES_BANK_API.to_string())
 }
 
+pub const YAHOO_FINANCE_API_ENV_VAR: &str = "MY_MONEY_YAHOO_FINANCE_API";
+
+/// `MY_MONEY_YAHOO_FINANCE_API`, or Yahoo Finance's own (US-59).
+pub fn yahoo_finance_api() -> String {
+    std::env::var(YAHOO_FINANCE_API_ENV_VAR)
+        .unwrap_or_else(|_| crate::online_price::YAHOO_FINANCE_API.to_string())
+}
+
 /// `MY_MONEY_SPA_DIR`, or where `dx build --release` puts the bundle.
 pub fn spa_dir() -> PathBuf {
     std::env::var(SPA_DIR_ENV_VAR)

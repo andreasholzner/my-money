@@ -31,6 +31,7 @@ pub mod local_check;
 pub mod mapping;
 pub mod missing;
 pub mod notebook;
+pub mod online_price;
 pub mod payee;
 pub mod pdf_reader;
 pub mod recognition;

@@ -16,7 +16,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{
-    DepotMismatch, TaskKind, ThingToDo, ThingsToDo, ThingsToDoQuery, ToReadAgain,
+    DepotMismatch, NoPrice, TaskKind, ThingToDo, ThingsToDo, ThingsToDoQuery, ToReadAgain,
 };
 use time::{Duration, OffsetDateTime};
 
@@ -66,6 +66,7 @@ impl Reminders {
             open_transfers_line(crate::transfer::open::old_count(&self.ledger, now.date()).await?),
             to_review_line(crate::review::count(&self.ledger).await?),
             no_exchange_rate_line(crate::transfer::rates_missing(&self.ledger).await?),
+            no_prices_line(crate::online_price::not_fetched(&self.ledger).await?),
             backup_line(backup::last_confirmed(&self.ledger).await?, now),
             self.versions.deploy_line().await,
         ];
@@ -140,6 +141,12 @@ fn to_review_line(transactions: u64) -> Option<ThingToDo> {
 /// (US-46): due while any is missing.
 fn no_exchange_rate_line(missing: bool) -> Option<ThingToDo> {
     missing.then_some(ThingToDo::NoExchangeRate)
+}
+
+/// The line of the securities whose prices could not be fetched online
+/// (US-59), each with why: due while any could not.
+fn no_prices_line(securities: Vec<NoPrice>) -> Option<ThingToDo> {
+    (!securities.is_empty()).then_some(ThingToDo::NoPrices { securities })
 }
 
 /// The backup's line (US-12): due when the last confirmed backup is more than

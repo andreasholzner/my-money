@@ -4,6 +4,7 @@ use my_money::{
     exchange_rate::{ExchangeRates, NorgesBank},
     http,
     ledger::Ledger,
+    online_price::{OnlinePrices, YahooFinance},
     versions::{GitHub, Versions},
 };
 use my_money_types::Version;
@@ -26,6 +27,9 @@ async fn main() -> anyhow::Result<()> {
         .await?
         .with_exchange_rates(ExchangeRates::new(NorgesBank::new(
             &config::norges_bank_api(),
+        )))
+        .with_online_prices(OnlinePrices::new(YahooFinance::new(
+            &config::yahoo_finance_api(),
         )));
     // Statements filed before their importer came, or since the last
     // conversion, are read from the archive now (US-23), and every document

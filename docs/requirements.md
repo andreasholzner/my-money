@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-59–US-62, US-69               | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
+| 4    | US-60–US-62, US-69               | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
 
 ## Story index
 
@@ -97,7 +97,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-56](#us-56--import-union-investment-statements)           | ✅    | Import Union Investment statements           | [Securities](#securities)         |
 | [US-57](#us-57--holdings-with-fifo-cost-basis)                | ✅    | Holdings with FIFO cost basis                | [Securities](#securities)         |
 | [US-58](#us-58--prices-from-statements)                       | ✅    | Prices from statements                       | [Securities](#securities)         |
-| [US-59](#us-59--prices-on-demand)                             | 📋    | Prices on demand                             | [Securities](#securities)         |
+| [US-59](#us-59--prices-on-demand)                             | ✅    | Prices on demand                             | [Securities](#securities)         |
 | [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
 | [US-61](#us-61--table-of-all-securities)                      | 📋    | Table of all securities                      | [Securities](#securities)         |
 | [US-62](#us-62--securities-as-a-graph)                        | 📋    | Securities as a graph                        | [Securities](#securities)         |
@@ -1180,7 +1180,7 @@ Decided while building it, confirmed by the owner (2026-12-29): a buy of the his
 
 ### US-59 — Prices on demand
 
-**Planned 📋** — As the owner, I want prices of listed securities fetched online when a view needs them and kept, so values between statements are current.
+**Done ✅** — As the owner, I want prices of listed securities fetched online when a view needs them and kept, so values between statements are current.
 
 **Acceptance criteria:** checked by automated tests against a stand-in for the online source; the source itself by hand once.
 - A security is found on Yahoo Finance by its ISIN, and the symbol found is kept with it.
