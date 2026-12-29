@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-55–US-62, US-69 | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). |
+| 4    | US-55–US-62, US-69, US-93, US-94 | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). The imports of the other depots come next (US-93, US-94, US-55, US-56), so every depot holds its units up to today, then the cost basis and prices (US-57–US-60) that the table, the graph and the export (US-61, US-62, US-69) show. |
 
 ## Story index
 
@@ -131,6 +131,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
 | [US-91](#us-91--upload-a-zip-of-documents)                    | ✅    | Upload a zip of documents                    | [Statements](#statements)         |
 | [US-92](#us-92--propose-a-new-account-from-a-statement)       | ✅    | Propose a new account from a statement       | [Statements](#statements)         |
+| [US-93](#us-93--import-ing-dibas-depot-notices)               | 📋    | Import ING DiBa's depot notices              | [Securities](#securities)         |
+| [US-94](#us-94--import-dnbs-fund-statements)                  | 📋    | Import DNB's fund statements                 | [Securities](#securities)         |
 
 ### Maintaining this file
 
@@ -1121,23 +1123,63 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 
 ### US-55 — Import VPS statements
 
-**Planned 📋** — As the owner, I want trades and dividends imported from VPS statements, so my employer shares need no typing, historic ones included.
+**Planned 📋** — As the owner, I want my employer shares' lots and dividends imported from the VPS documents from 2025 on, and those of 2022–2024 checked against the history, so they need no typing and the history is known to be right.
+
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least an Endringsmelding, a Melding om utbetaling, a DNB dividend payslip and an årsoppgave; and by a run over the owner's folder.
+- A lot on an Endringsmelding of 2025 or later ("Overført") is booked on its day as salary from Bouvet of its amount on the ASK's cash account and a buy of its shares for that amount on the ASK's depot. The salary is categorized as income like any booking; the buy is a trade.
+- A dividend of 2025 or later is a distribution of Bouvet on the ASK's cash account, its money income categorized as any booking. A dividend that comes with both a Melding om utbetaling and DNB's payslip is booked once.
+- The holding each årsoppgave from 2025 on states for the year end must match the depot's units of Bouvet on that day. If it does not, the depot is listed among the things to do, with the difference. Its market price is kept as that day's price (US-58).
+- Documents of 2022–2024 are not imported. A check on the notebook compares each of their lots and dividends, and each årsoppgave's holding, with the history, and names what differs in a local report.
+- Run over the owner's folder: the lot of 525 shares of 25.11.2025 and the dividends of 2.205,00 and 514,50 are imported; the depot holds 1.260 shares of Bouvet on 31.12.2025; the check reports on 2022–2024.
+
+**Notes:** The VPS account 01260.3958757 is part of the DNB aksjesparekonto, whose one depot also held the funds of US-94 (owner, 2026-12-29). Bouvet's shares come from its employee share program: once a year a lot paid for out of the salary is moved into the VPS account, as "Overført" on an "Endringsmelding" with its amount and price (265 on 07.12.2022, 264 on 05.12.2023, 206 on 03.12.2024, 525 on 25.11.2025); a dividend comes with a "Melding om utbetaling", from 2025 also with DNB's payslip, and the årsoppgave gives the holding and market price at the year end. A lot is booked as KMyMoney booked it, which the history up to 2024 already holds: salary from Bouvet of the lot's amount into the ASK's cash account, and a buy of its shares for that amount, which is the cost basis VPS reports to the tax office (owner, 2026-12-29). Imported from 2025 on, as the history from KMyMoney holds every lot and dividend up to 2024; the documents of 2022–2024 are checked against it on the notebook, lot by lot, dividend by dividend and against each årsoppgave's holding, in a local report as in US-63; how a difference is handled is decided after the check (owner, 2026-12-29).
 
 ### US-56 — Import Union Investment statements
 
 **Planned 📋** — As the owner, I want my UniProfiRente transactions imported from Union Investment statements, so the Riester contract is in the ledger.
 
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least a Jahresdepotauszug with a depot fee and one with an allowance; and by a run over the owner's folder.
+- The Abrechnung of each Jahresdepotauszug from 2025 on is imported. A depot fee is a sale of its units on the contract's depot, with its money into the contract's cash account, and the fee out of that account as spending. An allowance is income on the cash account and a buy of its units, the load in their cost.
+- The cash account must be back at 0,00 after each Abrechnung, and the Abrechnung's "Vortrag" must match the units held at the end of the one before. The units of the Depotauszug must match the depot's at the year end. Anything that does not match is listed among the things to do. The Depotauszug's price is kept as that day's price (US-58).
+- The documents of 2022–2024 are not imported. A check on the notebook compares their bookings and year-end units with the history, and names what differs in a local report.
+- Run over the owner's folder: the sale of 0,024 units for the fee of 9,00 on 22.12.2025 is imported; the depot holds 219,939 units of UniGlobal Vorsorge on 31.12.2025; the cash account is at 0,00.
+
+**Notes:** The contract is paid up: Union Investment sends one statement a year, the "Jahresdepotauszug" of UnionDepot 75215574 with an "Abrechnung" of Unterdepot 7521557401, whose only bookings in 2023–2025 are the yearly depot fee, paid by selling units of UniGlobal Vorsorge ("Verkauf 9,00", "Depotgebühr -9,00"), and the state allowance now and then ("Kauf aus Zulage 162,17", with a load of 5 %), and whose Depotauszug gives the units and price at the year end. None of its money passes through the owner's bank accounts, so the contract gets a cash account of its own beside its depot (ADR-0013), without statements and always back at 0,00: a fee is a sale of units into it and the fee out of it as spending, an allowance comes in as income and buys its units, the load in their cost; the account at 0,00 after each Abrechnung and the units at the year end are checked (owner, 2026-12-29). Imported from 2025 on, the documents of 2022–2024 checked against the history on the notebook, as for VPS (US-55).
+
 ### US-57 — Holdings with FIFO cost basis
 
 **Planned 📋** — As the owner, I want each security's quantity, cost basis and realized gains computed first in, first out, so the numbers match how gains are taxed.
+
+**Acceptance criteria:** checked by automated tests, and by a run over the converted history and every depot imported.
+- A buy, an allowance's buy or a lot from Bouvet's program opens a lot of its units, at a cost of the money paid with its charges. A sale takes its units from the security's oldest lots in its depot first; its realized gain is the money received, less charges, minus the cost of the units it takes.
+- For any day, each security in each depot has its units, the cost basis of the units held and the gains realized so far, in the currency of the depot's cash account.
+- A move of units that is not a trade, such as DNB's move of the funds to its nominee account in March 2025 (US-94), keeps their lots and costs.
+- In a Minveo month that does not add up, a security's trades without units and the month's correction of its units count as one: the money paid less the money received is the cost of the units added or, where units were removed or none are left, a gain or loss realized that month. Units the history adds without a value come in at a cost of 0; those it removes without one go out first in, first out without proceeds. Such lots are marked as worked out.
+- Where a notice prints the bank's own gain on a sale, as ING's notices do, the computed gain is compared with it; a difference is listed among the things to do with the sale, both gains and the difference.
+- Run over the converted history and the imports: no depot sells more units than it holds; every depot emptied in 2025 holds no lots afterwards; the differences from ING's printed gains are listed.
+
+**Notes:** First in, first out per security within each depot, never across depots, as German tax matches lots per depot; inside the aksjesparekonto a sale is not taxed, so its gains are information only. Cost and gains are in the currency of the depot's cash account, EUR for DiBa, Minveo and Union Investment, NOK for the ASK; a security's own currency is only that of its prices, and the reports convert into the reporting currency (US-53). Buy charges are in the cost, as for Minveo (US-82), sale charges reduce the proceeds. Where a notice prints the bank's own gain, as ING's "Veräußerungsgewinn/-verlust nach Differenzmethode", the computed gain is checked against it and a difference listed among the things to do. Gains in NOK for the German depots and the ASK's tax position belong to US-65 (owner, 2026-12-29). A Minveo month that does not add up (US-82) counts a security's trades without units and the month's correction of its units as one: the money paid less the money received is the cost of the units added, or, where units were removed or none are left, a gain or loss realized that month; units the history adds without a value come in at a cost of 0, and those it removes without one go out first in, first out without proceeds; such a lot is marked as worked out (owner, 2026-12-29).
 
 ### US-58 — Prices from statements
 
 **Planned 📋** — As the owner, I want prices printed on statements taken as prices, so values need no online source where a statement has them.
 
+**Acceptance criteria:** checked by automated tests on the samples of the importers.
+- A price printed for a security on a day is kept as its price that day: the month-end prices of Minveo's statements, the prices of the DNB fund statements and receipts, the market price of the VPS årsoppgave, the prices of Union Investment's Depotauszug, of ING's depot statements and of every trade notice.
+- A price from the history is kept over one from a document for the same day; two documents for the same day keep the one read first.
+- Each price shows where it came from.
+
 ### US-59 — Prices on demand
 
 **Planned 📋** — As the owner, I want prices of listed securities fetched online when a view needs them and kept, so values between statements are current.
+
+**Acceptance criteria:** checked by automated tests against a stand-in for the online source; the source itself by hand once.
+- A security is found on Yahoo Finance by its ISIN, and the symbol found is kept with it.
+- When a view needs a security's values, the days missing since its first unit was bought are fetched and kept, up to today for one still held and up to its sale for one sold; days already kept are not fetched again.
+- A price from a document or from the history wins over one fetched for the same day; one entered by hand (US-60) gives way to a fetched one.
+- A security the source does not find, or a fetch that fails, is listed among the things to do with the security and the reason; the view shows the values it has.
+
+**Notes:** The full daily history of every security, sold ones included, not only today's price of the two still held (Bouvet and UniGlobal Vorsorge), so the graph (US-62) is exact (owner, 2026-12-29). A price from a statement or other bank document (US-58), or from the history, wins over one fetched online for the same day (owner, 2026-12-29). The prices come from Yahoo Finance, as in Ghostfolio and Portfolio Performance, whose default it is: it needs no account, finds every security the owner held by its ISIN alone, and gave DNB Bioteknologi's 126,2110 of 30.09.2025 exactly as DNB's receipt; its interface is unofficial, so a failing fetch is shown among the things to do rather than passed over (owner, 2026-12-29). Its history does not always reach back far enough, UniGlobal Vorsorge's only to 2018; a day it does not cover takes the prices of the documents and the history, and failing those one entered by hand (US-60).
 
 **Decisions:** US-59 → [ADR-0007](adr/0007-fly-io-stop-when-idle-sqlite.md)
 
@@ -1145,15 +1187,33 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 
 **Planned 📋** — As the owner, I want to enter a price by hand as a last resort, so a security without any source still has a value.
 
+**Acceptance criteria:** checked by automated tests.
+- On a security's page the owner can enter a price for a day, in the security's currency, and change or remove it.
+- A price entered by hand counts only where no document, the history or the online source has one for that day; it shows that it was entered by hand.
+
 ### US-61 — Table of all securities
 
 **Planned 📋** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
 
-**Notes:** Adds the depots to the overview (US-70), with the current value of their securities, counted in the totals.
+**Acceptance criteria:** checked by automated tests; the layout on the phone by the owner.
+- The table shows a row per security per depot, grouped under its depot: units, cost basis of the units held, value at the latest price with its date and source, unrealized gain, realized gain and distributions, in the depot's currency, with a total per depot and one over all depots in the reporting currency (US-53).
+- Sold securities are hidden until a switch shows them, with 0 units, their realized gain and their distributions.
+- On the phone a row shows the security, its value and its total gain; opening it shows the rest.
+- The overview (US-70) lists each depot with the value of its securities, counted in net worth.
+
+**Notes:** Adds the depots to the overview (US-70), with the current value of their securities, counted in the totals. A row per security per depot, grouped under its depot, as Portfolio Performance's statement of assets, with a total per depot and one over all in the reporting currency (US-53); columns: units, cost basis of the units held, value at the latest price with its date and whether it was read or fetched, unrealized gain, realized gain and distributions, each in the depot's currency. Sold securities are behind a switch, as closed accounts on the overview, showing their realized gain and distributions. On the phone: the security, its value and its total gain, the rest when a row is opened. The cash accounts' balances stay on the overview. The owner expects to change details once using it (owner, 2026-12-29).
 
 ### US-62 — Securities as a graph
 
 **Planned 📋** — As the owner, I want to switch the securities table to a graph of their values over time, so I see how my investments developed.
+
+**Acceptance criteria:** checked by automated tests of the values drawn; the graph's look by the owner.
+- The table switches to a graph of two lines over time: the value of the securities and their cost basis, all depots together in the reporting currency.
+- Choosing a depot or a security narrows the graph to it.
+- A range of 1 year, 5 years or all can be chosen.
+- Each day's value uses that day's price, or the last one before it; a sold security counts until its sale.
+
+**Notes:** Two lines over time, the securities' value and the money invested in them (their cost basis), as Ghostfolio and Portfolio Performance draw them; all depots together in the reporting currency by default, narrowed to a depot or a security chosen in the table; a range of 1 year, 5 years or all, as the category trends (US-52); daily values from the prices of US-59, so a sold security counts until its sale (owner, 2026-12-29).
 
 ### US-65 — Tax figures
 
@@ -1162,6 +1222,12 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 ### US-69 — Holdings in the beancount export
 
 **Planned 📋** — As the owner, I want my securities in the backup's beancount file with units, cost and prices, so fava shows holdings, value and gains without the app.
+
+**Acceptance criteria:** checked by automated tests; the export opened in fava by the owner.
+- Each depot is an account of the beancount file booked first in, first out, holding its securities as commodities named by their ISIN, with the security's name as metadata.
+- A buy adds the units at their cost, a sale reduces them at the cost of the lots it takes, with its realized gain booked to an income account; the units and cost of each depot match the app's on every day (US-57).
+- Every price the app holds is a price entry of the file.
+- fava shows each depot's holdings, value and gains, and the file passes bean-check.
 
 **Notes:** Split off from US-9, which exports securities only as money paid and received (owner, 2026-12-18). Lots are booked first in, first out as in US-57; prices come from US-58–US-60.
 
@@ -1184,3 +1250,30 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 **Decisions:** US-82 → [ADR-0013](adr/0013-a-depots-money-is-an-account-of-its-own.md), [ADR-0010](adr/0010-transfers-own-a-legs-status.md) (addendum)
 
 **Notes:** The owner's folder holds a "Vermögensübersicht" for every month from July 2020 to May 2025: a statement of the depot's cash account (Verrechnungskonto, with its own IBAN), with opening balance and every booking (buys, sells, distributions, deposits, Minveo's fee, DAB's charges), and the units and prices of every security at the month end. The units of each trade are in trade notices only for 2020–2021 and May 2024–May 2025; otherwise they come from the month-end differences, and from "Abgeschlossene Geschäfte" for 2023 and 2024. The documents are filed by US-85, together with this story. A single exception to the cutover: these statements replace KMyMoney's Minveo history (deposits, payouts and the gain at closing) and the derived legs of US-80 (owner, 2026-12-20). Refined (owner, 2026-12-26): units as well as money, so the month-end holdings are used now rather than read again later; a separate cash account and depot, as KMyMoney, GnuCash, Beancount and Portfolio Performance model a depot (ADR-0013); the charges in a trade's cost, as German tax counts them; KMyMoney's Minveo history ignored entirely, everything taken from the documents, as an earlier analysis showed it possible. Prices from the other depots' statements stay with US-58. Decided by the owner while it was built (2026-12-26): the statement of June 2021 cannot be had again and is worked around; a month whose trades of a fund do not add up, as the round trips of 2022 without notices, has its money booked and is listed until a notice explains it; the payout of 806,44 on 02.06.2025, booked on N26 after Minveo's last statement, is derived and the account ends at 0,00; first by keeping the account one without imported statements, then, as that read wrong for an account whose statements are imported, by closing it on 02.06.2025 instead (owner, 2026-12-26): any account the owner sets a closing date for is closed, and books the legs of its transfers after its last statement up to it; taking the date away opens it again, unless KMyMoney had it closed. Decided while building it, confirmed by the owner (2026-12-26): the month of a statement missing between two is made up by one booking on its last day, the difference between the balances, which is neither income nor spending and goes when the statement is uploaded; KMyMoney's transactions of the account give way only on the days a statement covers, so those of June 2021 stay; the units are not checked for the month after a missing statement, and the depot is set to what the statement says, as the units bought and sold that month are not known, the continuity break listing the month instead; a month that does not add up is booked anyway, its trades without units, and units added or removed on its last day make the depot hold what the statement says; the depot starts empty, so the first month is checked like any; a lot in "Abgeschlossene Geschäfte" is matched by its security and sell date only, as DAB prints an average buy date, and only for the security's single sale that day; a report printed twice, as DAB's tax-optimized copies are, counts once; the units of the tax-optimization sales come from their tax credit's booking, after the lots; units shared among a month's trades are whole units where the change is; a security without an ISIN on any statement or notice is known by its WKN; a security's month-end price from the statement is kept unless the history has one that day; a distribution is income, categorized and reviewed as any booking, naming its security; the payee of a trade or distribution is the security, without its WKN. Run over the owner's folder (2026-12-26): 58 statements imported, every month adding up; the cash account at 806,44 after 29.05.2025 and, closed on 02.06.2025, at 0,00 after the derived payout; the depot holding no units at the end; 227 trades with units from their notice, 19 from a lot, 7 from a tax credit, 88 from the month's change and 121 shared; 18 months of a security listed, each a fund bought and sold within the month without notices, with 68 trades without units; every deposit and payout matched but the two of 500,00 on 07.09.2020, only proposed, as each could be either of KMyMoney's two that day. The criteria were changed to what was built (owner, 2026-12-26): 58 statements, as June 2021's is a failed download; months that do not add up booked, not held back; KMyMoney's June 2021 transactions kept, under the booking making up the missing statement; the two deposits of 07.09.2020 proposed, for the owner to confirm, a leg of KMyMoney's opened to matching being one the owner may join, after which the other matches by itself.
+
+### US-93 — Import ING DiBa's depot notices
+
+**Planned 📋** — As the owner, I want the DiBa depot's trades and distributions from 2025 up to its closing imported from ING's notices, so its sales and gains are in the ledger and it no longer holds the units of 31.12.2024.
+
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least a buy and a sale notice, an Ertragsabrechnung and a Depotauszug; and by a run over the owner's DiBa folder.
+- Each trade notice of 2025 is imported: a trade with the security and its units on the DiBa depot and its "Endbetrag", with the commission in it, on Diba Extra, on its day of execution. A trade notice is imported only once.
+- Each Ertragsabrechnung of 2025 is a distribution of its security with its money on Diba Extra, income categorized as any booking.
+- The units of each Depotauszug of 2025 must match the depot's on the day it is "per", as the one dated 23.04.2025 is per 31.03.2025; otherwise the depot is listed among the things to do with the security and the difference.
+- Diba Extra stays an account without imported statements: its transfers stay derived (US-80) and the trades and distributions are booked beside them.
+- Run over the owner's folder: every 2025 buy and sale and every 2025 distribution is imported; the depot holds the units of the Depotauszug per 31.03.2025 on that day, and none after the sale of 21.05.2025 notified on 22.05.2025.
+
+**Notes:** Added while refining step 4 (owner, 2026-12-29): the history from KMyMoney ends on 31.12.2024, but in 2025 the savings plan bought the iShares ETF every month until May, and every security was sold between 21.03.2025 and 22.05.2025. The owner's folder holds every 2025 trade notice ("Abrechnung"), distribution notice ("Ertragsabrechnung") and depot statement ("Depotauszug"), filed by US-84. Modelled as the Minveo depot (US-82, ADR-0013). Its cash account is Diba Extra, the Extra-Konto 5540107700, which paid for the savings plan and received the sales. Its last statement, of 2025, exists only on paper, and reading one statement by OCR is not worth it, so as a workaround a trade's money is taken from its notice, the "Endbetrag" with the commission in it, and a distribution's from its Ertragsabrechnung; Diba Extra stays an account without imported statements, its transfers derived (US-80), the trades booked beside them (owner, 2026-12-29).
+
+### US-94 — Import DNB's fund statements
+
+**Planned 📋** — As the owner, I want the funds of the DNB aksjesparekonto imported from DNB's monthly fund statements of 2025, until they were sold, so their trades are in the ledger and the depot no longer holds the units of 31.12.2024.
+
+**Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least a monthly fund statement, a receipt of a buy and one of a sale, and a dividend payslip; and by a run over the owner's DNB folder.
+- The transactions of the monthly fund statements of 2025 and of each receipt ("Kvittering fond") are imported on the ASK's depot with their units, price and amount; a transaction on both a statement and a receipt is booked once. A savings plan buy has its money on 1260.45.16860, which paid for it.
+- The moves of 05.03.2025 and 06.03.2025 to DNB's nominee account are not trades: the depot keeps its units and lots.
+- A redemption cancelled on the same receipt, as on 24.06.2025, is not booked.
+- 8806449 is the ASK's cash account from 09.03.2025, an account without imported statements: the money of a sale comes from its receipt, a dividend's from DNB's payslip (US-55), and its transfers are derived from the other accounts' statements (US-80).
+- The units held after a buy, as its receipt states, and those of the half-year report of 30.06.2025 must match the depot's; the cash account must stand at 2.734,00 on 30.06.2025 and 514,50 on 31.12.2025. Anything that does not match is listed among the things to do.
+- Run over the owner's folder: DNB Teknologi is sold on 03.07.2025, Storebrand Global Indeks on 07.07.2025 and DNB Bioteknologi on 30.09.2025, each with all its units; the depot holds only Bouvet afterwards; the withdrawals of 166.402,00 and 87.701,92 are matched with their legs on 1227.08.00643.
+
+**Notes:** Added while refining step 4 (owner, 2026-12-29): DNB Teknologi, DNB Bioteknologi and Storebrand Global Indeks were bought by the savings plan in 2025, paid from 1260.45.16860 ("Fondshandel"), and sold, DNB Teknologi on 03.07.2025, Storebrand Global Indeks on 07.07.2025 and DNB Bioteknologi, after two more buys, on 30.09.2025; the money went to DNB accounts and into the loan for the flat (owner, 2026-12-29). On 09.03.2025 DNB moved its fund customers to a new platform ("Infomelding" of 09.01.2025): the units went to a shared nominee account, which the March statement shows as "Overf. Konto Ut" and "Overf. Depot Ut" though they stayed the owner's, the ASK's money moved to an account in the bank's name, 8806449, and 1260.45.16860 became an ordinary current account. From then on DNB sends no monthly statement ("Beholdningsoversikt") but a receipt ("Kvittering fond") for every trade, with its units, price and amount and, for a buy, the units held after it; the owner downloaded them all (2026-12-29). Read in sequence, they give every fund's units without a gap: each chain ends with the sale of all units held, and agrees with the half-year report of 30.06.2025 ("Halvårsrapport ASK"). A redemption of 24.06.2025 for the platform fee is cancelled on the same receipt. The ASK's money adds up too: 529,00 moved in from 1260.45.16860 on 10.03.2025, Bouvet's dividends (2.205,00 in May, 514,50 in November) and the sales came in, 166.402,00 on 22.07.2025 and 87.701,92 on 02.10.2025 went out to 1227.08.00643, leaving the 514,50 the årsoppgave 2025 states as its cash on 31.12.2025, and the 2.734,00 the half-year report states for 30.06.2025. 8806449 is the ASK's cash account from 09.03.2025, as 1260.45.16860 was before (ADR-0013); it has no statements, so as for Diba Extra (US-93) the money of a sale comes from its receipt and that of a dividend from its payslip, its transfers are derived from the other accounts' statements (US-80), and its balance is checked against the 2.734,00 and 514,50 DNB states; the buys from April on stay on 1260.45.16860, which paid for them (owner, 2026-12-29). The whole ASK is one depot, KMyMoney's "DNB Aksjer Norge ASK", holding Bouvet's shares (US-55) and the funds, as DNB's tax reports count it as one with one entry value, tax shield and cash part, though the shares are on the VPS account and the funds in DNB's fund register (owner, 2026-12-29). A story of its own rather than part of US-55: the documents differ, and Bouvet's shares in the same aksjesparekonto are still held.
