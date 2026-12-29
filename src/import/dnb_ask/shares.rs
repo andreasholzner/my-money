@@ -15,7 +15,8 @@ use sqlx::SqliteConnection;
 
 use super::super::dnb_funds::Shares;
 use super::super::keyed::{self, Booking, Table, Trade};
-use super::{FactRow, new_security, security};
+use super::super::securities;
+use super::FactRow;
 use crate::history::LAST_DAY;
 
 /// The legal forms a company's name ends with, which its name as the
@@ -58,10 +59,7 @@ pub(super) async fn book(
     let mut securities: HashMap<String, i64> = HashMap::new();
     for isin in names.keys() {
         let name = &names[isin];
-        let id = match security(tx, depot, name, Some(isin)).await? {
-            Some(id) => id,
-            None => new_security(tx, name, Some(isin), currency).await?,
-        };
+        let id = securities::find_or_make(tx, depot, name, Some(isin), currency).await?;
         securities.insert(isin.clone(), id);
     }
 

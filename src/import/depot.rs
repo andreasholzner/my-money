@@ -11,7 +11,7 @@
 //! All of it is worked out anew at each change, from the statements
 //! imported and the depot's documents in the archive, which are read once.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use my_money_types::DocumentType;
@@ -19,6 +19,7 @@ use regex::Regex;
 use sqlx::SqliteConnection;
 
 use super::depot_documents::{self, Fact, READER};
+use super::read_once::{self, DocumentReader};
 use super::units::{self, Documents, MonthEnd, Notice, Sold};
 use crate::archive::{self, Placed};
 use crate::ledger::Ledger;
@@ -29,7 +30,17 @@ use crate::recognition::Bank;
 /// once the statements are imported.
 pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
     let placed = archive::filed(ledger).await?;
-    read_documents(ledger, &placed).await?;
+    // Minveo's trade notices and reports.
+    let of_trades: Vec<&Placed> = placed
+        .iter()
+        .filter(|placed| {
+            matches!(
+                placed.document.document_type(),
+                Some(DocumentType::TransactionNotice | DocumentType::DepotReport)
+            ) && placed.document.bank.as_deref() == Some(Bank::Minveo.name())
+        })
+        .collect();
+    read_once::read::<Reader>(ledger, &of_trades).await?;
     let depots: Vec<(i64, i64, String)> = sqlx::query_as(
         "SELECT depot.id, cash.id, cash.currency FROM account AS depot \
          JOIN account AS cash ON cash.id = depot.cash_account_id \
@@ -55,97 +66,59 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reads what the depots' notices and reports of Minveo's in the archive
-/// say of trades, of each not read by this reader yet. One that cannot be
-/// read from the archive is left for the next time.
-async fn read_documents(ledger: &Ledger, placed: &[Placed]) -> anyhow::Result<()> {
-    let read: HashSet<i64> =
-        sqlx::query_scalar("SELECT document_id FROM depot_document_read WHERE reader = ?")
-            .bind(READER)
-            .fetch_all(ledger.pool())
-            .await?
-            .into_iter()
-            .collect();
-    for placed in placed {
-        let document = &placed.document;
-        let of_trades = matches!(
-            document.document_type(),
-            Some(DocumentType::TransactionNotice | DocumentType::DepotReport)
-        );
-        if !of_trades
-            || document.bank.as_deref() != Some(Bank::Minveo.name())
-            || read.contains(&document.id)
-        {
-            continue;
-        }
-        let path = ledger.archive_dir().join(&document.path);
-        let facts = match tokio::task::spawn_blocking(move || std::fs::read(path)).await? {
-            Ok(pdf) => {
-                let lines =
-                    tokio::task::spawn_blocking(move || crate::recognition::lines_of(&pdf)).await?;
-                let Some(lines) = lines else {
-                    tracing::error!("No text could be read from {}", document.path);
-                    continue;
-                };
-                depot_documents::read(&lines.iter().map(String::as_str).collect::<Vec<_>>())
-            }
-            Err(error) => {
-                tracing::error!(
-                    "Reading {} from the archive failed: {error:#}",
-                    document.path
-                );
-                continue;
-            }
-        };
-        let mut tx = ledger.pool().begin().await?;
-        sqlx::query("DELETE FROM depot_document_read WHERE document_id = ?")
-            .bind(document.id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO depot_document_read (document_id, reader) VALUES (?, ?)")
-            .bind(document.id)
-            .bind(READER)
-            .execute(&mut *tx)
-            .await?;
-        for fact in facts {
-            let (kind, isin, units, trade_date, value_date, amount) = match fact {
-                Fact::Notice {
-                    sale,
-                    isin,
-                    units,
-                    trade_date,
-                    value_date,
-                    amount,
-                } => (
-                    if sale { "sell" } else { "buy" },
-                    isin,
-                    units,
-                    trade_date,
-                    Some(value_date),
-                    Some(amount),
-                ),
-                Fact::Lot {
-                    isin, units, sold, ..
-                } => ("lot", isin, units, sold, None, None),
-            };
-            sqlx::query(
-                "INSERT INTO depot_fact (document_id, kind, isin, units, trade_date, value_date, \
-                                         amount) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
-            )
-            .bind(document.id)
-            .bind(kind)
-            .bind(isin)
-            .bind(units)
-            .bind(trade_date)
-            .bind(value_date)
-            .bind(amount)
-            .execute(&mut *tx)
-            .await?;
-        }
-        tx.commit().await?;
+/// The reader of Minveo's trade notices and reports of a depot, read from
+/// their lines.
+struct Reader;
+
+impl DocumentReader for Reader {
+    type Fact = Fact;
+    const NAME: &'static str = READER;
+    const WHAT: &'static str = "a depot document of Minveo's";
+
+    fn read(pdf: &[u8], _: Option<&str>) -> Option<Vec<Fact>> {
+        let lines = crate::recognition::lines_of(pdf)?;
+        Some(depot_documents::read(
+            &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+        ))
     }
-    Ok(())
+
+    async fn keep(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
+        let (kind, isin, units, trade_date, value_date, amount) = match fact {
+            Fact::Notice {
+                sale,
+                isin,
+                units,
+                trade_date,
+                value_date,
+                amount,
+            } => (
+                if sale { "sell" } else { "buy" },
+                isin,
+                units,
+                trade_date,
+                Some(value_date),
+                Some(amount),
+            ),
+            Fact::Lot {
+                isin, units, sold, ..
+            } => ("lot", isin, units, sold, None, None),
+        };
+        sqlx::query(
+            "INSERT INTO depot_fact (document_id, kind, isin, units, trade_date, value_date, \
+                                     amount) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(document)
+        .bind(kind)
+        .bind(isin)
+        .bind(units)
+        .bind(trade_date)
+        .bind(value_date)
+        .bind(amount)
+        .execute(&mut *tx)
+        .await?;
+        Ok(())
+    }
 }
 
 /// A depot and its cash account, with the cash account's currency.

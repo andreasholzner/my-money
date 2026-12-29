@@ -30,7 +30,10 @@ use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 use time::Duration;
 
+use super::depot_mismatch::{self, Difference};
 use super::dnb_funds::{self, Fact, Kind, READER};
+use super::read_once::{self, DocumentReader};
+use super::securities;
 use crate::archive::{self, Placed};
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
@@ -57,7 +60,7 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
         .iter()
         .filter(|placed| placed.document.bank.as_deref() == Some(Bank::Dnb.name()))
         .collect();
-    read_documents(ledger, &documents).await?;
+    read_once::read::<Reader>(ledger, &documents).await?;
     let ids: Vec<i64> = documents.iter().map(|placed| placed.document.id).collect();
     let mut tx = ledger.pool().begin().await?;
     book(&mut tx, &ids).await?;
@@ -65,71 +68,27 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reads what DNB's `documents` say of the ASK's funds, each not read by
-/// this reader yet. One that cannot be read from the archive is left for
-/// the next time; one of these documents that cannot be read in full says
-/// nothing, and is logged.
-async fn read_documents(ledger: &Ledger, documents: &[&Placed]) -> anyhow::Result<()> {
-    let read: HashSet<i64> =
-        sqlx::query_scalar("SELECT document_id FROM depot_document_read WHERE reader = ?")
-            .bind(READER)
-            .fetch_all(ledger.pool())
-            .await?
-            .into_iter()
+/// The reader of DNB's documents of the ASK, read from the rows of their
+/// pages.
+struct Reader;
+
+impl DocumentReader for Reader {
+    type Fact = Fact;
+    const NAME: &'static str = READER;
+    const WHAT: &'static str = "a fund document of DNB's";
+
+    fn read(pdf: &[u8], date: Option<&str>) -> Option<Vec<Fact>> {
+        let texts: Vec<String> = super::layout::rows(pdf)?
+            .iter()
+            .map(|row| row.text())
             .collect();
-    for placed in documents {
-        let document = &placed.document;
-        if read.contains(&document.id) {
-            continue;
-        }
-        let path = ledger.archive_dir().join(&document.path);
-        let pdf = match tokio::task::spawn_blocking(move || std::fs::read(path)).await? {
-            Ok(pdf) => pdf,
-            Err(error) => {
-                tracing::error!(
-                    "Reading {} from the archive failed: {error:#}",
-                    document.path
-                );
-                continue;
-            }
-        };
-        let date = document.date().map(str::to_string);
-        let facts = tokio::task::spawn_blocking(move || {
-            let texts: Vec<String> = super::layout::rows(&pdf)?
-                .iter()
-                .map(|row| row.text())
-                .collect();
-            let rows: Vec<&str> = texts.iter().map(String::as_str).collect();
-            Some(dnb_funds::read(&rows, date.as_deref()))
-        })
-        .await?;
-        let facts = match facts {
-            Some(Some(facts)) => facts,
-            Some(None) => {
-                tracing::error!(
-                    "{} is a fund document of DNB's that could not be read in full",
-                    document.path
-                );
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
-        let mut tx = ledger.pool().begin().await?;
-        sqlx::query("DELETE FROM depot_document_read WHERE document_id = ?")
-            .bind(document.id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO depot_document_read (document_id, reader) VALUES (?, ?)")
-            .bind(document.id)
-            .bind(READER)
-            .execute(&mut *tx)
-            .await?;
-        for fact in facts {
-            insert_fact(&mut tx, document.id, fact).await?;
-        }
-        tx.commit().await?;
+        let rows: Vec<&str> = texts.iter().map(String::as_str).collect();
+        dnb_funds::read(&rows, date)
     }
-    Ok(())
+
+    async fn keep(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
+        insert_fact(tx, document, fact).await
+    }
 }
 
 async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
@@ -391,12 +350,7 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
         .bind(serde_json::to_string(&emptied)?)
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        "DELETE FROM depot_mismatch WHERE document_id IN (SELECT id FROM document WHERE bank = ?)",
-    )
-    .bind(Bank::Dnb.name())
-    .execute(&mut *tx)
-    .await?;
+    depot_mismatch::clear(tx, Bank::Dnb).await?;
     sqlx::query("DELETE FROM price WHERE source = 'receipt'")
         .execute(&mut *tx)
         .await?;
@@ -436,10 +390,7 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
     for trade in &trades {
         if !securities.contains_key(&trade.fund) {
             let isin = isin_of.get(&trade.fund).map(String::as_str);
-            let id = match security(tx, depot, &trade.fund, isin).await? {
-                Some(id) => id,
-                None => new_security(tx, &trade.fund, isin, &currency).await?,
-            };
+            let id = securities::find_or_make(tx, depot, &trade.fund, isin, &currency).await?;
             securities.insert(trade.fund.clone(), id);
         }
     }
@@ -550,7 +501,7 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
         };
         let found = match securities.get(fund) {
             Some(&id) => Some(id),
-            None => security(tx, depot, fund, fact.isin.as_deref()).await?,
+            None => securities::find(tx, depot, fund, fact.isin.as_deref()).await?,
         };
         let held = match found {
             Some(security) => {
@@ -617,17 +568,17 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
             }
             None => fund.clone(),
         };
-        sqlx::query(
-            "INSERT INTO depot_mismatch (document_id, depot_id, security, day, printed, held) \
-             VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        depot_mismatch::list(
+            tx,
+            Difference {
+                document: fact.document_id,
+                depot,
+                security: &name,
+                day,
+                printed,
+                held,
+            },
         )
-        .bind(fact.document_id)
-        .bind(depot)
-        .bind(name)
-        .bind(day)
-        .bind(printed)
-        .bind(held)
-        .execute(&mut *tx)
         .await?;
     }
     Ok(())
@@ -694,75 +645,6 @@ fn names(text: Option<&str>, fund: &str) -> bool {
     words(fund)
         .iter()
         .any(|word| word != "dnb" && printed.contains(word))
-}
-
-/// The security of the fund `fund`: by its ISIN, as the ledger has it or
-/// as its symbol, KMyMoney's being so; else by its name; else one the
-/// depot holds whose name the printed one starts with, as "Bouvet ASA"
-/// names KMyMoney's "Bouvet". One found gets the ISIN if it has none.
-pub(super) async fn security(
-    tx: &mut SqliteConnection,
-    depot: i64,
-    fund: &str,
-    isin: Option<&str>,
-) -> sqlx::Result<Option<i64>> {
-    let by_isin: Option<i64> = match isin {
-        Some(isin) => {
-            sqlx::query_scalar(
-                "SELECT id FROM security WHERE isin = ?1 OR (isin IS NULL AND symbol = ?1) \
-                 ORDER BY isin IS NULL, id LIMIT 1",
-            )
-            .bind(isin)
-            .fetch_optional(&mut *tx)
-            .await?
-        }
-        None => None,
-    };
-    let found = match by_isin {
-        Some(id) => Some(id),
-        None => {
-            sqlx::query_scalar(
-                "SELECT id FROM security WHERE name = ?1 \
-                 OR (?1 LIKE name || ' %' AND id IN (SELECT security_id FROM trade \
-                                                     WHERE depot_id = ?2)) \
-                 ORDER BY name <> ?1, id LIMIT 1",
-            )
-            .bind(fund)
-            .bind(depot)
-            .fetch_optional(&mut *tx)
-            .await?
-        }
-    };
-    if let (Some(id), Some(isin)) = (found, isin) {
-        sqlx::query(
-            "UPDATE security SET isin = ? WHERE id = ? AND isin IS NULL \
-             AND NOT EXISTS (SELECT 1 FROM security WHERE isin = ?)",
-        )
-        .bind(isin)
-        .bind(id)
-        .bind(isin)
-        .execute(&mut *tx)
-        .await?;
-    }
-    Ok(found)
-}
-
-/// A new security, the fund `fund`, priced in `currency`.
-pub(super) async fn new_security(
-    tx: &mut SqliteConnection,
-    fund: &str,
-    isin: Option<&str>,
-    currency: &str,
-) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
-        "INSERT INTO security (name, symbol, currency, isin) VALUES (?, ?, ?, ?) RETURNING id",
-    )
-    .bind(fund)
-    .bind(isin)
-    .bind(currency)
-    .bind(isin)
-    .fetch_one(&mut *tx)
-    .await
 }
 
 /// The ASK's cash account: the account of the number DNB's documents name

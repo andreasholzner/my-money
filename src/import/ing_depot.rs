@@ -21,8 +21,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sqlx::SqliteConnection;
 
+use super::depot_mismatch::{self, Difference};
 use super::ing_notices::{self, Fact, READER};
 use super::keyed::{self, Booking, Table, Trade};
+use super::read_once::{self, DocumentReader};
+use super::securities;
 use crate::archive::{self, Placed};
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
@@ -36,7 +39,7 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
         .iter()
         .filter(|placed| placed.document.bank.as_deref() == Some(Bank::IngDiba.name()))
         .collect();
-    read_documents(ledger, &documents).await?;
+    read_once::read::<Reader>(ledger, &documents).await?;
     let filed: Vec<(i64, Option<i64>)> = documents
         .iter()
         .map(|placed| (placed.document.id, placed.account()))
@@ -47,68 +50,22 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reads what ING DiBa's `documents` say of a depot, each not read by this
-/// reader yet. One that cannot be read from the archive is left for the
-/// next time; one of these documents that cannot be read in full says
-/// nothing, and is logged.
-async fn read_documents(ledger: &Ledger, documents: &[&Placed]) -> anyhow::Result<()> {
-    let read: HashSet<i64> =
-        sqlx::query_scalar("SELECT document_id FROM depot_document_read WHERE reader = ?")
-            .bind(READER)
-            .fetch_all(ledger.pool())
-            .await?
-            .into_iter()
-            .collect();
-    for placed in documents {
-        let document = &placed.document;
-        if read.contains(&document.id) {
-            continue;
-        }
-        let path = ledger.archive_dir().join(&document.path);
-        let pdf = match tokio::task::spawn_blocking(move || std::fs::read(path)).await? {
-            Ok(pdf) => pdf,
-            Err(error) => {
-                tracing::error!(
-                    "Reading {} from the archive failed: {error:#}",
-                    document.path
-                );
-                continue;
-            }
-        };
-        let facts = tokio::task::spawn_blocking(move || {
-            let lines = crate::recognition::lines_of(&pdf)?;
-            Some(ing_notices::read(
-                &lines.iter().map(String::as_str).collect::<Vec<_>>(),
-            ))
-        })
-        .await?;
-        let facts = match facts {
-            Some(Some(facts)) => facts,
-            Some(None) => {
-                tracing::error!(
-                    "{} is a depot document of ING's that could not be read in full",
-                    document.path
-                );
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
-        let mut tx = ledger.pool().begin().await?;
-        sqlx::query("DELETE FROM depot_document_read WHERE document_id = ?")
-            .bind(document.id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO depot_document_read (document_id, reader) VALUES (?, ?)")
-            .bind(document.id)
-            .bind(READER)
-            .execute(&mut *tx)
-            .await?;
-        for fact in facts {
-            insert_fact(&mut tx, document.id, fact).await?;
-        }
-        tx.commit().await?;
+/// The reader of ING DiBa's documents of a depot, read from their lines.
+struct Reader;
+
+impl DocumentReader for Reader {
+    type Fact = Fact;
+    const NAME: &'static str = READER;
+    const WHAT: &'static str = "a depot document of ING's";
+
+    fn read(pdf: &[u8], _: Option<&str>) -> Option<Vec<Fact>> {
+        let lines = crate::recognition::lines_of(pdf)?;
+        ing_notices::read(&lines.iter().map(String::as_str).collect::<Vec<_>>())
     }
-    Ok(())
+
+    async fn keep(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
+        insert_fact(tx, document, fact).await
+    }
 }
 
 async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
@@ -213,12 +170,7 @@ struct Depot {
 /// place of those booked before that they no longer print, and lists what
 /// the depots do not hold as their statements say.
 async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow::Result<()> {
-    sqlx::query(
-        "DELETE FROM depot_mismatch WHERE document_id IN (SELECT id FROM document WHERE bank = ?)",
-    )
-    .bind(Bank::IngDiba.name())
-    .execute(&mut *tx)
-    .await?;
+    depot_mismatch::clear(tx, Bank::IngDiba).await?;
     let depots: HashMap<i64, Depot> = sqlx::query_as::<_, (i64, String, Option<i64>)>(
         "SELECT id, currency, cash_account_id FROM account WHERE depot",
     )
@@ -296,10 +248,7 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
             Some(&id) => id,
             None => {
                 let currency = fact.currency.as_deref().unwrap_or(&depot.currency);
-                let id = match super::dnb_ask::security(tx, depot_id, name, Some(isin)).await? {
-                    Some(id) => id,
-                    None => super::dnb_ask::new_security(tx, name, Some(isin), currency).await?,
-                };
+                let id = securities::find_or_make(tx, depot_id, name, Some(isin), currency).await?;
                 securities.insert(isin.clone(), id);
                 id
             }
@@ -393,7 +342,7 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
             };
             let found = match securities.get(isin) {
                 Some(&id) => Some(id),
-                None => super::dnb_ask::security(tx, depot, name, Some(isin)).await?,
+                None => securities::find(tx, depot, name, Some(isin)).await?,
             };
             let (security, units) = match found.and_then(|id| held.iter().find(|h| h.0 == id)) {
                 Some((_, security, units)) => (security.clone(), *units),
@@ -412,17 +361,17 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
             }
         }
         for (security, printed, units) in differences {
-            sqlx::query(
-                "INSERT INTO depot_mismatch (document_id, depot_id, security, day, printed, held) \
-                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            depot_mismatch::list(
+                tx,
+                Difference {
+                    document,
+                    depot,
+                    security: &security,
+                    day: &day,
+                    printed,
+                    held: units,
+                },
             )
-            .bind(document)
-            .bind(depot)
-            .bind(security)
-            .bind(&day)
-            .bind(printed)
-            .bind(units)
-            .execute(&mut *tx)
             .await?;
         }
     }
