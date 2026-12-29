@@ -374,10 +374,16 @@ fn Frame() -> Element {
                 }
             }
         }
-        // Behind the open menu, over the rest of the screen: a click or tap
-        // anywhere else closes the menu.
-        if menu_open() {
-            div { class: "menu-backdrop", onclick: move |_| menu_open.set(false) }
+        // Behind the open menu or panel, over the rest of the screen: a
+        // click or tap anywhere else closes it.
+        if menu_open() || panel_open() {
+            div {
+                class: "menu-backdrop",
+                onclick: move |_| {
+                    menu_open.set(false);
+                    panel_open.set(false);
+                },
+            }
         }
         main { Outlet::<Route> {} }
     }

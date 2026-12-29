@@ -13,6 +13,22 @@ test("every screen's header shows the number of lines due", async ({ page }) => 
   }
 });
 
+test("a click elsewhere on the page closes the panel, and only the panel", async ({ page }) => {
+  await page.goto("/");
+  const notifications = page.getByRole("button", { name: "Zu erledigen" });
+  const panel = page.locator("#things-to-do");
+  await notifications.click();
+  await expect(panel).toBeVisible();
+
+  // On the list of accounts, below the panel.
+  const viewport = page.viewportSize()!;
+  await page.mouse.click(20, viewport.height - 20);
+
+  await expect(notifications).toHaveAttribute("aria-expanded", "false");
+  await expect(panel).toBeHidden();
+  await expect(page).toHaveURL(/\/$/);
+});
+
 test("the panel has the backup's line, which leads to the settings", async ({ page }) => {
   await page.goto("/");
   const notifications = page.getByRole("button", { name: "Zu erledigen" });
