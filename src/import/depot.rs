@@ -268,16 +268,19 @@ async fn book(
 ) -> anyhow::Result<()> {
     // The transactions of the trades booked before: an adjustment's, and a
     // trade's whose legs went with their statement, are left with nothing.
+    // KMyMoney's are not, nor those read from DNB's fund documents (US-94).
     let traded: Vec<i64> = sqlx::query_scalar(
-        "SELECT txn_id FROM trade WHERE depot_id = ? AND units_from <> 'history'",
+        "SELECT txn_id FROM trade WHERE depot_id = ? AND units_from NOT IN ('history', 'receipt')",
     )
     .bind(depot.id)
     .fetch_all(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM trade WHERE depot_id = ? AND units_from <> 'history'")
-        .bind(depot.id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "DELETE FROM trade WHERE depot_id = ? AND units_from NOT IN ('history', 'receipt')",
+    )
+    .bind(depot.id)
+    .execute(&mut *tx)
+    .await?;
     let emptied: Vec<i64> = sqlx::query_scalar(
         "SELECT value FROM json_each(?) WHERE NOT EXISTS \
          (SELECT 1 FROM leg WHERE leg.txn_id = value) AND NOT EXISTS \

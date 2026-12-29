@@ -1,0 +1,487 @@
+//! DNB's fund documents imported on the ASK's depot (US-94), as the owner
+//! has them: KMyMoney's history holds the funds bought up to 2024, the
+//! savings plan's account and the depot.
+
+use crate::history::{Account, History, Leg, Security, Trade, TradeKind, Transaction};
+use crate::test_app::*;
+use my_money_types::{
+    DepotMismatch, FlaggedStatements, Mismatched, Money, ThingToDo, ThingsToDo, TransactionPage,
+    TransactionRow, transactions_path, transfer_to_path,
+};
+
+const UNIT: i64 = 1_000_000;
+
+const PLAN: usize = 1;
+const DEPOT: usize = 2;
+
+const TEKNOLOGI: usize = 0;
+const STOREBRAND: usize = 1;
+const EKSEMPEL: usize = 2;
+
+/// The current account the samples know, the savings plan's account, KMyMoney's
+/// depot of the ASK, with its funds as bought up to 2024: 9 units of DNB
+/// Teknologi, `storebrand` of Storebrand Global Indeks, 700 shares of
+/// Eksempel ASA.
+fn kmymoney(storebrand: i64) -> History {
+    let bought = |security, units| Transaction {
+        date: "2024-06-18".into(),
+        payee: None,
+        legs: vec![Leg {
+            account: PLAN,
+            amount: 0,
+            statement_text: None,
+        }],
+        splits: vec![],
+        trades: vec![Trade {
+            depot: DEPOT,
+            security,
+            kind: TradeKind::Buy,
+            units,
+            amount: 0,
+            currency: "NOK".into(),
+        }],
+        opening: false,
+    };
+    let security = |name: &str, symbol: &str| Security {
+        name: name.into(),
+        symbol: Some(symbol.into()),
+        currency: "NOK".into(),
+    };
+    History {
+        accounts: vec![
+            account("DNB brukskonto", "DNB", Some("1234.56.78903")),
+            account("DNB Aksjer ASK (Verrechnung)", "DNB", Some("1234.56.78901")),
+            Account {
+                depot: true,
+                ..account("DNB Aksjer ASK", "DNB", Some("01234.5678901"))
+            },
+        ],
+        securities: vec![
+            security("DNB Teknologi A", "NO0010337678"),
+            security("Storebrand Global Indeks N", "NO0010817851"),
+            security("Eksempel", "EKS"),
+        ],
+        transactions: vec![
+            bought(TEKNOLOGI, 9 * UNIT),
+            bought(STOREBRAND, storebrand),
+            bought(EKSEMPEL, 700 * UNIT),
+        ],
+        ..History::default()
+    }
+}
+
+async fn ask_app() -> App {
+    app(&kmymoney(20 * UNIT)).await
+}
+
+async fn documents(app: &App, names: &[&str]) {
+    let files: Vec<(String, Vec<u8>)> = names
+        .iter()
+        // Named as DNB names its files, which dates those printing no date.
+        .map(|name| (format!("2025-12-31_-_{name}.pdf"), document_sample(name)))
+        .collect();
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    upload(app, &files).await;
+}
+
+/// The trades of 2025 on the depot, by day: their kind, security, units,
+/// amount, and the account their money is on, if any.
+async fn trades(app: &App) -> Vec<(String, String, String, i64, i64, Option<String>)> {
+    sqlx::query_as(
+        "SELECT txn.date, trade.kind, security.name, trade.units, trade.amount, \
+                (SELECT account.name FROM leg JOIN account ON account.id = leg.account_id \
+                 WHERE leg.txn_id = txn.id) \
+         FROM trade JOIN security ON security.id = trade.security_id \
+         JOIN txn ON txn.id = trade.txn_id \
+         WHERE txn.date > '2024-12-31' ORDER BY txn.date, trade.id",
+    )
+    .fetch_all(app.ledger.pool())
+    .await
+    .unwrap()
+}
+
+fn trade(
+    day: &str,
+    kind: &str,
+    security: &str,
+    units: i64,
+    amount: i64,
+    account: Option<&str>,
+) -> (String, String, String, i64, i64, Option<String>) {
+    (
+        day.into(),
+        kind.into(),
+        security.into(),
+        units,
+        amount,
+        account.map(Into::into),
+    )
+}
+
+async fn account_id(app: &App, name: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM account WHERE name = ?")
+        .bind(name)
+        .fetch_one(app.ledger.pool())
+        .await
+        .unwrap()
+}
+
+async fn rows(app: &App, name: &str) -> Vec<TransactionRow> {
+    let page: TransactionPage =
+        get_json(app, &transactions_path(account_id(app, name).await)).await;
+    page.rows
+}
+
+async fn flagged(app: &App) -> FlaggedStatements {
+    get_json(app, my_money_types::FLAGGED_PATH).await
+}
+
+#[tokio::test]
+async fn the_trades_of_the_statements_and_receipts_are_booked_once_the_move_and_cancelled_ones_not()
+{
+    let app = ask_app().await;
+    documents(
+        &app,
+        &[
+            "dnb-fund-receipt-old",
+            "dnb-fund-statement",
+            "dnb-fund-receipt-feb",
+            "dnb-fund-move",
+            "dnb-fund-receipt-buy",
+            "dnb-fund-receipt-cancelled",
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        trades(&app).await,
+        [
+            trade("2025-01-20", "buy", "DNB Teknologi A", UNIT, 5_000_00, None),
+            // On the statement and on the receipt of February: once.
+            trade("2025-02-18", "buy", "DNB Teknologi A", UNIT, 5_000_00, None),
+            trade(
+                "2025-02-19",
+                "buy",
+                "Storebrand Global Indeks N",
+                2_500_000,
+                5_000_00,
+                None
+            ),
+            trade(
+                "2025-04-23",
+                "buy",
+                "DNB Teknologi A",
+                1_250_000,
+                5_000_00,
+                None
+            ),
+            trade(
+                "2025-04-23",
+                "buy",
+                "Storebrand Global Indeks N",
+                2_500_000,
+                5_000_00,
+                None
+            ),
+        ]
+    );
+    // Each receipt's units held after it are the depot's.
+    assert_eq!(flagged(&app).await.depots, []);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_savings_plan_buy_is_the_debit_on_the_account_that_paid_for_it() {
+    let app = ask_app().await;
+    upload(&app, &[("plan.pdf", &sample("dnb-ask-plan"))]).await;
+    let debits_before: Vec<i64> = rows(&app, "DNB Aksjer ASK (Verrechnung)")
+        .await
+        .iter()
+        .map(|row| row.id)
+        .collect();
+    let to_review = crate::review::count(&app.ledger).await.unwrap();
+    documents(&app, &["dnb-fund-statement"]).await;
+
+    let plan = "DNB Aksjer ASK (Verrechnung)";
+    assert_eq!(
+        trades(&app).await,
+        [
+            trade(
+                "2025-02-18",
+                "buy",
+                "DNB Teknologi A",
+                UNIT,
+                5_000_00,
+                Some(plan)
+            ),
+            // Debited the day before, the debit naming it.
+            trade(
+                "2025-02-18",
+                "buy",
+                "Storebrand Global Indeks N",
+                2_500_000,
+                5_000_00,
+                Some(plan)
+            ),
+        ]
+    );
+    let named: Vec<(String, String)> = sqlx::query_as(
+        "SELECT security.name, leg.statement_text FROM trade \
+         JOIN security ON security.id = trade.security_id JOIN leg ON leg.txn_id = trade.txn_id \
+         WHERE leg.source = 'statement'",
+    )
+    .fetch_all(app.ledger.pool())
+    .await
+    .unwrap();
+    assert_eq!(named.len(), 2);
+    for (security, text) in &named {
+        let first = security
+            .split_whitespace()
+            .nth(if security.starts_with("DNB") { 1 } else { 0 });
+        assert!(text.contains(first.unwrap()), "{security}: {text}");
+    }
+    // The debits stay the rows they were, now trades: no category, no
+    // longer to review.
+    let rows = rows(&app, plan).await;
+    let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    assert_eq!(ids, debits_before);
+    let traded: Vec<&TransactionRow> = rows
+        .iter()
+        .filter(|row| row.trade.is_some() && row.date.as_str() > "2024-12-31")
+        .collect();
+    assert_eq!(traded.len(), 2);
+    assert!(
+        traded
+            .iter()
+            .all(|row| row.category == my_money_types::Categorized::None)
+    );
+    assert_eq!(
+        crate::review::count(&app.ledger).await.unwrap(),
+        to_review - 2
+    );
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sales_money_is_on_the_cash_account_the_payslip_names_made_without_statements() {
+    let app = ask_app().await;
+    documents(
+        &app,
+        &[
+            "dnb-fund-receipt-old",
+            "dnb-fund-statement",
+            "dnb-fund-receipt-buy",
+        ],
+    )
+    .await;
+    // No document names the cash account yet: the sale has no money.
+    documents(&app, &["dnb-fund-receipt-sale"]).await;
+    assert_eq!(
+        trades(&app).await.last(),
+        Some(&trade(
+            "2025-07-03",
+            "sell",
+            "DNB Teknologi A",
+            -12_250_000,
+            -73_500_00,
+            None
+        ))
+    );
+
+    documents(&app, &["dnb-dividend-payslip"]).await;
+    let cash = "DNB Aksjesparekonto";
+    assert_eq!(
+        trades(&app).await.last(),
+        Some(&trade(
+            "2025-07-03",
+            "sell",
+            "DNB Teknologi A",
+            -12_250_000,
+            -73_500_00,
+            Some(cash)
+        ))
+    );
+    let (number, without, linked): (String, bool, bool) = sqlx::query_as(
+        "SELECT number, without_statements, \
+                EXISTS (SELECT 1 FROM account AS depot \
+                        WHERE depot.name = 'DNB Aksjer ASK' AND depot.cash_account_id = account.id) \
+         FROM account WHERE name = ?",
+    )
+    .bind(cash)
+    .fetch_one(app.ledger.pool())
+    .await
+    .unwrap();
+    assert_eq!((number.as_str(), without, linked), ("1234567", true, true));
+    let rows = rows(&app, cash).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].date.as_str(), rows[0].amount),
+        ("2025-07-03", 73_500_00)
+    );
+    assert!(rows[0].trade.is_some());
+    // The depot holds no more of the fund sold.
+    let held: i64 = sqlx::query_scalar(
+        "SELECT sum(units) FROM trade JOIN security ON security.id = trade.security_id \
+         WHERE security.name = 'DNB Teknologi A'",
+    )
+    .fetch_one(app.ledger.pool())
+    .await
+    .unwrap();
+    assert_eq!(held, 0);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn units_a_receipt_or_the_half_year_report_holds_that_the_depot_does_not_are_listed() {
+    // KMyMoney had 19 units of Storebrand at the end of 2024, not 20.
+    let app = app(&kmymoney(19 * UNIT)).await;
+    documents(&app, &["dnb-fund-receipt-old", "dnb-ask-report"]).await;
+
+    let depots = flagged(&app).await.depots;
+    let units: Vec<(String, String, i64, i64)> = depots
+        .iter()
+        .filter_map(|mismatch| match &mismatch.what {
+            Mismatched::Units {
+                security,
+                printed,
+                held,
+                ..
+            } => Some((mismatch.day.clone(), security.clone(), *printed, *held)),
+            Mismatched::Cash { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        units,
+        [
+            (
+                "2025-01-20".into(),
+                "Storebrand Global Indeks N".into(),
+                20 * UNIT,
+                19 * UNIT
+            ),
+            // The half-year report: Teknologi is short of the buys after
+            // January, which no document here prints.
+            (
+                "2025-06-30".into(),
+                "DNB Teknologi A".into(),
+                12_250_000,
+                10 * UNIT
+            ),
+            (
+                "2025-06-30".into(),
+                "Storebrand Global Indeks N".into(),
+                25 * UNIT,
+                19 * UNIT
+            ),
+        ]
+    );
+    // Eksempel ASA is KMyMoney's Eksempel, which now has its ISIN.
+    let isin: Option<String> =
+        sqlx::query_scalar("SELECT isin FROM security WHERE name = 'Eksempel'")
+            .fetch_one(app.ledger.pool())
+            .await
+            .unwrap();
+    assert_eq!(isin.as_deref(), Some("NO0000000001"));
+    let things: ThingsToDo = get_json(&app, my_money_types::THINGS_TO_DO_PATH).await;
+    assert!(
+        things
+            .lines
+            .contains(&ThingToDo::DepotMismatches { documents: 2 }),
+        "{things:?}"
+    );
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_difference_within_dnbs_rounding_is_made_up_and_not_listed() {
+    // KMyMoney had 0,0001 units of Storebrand more than DNB's register.
+    let app = app(&kmymoney(20 * UNIT + 100)).await;
+    documents(&app, &["dnb-fund-receipt-old", "dnb-fund-statement"]).await;
+
+    assert_eq!(flagged(&app).await.depots, []);
+    let made_up: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT txn.date, trade.kind, trade.units FROM trade JOIN txn ON txn.id = trade.txn_id \
+         WHERE trade.amount = 0 AND txn.date > '2024-12-31'",
+    )
+    .fetch_all(app.ledger.pool())
+    .await
+    .unwrap();
+    assert_eq!(made_up, [("2025-01-20".into(), "remove".into(), -100)]);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_cash_the_reports_state_is_checked_against_the_cash_account() {
+    let app = ask_app().await;
+    documents(
+        &app,
+        &[
+            "dnb-fund-receipt-old",
+            "dnb-fund-statement",
+            "dnb-fund-receipt-buy",
+            "dnb-ask-report",
+            "dnb-fund-receipt-sale",
+            "dnb-securities-tax",
+        ],
+    )
+    .await;
+    let cash = |depots: &[DepotMismatch]| -> Vec<(String, i64, i64)> {
+        depots
+            .iter()
+            .filter_map(|mismatch| match &mismatch.what {
+                Mismatched::Cash {
+                    printed, booked, ..
+                } => Some((mismatch.day.clone(), printed.amount, booked.amount)),
+                Mismatched::Units { .. } => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        cash(&flagged(&app).await.depots),
+        [
+            ("2025-06-30".into(), 15_000_00, 0),
+            ("2025-12-31".into(), 400_00, 73_500_00),
+        ]
+    );
+    let shown = flagged(&app).await.depots[0].clone();
+    assert_eq!(
+        shown.what,
+        Mismatched::Cash {
+            account: "DNB Aksjesparekonto".into(),
+            printed: Money {
+                currency: "NOK".into(),
+                amount: 15_000_00
+            },
+            booked: Money {
+                currency: "NOK".into(),
+                amount: 0
+            },
+        }
+    );
+
+    // The owner says the 15.000,00 paid on 28.01.2025 went into the ASK:
+    // its leg there is derived (US-80), and the half-year's cash matches.
+    upload(&app, &[("januar.pdf", &sample("dnb-current"))]).await;
+    let paid = rows(&app, "DNB brukskonto")
+        .await
+        .into_iter()
+        .find(|row| row.amount == -15_000_00)
+        .unwrap();
+    let to = account_id(&app, "DNB Aksjesparekonto").await;
+    let set = request(
+        &app,
+        "PUT",
+        &transfer_to_path(paid.id),
+        Some(&serde_json::json!({ "account_id": to })),
+    )
+    .await;
+    assert_eq!(set.status(), axum::http::StatusCode::NO_CONTENT);
+    assert_eq!(
+        cash(&flagged(&app).await.depots),
+        [("2025-12-31".into(), 400_00, 88_500_00)]
+    );
+    app.ledger.close().await.unwrap();
+}

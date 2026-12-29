@@ -10,6 +10,8 @@ mod depot_documents;
 mod direkt1822;
 mod dkb;
 mod dnb;
+mod dnb_ask;
+mod dnb_funds;
 mod flags;
 mod hvb;
 mod ing;

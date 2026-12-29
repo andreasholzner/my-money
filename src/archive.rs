@@ -193,6 +193,11 @@ impl Document {
         }
     }
 
+    /// A recognized bank document's date, as read or filed.
+    pub(crate) fn date(&self) -> Option<&str> {
+        self.date.as_deref()
+    }
+
     /// A recognized bank document's type, if it is one.
     pub(crate) fn document_type(&self) -> Option<DocumentType> {
         match self.kind() {

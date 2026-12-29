@@ -103,13 +103,13 @@ _Norwegian_: depot
 _Avoid_: Portfolio, investment account, brokerage account
 
 **Cash account**:
-The account in which a bank keeps a depot's money: buys are paid from it, sales and distributions paid into it, the bank's and the advisor's fees charged on it. An account like any other, with statements of its own.
+The account in which a bank keeps a depot's money: buys are paid from it, sales and distributions paid into it, the bank's and the advisor's fees charged on it. An account like any other, usually with statements of its own; where it has none, as the DNB aksjesparekonto's, a sale's money is read from its receipt.
 _German_: Verrechnungskonto
 _Norwegian_: oppgjørskonto
 _Avoid_: Settlement account, brokerage account, deposit account
 
 **Trade**:
-A security bought, sold, added or removed in a depot: one transaction with the security and its units on the depot and, for a buy or a sale, the money on its cash account. A distribution is one too, naming its security without moving units; its money is income, categorized as any. Not a transfer.
+A security bought, sold, added or removed in a depot: one transaction with the security and its units on the depot and, for a buy or a sale, the money on its cash account, or for a savings plan's buy on the account that paid for it. A distribution is one too, naming its security without moving units; its money is income, categorized as any. Not a transfer.
 _German_: Wertpapiergeschäft
 _Norwegian_: handel
 _Avoid_: Order, transaction, deal

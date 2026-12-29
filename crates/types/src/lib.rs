@@ -148,6 +148,44 @@ pub struct Acceptance {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FlaggedStatements {
     pub statements: Vec<FlaggedStatement>,
+    /// What documents of a depot say that the ledger does not hold (US-94),
+    /// by document, then day.
+    #[serde(default)]
+    pub depots: Vec<DepotMismatch>,
+}
+
+/// What a document of a depot says on a day that the ledger does not hold
+/// (US-94): a security's units the depot does not hold, or a cash its cash
+/// account does not have at the end of the day.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DepotMismatch {
+    /// The document, which leads to its page in the archive.
+    pub document: i64,
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    pub what: Mismatched,
+}
+
+/// What does not match (US-94).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mismatched {
+    /// The document says the depot holds `printed` units of the security,
+    /// the depot holds `held`, both in millionths of a unit.
+    Units {
+        depot: String,
+        security: String,
+        printed: i64,
+        held: i64,
+    },
+    /// The document says the depot's cash is `printed`, its cash account,
+    /// named `account`, has `booked`; no account is named if the ledger has
+    /// none of the number the documents give.
+    Cash {
+        account: String,
+        printed: Money,
+        booked: Money,
+    },
 }
 
 /// A statement flagged (US-34): its account, and what it shows in the
@@ -920,8 +958,7 @@ pub struct ThingsToDoQuery {
 }
 
 /// A kind of task among the things to do (US-11), in the order the panel
-/// lists them. More come with the stories that bring them: unreconciled
-/// statements.
+/// lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum TaskKind {
     /// The server runs a newer version than the app in the browser (US-77).
@@ -944,6 +981,9 @@ pub enum TaskKind {
     /// Statements are flagged (US-34).
     #[serde(rename = "flagged")]
     Flagged,
+    /// Documents of a depot say what the ledger does not hold (US-94).
+    #[serde(rename = "depot-mismatches")]
+    DepotMismatches,
     /// Transfers are proposed, to confirm or reject (US-47).
     #[serde(rename = "proposed-transfers")]
     ProposedTransfers,
@@ -975,6 +1015,7 @@ impl TaskKind {
             TaskKind::ReadAgain => "read-again",
             TaskKind::Missing => "missing",
             TaskKind::Flagged => "flagged",
+            TaskKind::DepotMismatches => "depot-mismatches",
             TaskKind::ProposedTransfers => "proposed-transfers",
             TaskKind::OpenTransfers => "open-transfers",
             TaskKind::ToReview => "to-review",
@@ -1000,6 +1041,7 @@ impl TaskKind {
             "read-again" => Some(TaskKind::ReadAgain),
             "missing" => Some(TaskKind::Missing),
             "flagged" => Some(TaskKind::Flagged),
+            "depot-mismatches" => Some(TaskKind::DepotMismatches),
             "proposed-transfers" => Some(TaskKind::ProposedTransfers),
             "open-transfers" => Some(TaskKind::OpenTransfers),
             "to-review" => Some(TaskKind::ToReview),
@@ -1030,6 +1072,9 @@ pub enum ThingToDo {
     Missing { statements: u64 },
     /// This many statements fail a check and are flagged (US-34).
     Flagged { statements: u64 },
+    /// This many documents of a depot say what the ledger does not hold
+    /// (US-94).
+    DepotMismatches { documents: u64 },
     /// This many transfers are proposed (US-47).
     ProposedTransfers { transfers: u64 },
     /// This many open transfers were booked more than two weeks ago
@@ -1058,6 +1103,7 @@ impl ThingToDo {
             ThingToDo::ReadAgain(_) => TaskKind::ReadAgain,
             ThingToDo::Missing { .. } => TaskKind::Missing,
             ThingToDo::Flagged { .. } => TaskKind::Flagged,
+            ThingToDo::DepotMismatches { .. } => TaskKind::DepotMismatches,
             ThingToDo::ProposedTransfers { .. } => TaskKind::ProposedTransfers,
             ThingToDo::OpenTransfers { .. } => TaskKind::OpenTransfers,
             ThingToDo::ToReview { .. } => TaskKind::ToReview,

@@ -1,0 +1,26 @@
+Dato: 2025-05-22
+Vår referanse: 10000001
+Kari Nordmann
+Eksempelvegen 1
+9000 TROMSØ
+Bekreftelse på utbetaling av utbytte
+ISIN NO0000000001
+Ticker EKS
+Verdipapirnavn Eksempel ASA
+Kontonavn Aksjesparekonto
+Bankkonto for oppgjør 1234567
+Detaljer
+Antall aksjer 700.00
+Utbytte per aksje 2.00
+Valuta NOK
+Ex. dato 2025-05-08
+Betalingsdato 2025-05-20
+Brutto 1,400.00
+Netto 1,400.00
+Valutakurs 1.00
+Skatt (%) 0.00
+Skatt 0.00
+Netto utbetalt NOK 1,400.00
+Dronning Eufemias gate 30 Pb. 1600 Sentrum Telefon (+47) 915 04800 Foretaksregisteret: selskapshendelser@
+Oslo NO-0021 Oslo NO 984 851 006 MVA dnb.no
+dnb.no/aksjer

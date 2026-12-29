@@ -15,7 +15,9 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{TaskKind, ThingToDo, ThingsToDo, ThingsToDoQuery, ToReadAgain};
+use my_money_types::{
+    DepotMismatch, TaskKind, ThingToDo, ThingsToDo, ThingsToDoQuery, ToReadAgain,
+};
 use time::{Duration, OffsetDateTime};
 
 use crate::archive;
@@ -51,13 +53,15 @@ impl Reminders {
     /// order of [`TaskKind`].
     async fn lines(&self, app: Option<&str>) -> anyhow::Result<Vec<ThingToDo>> {
         let now = OffsetDateTime::now_utc();
+        let flagged = crate::import::flagged(&self.ledger).await?;
         let due = [
             self.versions.reload_line(app),
             to_file_line(archive::to_file(&self.ledger).await?.len()),
             not_imported_line(crate::import::not_imported_count(&self.ledger).await?),
             read_again_line(crate::import::to_read_again(&self.ledger).await?),
             missing_line(crate::missing::count(&self.ledger, now.date()).await?),
-            flagged_line(crate::import::flagged(&self.ledger).await?.statements.len()),
+            flagged_line(flagged.statements.len()),
+            depot_mismatches_line(&flagged.depots),
             proposed_transfers_line(crate::transfer::review::count(&self.ledger).await?),
             open_transfers_line(crate::transfer::open::old_count(&self.ledger, now.date()).await?),
             to_review_line(crate::review::count(&self.ledger).await?),
@@ -104,6 +108,15 @@ fn missing_line(statements: u64) -> Option<ThingToDo> {
 fn flagged_line(statements: usize) -> Option<ThingToDo> {
     (statements > 0).then_some(ThingToDo::Flagged {
         statements: statements as u64,
+    })
+}
+
+/// The line of the documents of a depot saying what the ledger does not
+/// hold (US-94): due while any does.
+fn depot_mismatches_line(mismatches: &[DepotMismatch]) -> Option<ThingToDo> {
+    let documents: BTreeSet<i64> = mismatches.iter().map(|m| m.document).collect();
+    (!documents.is_empty()).then_some(ThingToDo::DepotMismatches {
+        documents: documents.len() as u64,
     })
 }
 

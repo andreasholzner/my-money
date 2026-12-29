@@ -123,6 +123,7 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
         .collect();
     sync(ledger, None, &unchecked).await?;
     super::depot::catch_up(ledger).await?;
+    super::dnb_ask::catch_up(ledger).await?;
     Ok(())
 }
 
@@ -920,7 +921,10 @@ pub async fn flagged(ledger: &Ledger) -> anyhow::Result<FlaggedStatements> {
         };
         key(a).cmp(&key(b))
     });
-    Ok(FlaggedStatements { statements })
+    Ok(FlaggedStatements {
+        statements,
+        depots: super::dnb_ask::mismatches(ledger).await?,
+    })
 }
 
 /// GET [`my_money_types::FLAGGED_PATH`].

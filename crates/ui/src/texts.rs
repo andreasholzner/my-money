@@ -2,9 +2,10 @@
 //! payees and account names are shown as they are, never translated.
 
 use my_money_types::{
-    DocumentType, Filing, Gap, GroupKind, ImportProblem, Kind, Language, Misread, Missing, Numbers,
-    OtherStatement, Outcome, Period, Place, ReadDocument, ReadTransaction, Refusal,
-    StatementChange, Suspect, ThingToDo, TradeLine, Unreconciled, Upstream, Version,
+    DepotMismatch, DocumentType, Filing, Gap, GroupKind, ImportProblem, Kind, Language, Mismatched,
+    Misread, Missing, Numbers, OtherStatement, Outcome, Period, Place, ReadDocument,
+    ReadTransaction, Refusal, StatementChange, Suspect, ThingToDo, TradeLine, Unreconciled,
+    Upstream, Version,
 };
 
 /// A transaction a check names (US-34): its date, its statement text on one
@@ -459,6 +460,17 @@ pub struct Texts {
     pub possibly_changing: &'static str,
     pub possibly_changing_explained: &'static str,
     pub flagged_on_account: &'static str,
+    /// Documents of a depot saying what the ledger does not hold (US-94):
+    /// the line of the things to do, by how many; the heading and the
+    /// explanation on the flagged statements' screen; the words of a line,
+    /// as [`Texts::depot_mismatch`] puts them together.
+    pub depot_mismatches: fn(u64) -> String,
+    pub depot_mismatches_title: &'static str,
+    pub depot_mismatches_explained: &'static str,
+    pub by_document: &'static str,
+    pub in_depot: &'static str,
+    pub cash_by_document: &'static str,
+    pub no_cash_account: &'static str,
     /// The transactions to review (US-40): the line of the things to do,
     /// by how many; the screen, also in the menu; a group's proposal
     /// confirmed, by its category and for how many; a group of no payee;
@@ -889,6 +901,16 @@ const GERMAN: Texts = Texts {
     possibly_changing: "kann sich ändern",
     possibly_changing_explained: "Die Buchungen ihres Kontoauszugs ergeben nicht seinen Endsaldo; sie kann sich ändern, wenn er erneut gelesen wird.",
     flagged_on_account: "Markierte Kontoauszüge",
+    depot_mismatches: |documents| match documents {
+        1 => "1 Dokument eines Depots passt nicht zum Depot".to_string(),
+        n => format!("{n} Dokumente eines Depots passen nicht zum Depot"),
+    },
+    depot_mismatches_title: "Dokumente eines Depots, die nicht passen",
+    depot_mismatches_explained: "Diese Dokumente nennen einen Bestand oder ein Guthaben, das im Depot oder auf seinem Konto an dem Tag nicht so ist. Der Eintrag verschwindet von selbst, sobald es passt.",
+    by_document: "laut Dokument",
+    in_depot: "im Depot",
+    cash_by_document: "Guthaben laut Dokument",
+    no_cash_account: "kein Konto",
     to_review: |transactions| match transactions {
         1 => "1 Buchung zu prüfen".to_string(),
         n => format!("{n} Buchungen zu prüfen"),
@@ -1312,6 +1334,16 @@ const NORWEGIAN: Texts = Texts {
     possibly_changing: "kan endres",
     possibly_changing_explained: "Transaksjonene i kontoutskriften gir ikke utgående saldo; den kan endres når kontoutskriften leses på nytt.",
     flagged_on_account: "Flaggede kontoutskrifter",
+    depot_mismatches: |documents| match documents {
+        1 => "1 dokument for et depot stemmer ikke med depotet".to_string(),
+        n => format!("{n} dokumenter for et depot stemmer ikke med depotet"),
+    },
+    depot_mismatches_title: "Dokumenter for et depot som ikke stemmer",
+    depot_mismatches_explained: "Disse dokumentene oppgir en beholdning eller en saldo som depotet eller kontoen ikke har den dagen. Linjen forsvinner av seg selv så snart det stemmer.",
+    by_document: "ifølge dokumentet",
+    in_depot: "i depotet",
+    cash_by_document: "kontantbeholdning ifølge dokumentet",
+    no_cash_account: "ingen konto",
     to_review: |transactions| match transactions {
         1 => "1 transaksjon å gå gjennom".to_string(),
         n => format!("{n} transaksjoner å gå gjennom"),
@@ -1401,6 +1433,7 @@ impl Texts {
             }
             ThingToDo::Missing { statements } => (self.statements_missing)(*statements),
             ThingToDo::Flagged { statements } => (self.statements_flagged)(*statements),
+            ThingToDo::DepotMismatches { documents } => (self.depot_mismatches)(*documents),
             ThingToDo::ProposedTransfers { transfers } => (self.proposed_transfers)(*transfers),
             ThingToDo::OpenTransfers { transfers } => (self.open_transfers)(*transfers),
             ThingToDo::ToReview { transactions } => (self.to_review)(*transactions),
@@ -1664,6 +1697,45 @@ impl Texts {
             text.push_str(&format!("; {}", (self.without_units)(unreconciled.unknown)));
         }
         text
+    }
+
+    /// What a document of a depot says that the ledger does not hold
+    /// (US-94): "30.06.2025 · DNB Teknologi A im DNB ASK: laut Dokument 15,2468
+    /// Stück, im Depot 14,3017 Stück", or "31.12.2025 · Guthaben laut
+    /// Dokument 514,50 NOK, DNB Aksjesparekonto 0,00 NOK".
+    pub fn depot_mismatch(&self, language: Language, mismatch: &DepotMismatch) -> String {
+        let day = language.format_date(&mismatch.day);
+        match &mismatch.what {
+            Mismatched::Units {
+                depot,
+                security,
+                printed,
+                held,
+            } => format!(
+                "{day} · {security}, {depot}: {} {} {}, {} {} {}",
+                self.by_document,
+                units_text(language, *printed),
+                self.units,
+                self.in_depot,
+                units_text(language, *held),
+                self.units
+            ),
+            Mismatched::Cash {
+                account,
+                printed,
+                booked,
+            } => format!(
+                "{day} · {} {}, {}: {}",
+                self.cash_by_document,
+                language.format_money(printed.amount, &printed.currency),
+                if account.is_empty() {
+                    self.no_cash_account
+                } else {
+                    account
+                },
+                language.format_money(booked.amount, &booked.currency)
+            ),
+        }
     }
 
     /// Why a statement most likely does not continue the one before

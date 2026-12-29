@@ -44,11 +44,17 @@ impl Account {
 
 /// The ledger's accounts, in the order they were made.
 pub async fn accounts(ledger: &Ledger) -> sqlx::Result<Vec<Account>> {
+    let mut connection = ledger.pool().acquire().await?;
+    accounts_in(&mut connection).await
+}
+
+/// [`accounts`], within a transaction.
+pub async fn accounts_in(tx: &mut sqlx::SqliteConnection) -> sqlx::Result<Vec<Account>> {
     sqlx::query_as(&format!(
         "SELECT id, name, bank, number, iban, depot, {} AS closed FROM account ORDER BY id",
         crate::accounts::CLOSED
     ))
-    .fetch_all(ledger.pool())
+    .fetch_all(tx)
     .await
 }
 

@@ -25,17 +25,33 @@ pub fn FlaggedScreen() -> Element {
             Some(Err(_)) => rsx! {
                 p { role: "alert", {texts.failed} }
             },
-            Some(Ok(list)) if list.statements.is_empty() => rsx! {
-                p { {texts.nothing_flagged} }
-            },
             Some(Ok(list)) => rsx! {
-                ul { class: "flagged",
-                    for flagged in list.statements.iter() {
-                        li { key: "{flagged.statement.id}",
-                            Link { to: Route::DocumentScreen { id: flagged.statement.id },
-                                "{flagged.bank} · {flagged.account} · {texts.period(language, &flagged.statement.period)}"
+                if list.statements.is_empty() {
+                    p { {texts.nothing_flagged} }
+                } else {
+                    ul { class: "flagged",
+                        for flagged in list.statements.iter() {
+                            li { key: "{flagged.statement.id}",
+                                Link { to: Route::DocumentScreen { id: flagged.statement.id },
+                                    "{flagged.bank} · {flagged.account} · {texts.period(language, &flagged.statement.period)}"
+                                }
+                                Flags { id: flagged.statement.id, import: flagged.import.clone() }
                             }
-                            Flags { id: flagged.statement.id, import: flagged.import.clone() }
+                        }
+                    }
+                }
+                // What documents of a depot say that the ledger does not
+                // hold (US-94), each leading to its document.
+                if !list.depots.is_empty() {
+                    h2 { {texts.depot_mismatches_title} }
+                    p { {texts.depot_mismatches_explained} }
+                    ul { class: "depot-mismatches",
+                        for mismatch in list.depots.iter() {
+                            li { role: "alert",
+                                Link { to: Route::DocumentScreen { id: mismatch.document },
+                                    {texts.depot_mismatch(language, mismatch)}
+                                }
+                            }
                         }
                     }
                 }

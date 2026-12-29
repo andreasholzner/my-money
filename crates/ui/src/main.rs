@@ -382,7 +382,7 @@ fn where_done(kind: TaskKind) -> Option<Route> {
         TaskKind::NotImported => Some(Route::NotImportedScreen {}),
         TaskKind::ReadAgain => Some(Route::ReadAgainScreen {}),
         TaskKind::Missing => Some(Route::MissingScreen {}),
-        TaskKind::Flagged => Some(Route::FlaggedScreen {}),
+        TaskKind::Flagged | TaskKind::DepotMismatches => Some(Route::FlaggedScreen {}),
         TaskKind::ProposedTransfers => Some(Route::TransfersScreen {}),
         TaskKind::OpenTransfers => Some(Route::OpenTransfersScreen {}),
         TaskKind::ToReview => Some(Route::ReviewScreen {}),
