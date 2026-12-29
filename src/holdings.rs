@@ -20,6 +20,10 @@ use std::collections::BTreeMap;
 
 use crate::ledger::Ledger;
 
+/// The category KMyMoney books a sale's charges in, the bank's fees, apart
+/// from the taxes withheld.
+const FEES: &str = "Bankgebühren";
+
 /// One change to a security's units in a depot, in the order they
 /// happened.
 #[derive(Debug, Clone, PartialEq)]
@@ -157,6 +161,10 @@ pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
                 (SELECT coalesce(sum(split.amount), 0) FROM split \
                  WHERE split.txn_id = txn.id AND split.amount < 0 \
                    AND split.currency = trade.currency) AS spending, \
+                (SELECT coalesce(sum(split.amount), 0) FROM split \
+                 JOIN category ON category.id = split.category_id \
+                 WHERE split.txn_id = txn.id AND split.amount < 0 \
+                   AND split.currency = trade.currency AND category.name_de = ?) AS fees, \
                 (SELECT sum(leg.amount) FROM leg JOIN account ON account.id = leg.account_id \
                  WHERE leg.txn_id = txn.id AND account.currency = depot.currency) AS legs, \
                 (SELECT max(leg.value_date) FROM leg WHERE leg.txn_id = txn.id) AS value_date, \
@@ -168,6 +176,7 @@ pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
          WHERE trade.kind <> 'dividend' AND txn.date <= ? \
          ORDER BY depot.name, depot.id, security.name, security.id",
     )
+    .bind(FEES)
     .bind(day)
     .fetch_all(ledger.pool())
     .await?;
@@ -247,6 +256,7 @@ struct Traded {
     currency: String,
     units_from: String,
     spending: i64,
+    fees: i64,
     legs: Option<i64>,
     value_date: Option<String>,
     trades: i64,
@@ -283,15 +293,19 @@ impl Traded {
     /// with the charges in it. KMyMoney's books a buy's charges as spending
     /// beside its value; where its value is in another currency than the
     /// depot's, a trade's money is that on the account that paid or
-    /// received it, in the depot's. Else a sale's value is what it brought,
-    /// as the spending beside it mixes the taxes withheld with the fees its
-    /// money paid.
+    /// received it, in the depot's. A sale whose money reached an account
+    /// brings its value less the bank's fees booked beside it, the taxes
+    /// withheld aside; one whose money reached none paid the fee booked
+    /// beside it, as UniGlobal's yearly fee, and brings its value.
     fn change(&self) -> Change {
         let money = match (self.units_from.as_str(), self.units > 0) {
             ("history", _) if self.currency != self.depot_currency => {
                 self.legs.map_or(self.amount, |legs| -legs)
             }
             ("history", true) if self.trades == 1 => self.amount - self.spending,
+            ("history", false) if self.trades == 1 && self.legs.is_some_and(|legs| legs != 0) => {
+                self.amount - self.fees
+            }
             _ => self.amount,
         };
         Change {
@@ -428,6 +442,7 @@ mod from_the_ledger {
     const DEPOT: usize = 1;
     const LOAD: usize = 0;
     const TAX: usize = 1;
+    const FEES: usize = 2;
     const FUND_EUR: usize = 0;
     const FUND_USD: usize = 1;
 
@@ -502,7 +517,11 @@ mod from_the_ledger {
     fn history() -> History {
         History {
             accounts: vec![account("Diba Giro", false), account("DiBa Depot", true)],
-            categories: vec![category("Ausgabeaufschlag"), category("Abgeltungssteuer")],
+            categories: vec![
+                category("Ausgabeaufschlag"),
+                category("Abgeltungssteuer"),
+                category("Bankgebühren"),
+            ],
             securities: vec![security("Fonds A", "EUR"), security("Fonds B", "USD")],
             prices: vec![],
             transactions: vec![
@@ -530,8 +549,8 @@ mod from_the_ledger {
                     TradeKind::Sell,
                     -4 * UNIT,
                     (-60_00, "EUR"),
-                    50_00,
-                    &[(TAX, -10_00)],
+                    45_10,
+                    &[(TAX, -10_00), (FEES, -4_90)],
                 ),
             ],
         }
@@ -570,7 +589,8 @@ mod from_the_ledger {
     }
 
     #[tokio::test]
-    async fn a_sale_of_the_history_realizes_its_value_less_the_cost_of_its_units_taxes_aside() {
+    async fn a_sale_of_the_history_realizes_its_value_less_its_fees_and_the_cost_of_its_units_taxes_aside()
+     {
         let app = crate::test_app::app(&history()).await;
 
         let holdings = on(&app.ledger, "2022-12-31").await.unwrap();
@@ -578,9 +598,37 @@ mod from_the_ledger {
         assert_eq!(
             figures(&holdings),
             vec![
-                ("Fonds A", 6 * UNIT, 63_00, 60_00 - 42_00),
+                ("Fonds A", 6 * UNIT, 63_00, 60_00 - 4_90 - 42_00),
                 ("Fonds B", 5 * UNIT, 100_00, 0)
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn units_of_the_history_sold_to_pay_a_fee_bring_the_fee() {
+        let mut history = history();
+        // No money reaches an account: the sale pays the depot's fee.
+        history.transactions.push(traded(
+            "2023-12-24",
+            FUND_EUR,
+            TradeKind::Sell,
+            -UNIT,
+            (-9_00, "EUR"),
+            0,
+            &[(FEES, -9_00)],
+        ));
+        let app = crate::test_app::app(&history).await;
+
+        let holdings = on(&app.ledger, "2023-12-31").await.unwrap();
+
+        assert_eq!(
+            figures(&holdings)[0],
+            (
+                "Fonds A",
+                5 * UNIT,
+                52_50,
+                60_00 - 4_90 - 42_00 + 9_00 - 10_50
+            )
         );
     }
 

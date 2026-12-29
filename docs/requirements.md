@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-57, US-59–US-62, US-69        | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
+| 4    | US-59–US-62, US-69               | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
 
 ## Story index
 
@@ -95,7 +95,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
 | [US-55](#us-55--import-vps-statements)                        | ✅    | Import VPS statements                        | [Securities](#securities)         |
 | [US-56](#us-56--import-union-investment-statements)           | ✅    | Import Union Investment statements           | [Securities](#securities)         |
-| [US-57](#us-57--holdings-with-fifo-cost-basis)                | 🚧    | Holdings with FIFO cost basis                | [Securities](#securities)         |
+| [US-57](#us-57--holdings-with-fifo-cost-basis)                | ✅    | Holdings with FIFO cost basis                | [Securities](#securities)         |
 | [US-58](#us-58--prices-from-statements)                       | ✅    | Prices from statements                       | [Securities](#securities)         |
 | [US-59](#us-59--prices-on-demand)                             | 📋    | Prices on demand                             | [Securities](#securities)         |
 | [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
@@ -1153,7 +1153,7 @@ Decided while building it, confirmed by the owner (2026-12-29): the contract's c
 
 ### US-57 — Holdings with FIFO cost basis
 
-**In progress 🚧** — As the owner, I want each security's quantity, cost basis and realized gains computed first in, first out, so the numbers match how gains are taxed.
+**Done ✅** — As the owner, I want each security's quantity, cost basis and realized gains computed first in, first out, so the numbers match how gains are taxed.
 
 **Acceptance criteria:** checked by automated tests, and by a run over the converted history and every depot imported.
 - A buy, an allowance's buy or a lot from Bouvet's program opens a lot of its units, at a cost of the money paid with its charges. A sale takes its units from the security's oldest lots in its depot first; its realized gain is the money received, less charges, minus the cost of the units it takes.
@@ -1164,6 +1164,8 @@ Decided while building it, confirmed by the owner (2026-12-29): the contract's c
 - Run over the converted history and the imports: no depot sells more units than it holds; every depot emptied in 2025 holds no lots afterwards; the differences from ING's printed gains are listed.
 
 **Notes:** First in, first out per security within each depot, never across depots, as German tax matches lots per depot; inside the aksjesparekonto a sale is not taxed, so its gains are information only. Cost and gains are in the currency of the depot's cash account, EUR for DiBa, Minveo and Union Investment, NOK for the ASK; a security's own currency is only that of its prices, and the reports convert into the reporting currency (US-53). Buy charges are in the cost, as for Minveo (US-82), sale charges reduce the proceeds. Where a notice prints the bank's own gain, as ING's "Veräußerungsgewinn/-verlust nach Differenzmethode", the computed gain is checked against it and a difference listed among the things to do. Gains in NOK for the German depots and the ASK's tax position belong to US-65 (owner, 2026-12-29). A Minveo month that does not add up (US-82) counts a security's trades without units and the month's correction of its units as one: the money paid less the money received is the cost of the units added, or, where units were removed or none are left, a gain or loss realized that month; units the history adds without a value come in at a cost of 0, and those it removes without one go out first in, first out without proceeds; such a lot is marked as worked out (owner, 2026-12-29).
+
+Decided while building it, confirmed by the owner (2026-12-29): a buy of the history costs its value with the spending booked beside it, the load and the bank's fees; a sale of the history whose money reached an account brings its value less the bank's fees booked beside it ("Bankgebühren"), the taxes withheld aside, and one whose money reached none, as UniGlobal's yearly fee, paid the fee and brings its value; a trade of the history in another currency than the depot's takes the money on the account that paid or received it. Every addition or removal without a value is marked as worked out, DNB's rounding corrections and the units it takes for a fee too. A Minveo month whose trades without units change no units while units are still held realizes their money as a gain or loss that month; such a month is the statement Minveo's import counts its trades in, the first ending on or after their value day. ING's gain is compared to the cent. Run over the converted history and the imports (2026-12-29): no depot sells more units than it holds; DiBa's, Minveo's and the ASK's funds' lots are gone once emptied in 2025; 5 of ING's 6 sales of 2025 differ from the printed gain and are listed, most as ING counts funds bought before 2018 from their value on 31.12.2017.
 
 ### US-58 — Prices from statements
 
