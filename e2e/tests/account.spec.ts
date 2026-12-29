@@ -189,13 +189,13 @@ test("a reload shows the same account", async ({ page }) => {
   await expect(page.locator(rows)).toHaveCount(50);
 });
 
-// US-80: an account whose statements are not imported is marked on its page;
-// once closed, it has a closing date.
+// US-80: an account whose statements are not imported is marked on its page.
+// US-82: any account, marked or not, has its closing date there.
 test("an account is marked on its page as one whose statements are not imported", async ({ page }) => {
   await page.goto(`/accounts/${ACCOUNTS.oldSavings}`);
   const marked = page.getByLabel("Kontoauszüge werden nicht importiert");
   await expect(marked).not.toBeChecked();
-  await expect(page.getByLabel("Aufgelöst am")).toHaveCount(0);
+  await expect(page.getByLabel("Aufgelöst am")).toBeVisible();
 
   await marked.check();
 
@@ -207,5 +207,6 @@ test("an account is marked on its page as one whose statements are not imported"
 
   await marked.uncheck();
   await expect(marked).not.toBeChecked();
-  await expect(page.getByLabel("Aufgelöst am")).toHaveCount(0);
+  await expect(page.locator(".without-statements .explained")).toHaveCount(0);
+  await expect(page.getByLabel("Aufgelöst am")).toBeVisible();
 });
