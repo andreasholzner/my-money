@@ -11,7 +11,8 @@
 //!
 //! What a depot statement says the depot holds on its day is checked
 //! against it, from the year end of the history on: what differs is listed
-//! among the things to do.
+//! among the things to do. The prices the notices and statements print are
+//! kept (US-58).
 //!
 //! All of it is worked out anew at each change, from the documents in the
 //! archive, which are read once; the bookings stay as they are while their
@@ -24,6 +25,7 @@ use sqlx::SqliteConnection;
 use super::depot_mismatch::{self, Listed};
 use super::ing_notices::{self, Fact, READER};
 use super::keyed::{self, Booking, Table, Trade};
+use super::prices::{self, Printed};
 use super::read_once::{self, DocumentReader};
 use super::securities;
 use crate::archive::{self, Placed};
@@ -78,16 +80,23 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
             day,
             amount,
             iban,
+            price,
         } => FactRow {
             kind: if sale { "sell" } else { "buy" }.to_string(),
             order_number: Some(order),
             isin: Some(security.isin),
             name: Some(security.name),
-            currency: security.currency,
+            // The price's currency, as the security's is.
+            currency: price
+                .as_ref()
+                .map(|price| price.currency.clone())
+                .or(security.currency),
             day: Some(day),
             units: Some(units),
             amount: Some(amount),
             iban: Some(iban),
+            numerator: price.as_ref().map(|price| price.fraction.0),
+            denominator: price.as_ref().map(|price| price.fraction.1),
             ..FactRow::default()
         },
         Fact::Income {
@@ -114,20 +123,23 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
             security,
             day,
             units,
+            price,
         } => FactRow {
             kind: "held".to_string(),
             isin: Some(security.isin),
             name: Some(security.name),
-            currency: security.currency,
+            currency: Some(price.currency),
             day: Some(day),
             units: Some(units),
+            numerator: Some(price.fraction.0),
+            denominator: Some(price.fraction.1),
             ..FactRow::default()
         },
     };
     sqlx::query(
         "INSERT INTO ing_depot_fact (document_id, kind, order_number, isin, name, currency, day, \
-                                     units, amount, iban) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                     units, amount, iban, numerator, denominator) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(document)
     .bind(row.kind)
@@ -139,6 +151,8 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
     .bind(row.units)
     .bind(row.amount)
     .bind(row.iban)
+    .bind(row.numerator)
+    .bind(row.denominator)
     .execute(&mut *tx)
     .await?;
     Ok(())
@@ -157,6 +171,8 @@ struct FactRow {
     units: Option<i64>,
     amount: Option<i64>,
     iban: Option<String>,
+    numerator: Option<i64>,
+    denominator: Option<i64>,
 }
 
 /// A depot of the ledger, with what its bookings need.
@@ -196,7 +212,7 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
     let ids: Vec<i64> = depot_of.keys().copied().collect();
     let facts: Vec<FactRow> = sqlx::query_as(
         "SELECT ing_depot_fact.document_id, kind, order_number, isin, name, currency, day, units, \
-                amount, iban \
+                amount, iban, numerator, denominator \
          FROM ing_depot_fact JOIN depot_document_read USING (document_id) \
          WHERE reader = ? AND ing_depot_fact.document_id IN (SELECT value FROM json_each(?)) \
          ORDER BY ing_depot_fact.document_id, ing_depot_fact.rowid",
@@ -340,6 +356,51 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
             });
         }
         depot_mismatch::list_held(tx, document, depot, &day, &listed).await?;
+    }
+
+    // The prices the trade notices and depot statements print, of the
+    // securities the ledger has (US-58); not a cancelled order's.
+    for fact in &facts {
+        let (Some(isin), Some(name), Some(day), Some(currency), Some(numerator), Some(denominator)) = (
+            &fact.isin,
+            &fact.name,
+            &fact.day,
+            &fact.currency,
+            fact.numerator,
+            fact.denominator,
+        ) else {
+            continue;
+        };
+        if fact
+            .order_number
+            .as_ref()
+            .is_some_and(|order| cancelled.contains(order.as_str()))
+        {
+            continue;
+        }
+        let security = match securities.get(isin) {
+            Some(&id) => id,
+            None => {
+                match securities::find(tx, depot_of[&fact.document_id], name, Some(isin)).await? {
+                    Some(id) => {
+                        securities.insert(isin.clone(), id);
+                        id
+                    }
+                    None => continue,
+                }
+            }
+        };
+        prices::keep(
+            tx,
+            Printed {
+                security,
+                day,
+                currency,
+                price: (numerator, denominator),
+                document: fact.document_id,
+            },
+        )
+        .await?;
     }
     Ok(())
 }

@@ -122,10 +122,11 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
         .map(|(document, _)| document)
         .collect();
     sync(ledger, None, &unchecked).await?;
+    // The prices the documents print are kept anew by the depots' steps.
+    super::prices::clear(ledger).await?;
     super::depot::catch_up(ledger).await?;
     super::dnb_ask::catch_up(ledger).await?;
     super::ing_depot::catch_up(ledger).await?;
-    // After DNB's step, which takes out the prices read from documents.
     super::union_depot::catch_up(ledger).await?;
     Ok(())
 }

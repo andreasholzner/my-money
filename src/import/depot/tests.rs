@@ -326,31 +326,47 @@ async fn a_securitys_name_and_currency_are_the_latest_statements_with_its_price_
 }
 
 #[tokio::test]
-async fn the_prices_of_securities_another_depot_trades_stay() {
+async fn the_prices_of_the_statements_and_notices_are_kept_with_their_documents() {
     let app = minveo_app().await;
-    let security: i64 = sqlx::query_scalar(
-        "INSERT INTO security (name, currency) VALUES ('Anderswo', 'EUR') RETURNING id",
+    let notice = document_sample("minveo-buy");
+    upload(
+        &app,
+        &[(
+            "Wertpapierabrechnung_Kauf_BEISPIEL_vom_10_02_2021.pdf",
+            &notice,
+        )],
     )
-    .fetch_one(app.ledger.pool())
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO price (security_id, date, currency, numerator, denominator, source) \
-         VALUES (?, '2021-01-15', 'EUR', 100, 1, 'statement')",
-    )
-    .bind(security)
-    .execute(app.ledger.pool())
-    .await
-    .unwrap();
-
+    .await;
     january_and_february(&app).await;
 
-    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM price WHERE security_id = ?")
-        .bind(security)
-        .fetch_one(app.ledger.pool())
-        .await
-        .unwrap();
-    assert_eq!(kept, 1);
+    let prices: Vec<(String, String, i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT price.date, price.currency, numerator, denominator, document_id \
+         FROM price JOIN security ON security.id = price.security_id \
+         WHERE security.isin = 'IE0000000001' ORDER BY price.date",
+    )
+    .fetch_all(app.ledger.pool())
+    .await
+    .unwrap();
+    let notice = id_of(&app, &notice).await;
+    let february = id_of(&app, &sample("minveo")).await;
+    assert_eq!(
+        prices
+            .iter()
+            .map(|price| price.0.as_str())
+            .collect::<Vec<_>>(),
+        ["2021-02-10", "2021-02-28"]
+    );
+    assert_eq!(
+        prices[0],
+        (
+            "2021-02-10".into(),
+            "EUR".into(),
+            312_400,
+            10_000,
+            Some(notice)
+        )
+    );
+    assert_eq!(prices[1].4, Some(february));
     app.ledger.close().await.unwrap();
 }
 

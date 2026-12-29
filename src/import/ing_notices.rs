@@ -5,17 +5,19 @@
 //! ("Ertragsabrechnung", "Ertragsgutschrift", "Vorabpauschale") its money
 //! and day of payment; a cancellation ("Storno der Ordernummer …") the
 //! order it cancels; and a depot statement ("Depotauszug per …",
-//! "Jahresdepotauszug") the units of each security held on its day.
+//! "Jahresdepotauszug") the units of each security held on its day. A
+//! trade notice and a depot statement give each security's price too.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::depot_documents::{is_isin, units};
+use super::prices::{Price, decimal};
 use crate::recognition::{amount, date};
 
 /// The reader and its version, as recorded with each document read.
-pub const READER: &str = "ing-depot-1";
+pub const READER: &str = "ing-depot-2";
 
 /// What a document of the depot says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +37,8 @@ pub enum Fact {
         amount: i64,
         /// The IBAN its money was settled on.
         iban: String,
+        /// The price it was executed at ("Kurs"), if printed.
+        price: Option<Price>,
     },
     /// Income paid out, or nothing, as for a "Vorabpauschale" without tax.
     Income {
@@ -48,11 +52,12 @@ pub enum Fact {
     },
     /// The order a cancellation takes back.
     Cancelled { order: String },
-    /// The units of a security held on a day.
+    /// The units of a security held on a day, and its price then.
     Held {
         security: Security,
         day: String,
         units: i64,
+        price: Price,
     },
 }
 
@@ -170,6 +175,7 @@ fn trade(lines: &[&str]) -> Option<Fact> {
         day,
         amount: amount.abs(),
         iban: after(lines, "Abrechnungs-IBAN ")?.to_string(),
+        price: after(lines, "Kurs ").and_then(Price::read),
     })
 }
 
@@ -208,16 +214,16 @@ fn statement_day(lines: &[&str]) -> Option<String> {
         .and_then(|found| date(&found[1]))
 }
 
-/// The units of each security a depot statement lists: "10,09695 Stück
-/// Carmignac Patrimoine FCP 710,01 EUR 7.168,94 EUR", and its "ISIN (WKN):
-/// FR0010135103 (A0DPW0)" below it.
+/// The units and price of each security a depot statement lists:
+/// "10,09695 Stück Carmignac Patrimoine FCP 710,01 EUR 7.168,94 EUR", and
+/// its "ISIN (WKN): FR0010135103 (A0DPW0)" below it.
 fn held(lines: &[&str], day: &str) -> Option<Vec<Fact>> {
     static HELD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^([\d.]+,\d+) Stück (.+?) [\d.]+,\d+ ([A-Z]{3}) [\d.]+,\d\d EUR$")
+        Regex::new(r"^([\d.]+,\d+) Stück (.+?) ([\d.]+,\d+) ([A-Z]{3}) [\d.]+,\d\d EUR$")
             .expect("a valid pattern")
     });
     let mut facts = Vec::new();
-    let mut listed: Option<(i64, String, String)> = None;
+    let mut listed: Option<(i64, String, Price)> = None;
     for line in lines {
         if let Some(found) = HELD.captures(line) {
             if listed.is_some() {
@@ -226,10 +232,13 @@ fn held(lines: &[&str], day: &str) -> Option<Vec<Fact>> {
             listed = Some((
                 units(&found[1])?,
                 found[2].to_string(),
-                found[3].to_string(),
+                Price {
+                    currency: found[4].to_string(),
+                    fraction: decimal(&found[3])?,
+                },
             ));
         } else if let Some(isin) = line.strip_prefix("ISIN (WKN): ") {
-            let (units, name, currency) = listed.take()?;
+            let (units, name, price) = listed.take()?;
             let isin = isin.split_whitespace().next()?;
             if !is_isin(isin) {
                 return None;
@@ -238,10 +247,11 @@ fn held(lines: &[&str], day: &str) -> Option<Vec<Fact>> {
                 security: Security {
                     isin: isin.to_string(),
                     name,
-                    currency: Some(currency),
+                    currency: Some(price.currency.clone()),
                 },
                 day: day.to_string(),
                 units,
+                price,
             });
         }
     }
@@ -279,6 +289,13 @@ mod tests {
 
     const IBAN: &str = "DE34 5001 0517 0987 6543 21";
 
+    fn price(currency: &str, fraction: (i64, i64)) -> Price {
+        Price {
+            currency: currency.into(),
+            fraction,
+        }
+    }
+
     #[test]
     fn a_buy_is_its_units_day_of_execution_and_endbetrag() {
         assert_eq!(
@@ -291,6 +308,7 @@ mod tests {
                 day: "2025-01-15".into(),
                 amount: 100_00,
                 iban: IBAN.into(),
+                price: Some(price("EUR", (66_67, 100))),
             }])
         );
     }
@@ -307,6 +325,7 @@ mod tests {
                 day: "2025-05-21".into(),
                 amount: 1_855_00,
                 iban: IBAN.into(),
+                price: Some(price("USD", (200_00, 100))),
             }])
         );
     }
@@ -323,6 +342,7 @@ mod tests {
                 day: "2016-02-15".into(),
                 amount: 300_00,
                 iban: IBAN.into(),
+                price: Some(price("EUR", (612_8452, 10_000))),
             }])
         );
     }
@@ -395,16 +415,22 @@ mod tests {
 
     #[test]
     fn a_depot_statement_holds_each_securitys_units_on_the_day_it_is_per() {
-        let held = |isin, name, currency, units| Fact::Held {
-            security: security(isin, name, currency),
+        let held = |isin, name, units, at| Fact::Held {
+            security: security(isin, name, "EUR"),
             day: "2025-03-31".into(),
             units,
+            price: price("EUR", at),
         };
         assert_eq!(
             read_sample("ing-depot-statement-2025"),
             Some(vec![
-                held("LU0000000001", "Beispiel Fonds", "EUR", 10_500_000),
-                held("IE0000000002", "Beispiel World ETF", "EUR", 101_500_000),
+                held("LU0000000001", "Beispiel Fonds", 10_500_000, (180_00, 100)),
+                held(
+                    "IE0000000002",
+                    "Beispiel World ETF",
+                    101_500_000,
+                    (60_00, 100)
+                ),
             ])
         );
         let at_year_end = read_sample("ing-year-end-depot-statement").unwrap();
@@ -414,6 +440,7 @@ mod tests {
                 security: security("LU0000000001", "Beispiel Fonds", "USD"),
                 day: "2024-12-31".into(),
                 units: 10_500_000,
+                price: price("USD", (195_00, 100)),
             }
         );
         assert_eq!(at_year_end.len(), 2);

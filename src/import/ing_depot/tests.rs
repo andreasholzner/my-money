@@ -221,6 +221,137 @@ async fn a_cancelled_order_is_not_booked() {
     app.ledger.close().await.unwrap();
 }
 
+/// The prices kept from documents: each security's name, day, currency,
+/// price in hundredths and the document's name.
+async fn document_prices(app: &App, names: &[&str]) -> Vec<(String, String, String, i64, String)> {
+    let mut of_document = std::collections::HashMap::new();
+    for name in names {
+        of_document.insert(id_of(app, &document_sample(name)).await, name.to_string());
+    }
+    let prices: Vec<(String, String, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT security.name, price.date, price.currency, numerator, denominator, document_id \
+         FROM price JOIN security ON security.id = price.security_id \
+         WHERE document_id IS NOT NULL ORDER BY price.date, security.name",
+    )
+    .fetch_all(app.ledger.pool())
+    .await
+    .unwrap();
+    prices
+        .into_iter()
+        .map(|(name, day, currency, numerator, denominator, document)| {
+            (
+                name,
+                day,
+                currency,
+                numerator * 100 / denominator,
+                of_document[&document].clone(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_prices_of_the_notices_and_depot_statements_are_kept_with_them() {
+    let app = app(&kmymoney()).await;
+    let names = [
+        "ing-trade-settlement",
+        "ing-year-end-depot-statement",
+        "ing-buy-2025",
+        "ing-depot-statement-2025",
+        "ing-sale-2025",
+    ];
+    documents(&app, &names).await;
+
+    let price = |name: &str, day: &str, currency: &str, hundredths, document: &str| {
+        (
+            name.to_string(),
+            day.to_string(),
+            currency.to_string(),
+            hundredths,
+            document.to_string(),
+        )
+    };
+    const FONDS: &str = "Beispiel Fonds A USD";
+    const WORLD: &str = "Beispiel World Quality ETF";
+    assert_eq!(
+        document_prices(&app, &names).await,
+        [
+            price(FONDS, "2016-02-15", "EUR", 612_84, "ing-trade-settlement"),
+            price(
+                FONDS,
+                "2024-12-31",
+                "USD",
+                195_00,
+                "ing-year-end-depot-statement"
+            ),
+            price(
+                WORLD,
+                "2024-12-31",
+                "EUR",
+                66_00,
+                "ing-year-end-depot-statement"
+            ),
+            price(WORLD, "2025-01-15", "EUR", 66_67, "ing-buy-2025"),
+            price(
+                FONDS,
+                "2025-03-31",
+                "EUR",
+                180_00,
+                "ing-depot-statement-2025"
+            ),
+            price(
+                WORLD,
+                "2025-03-31",
+                "EUR",
+                60_00,
+                "ing-depot-statement-2025"
+            ),
+            price(FONDS, "2025-05-21", "USD", 200_00, "ing-sale-2025"),
+        ]
+    );
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_historys_price_is_kept_over_a_notices_of_the_same_day() {
+    let app = app(&History {
+        prices: vec![crate::history::Price {
+            security: WORLD,
+            date: "2025-01-15".into(),
+            currency: "EUR".into(),
+            numerator: 6_500,
+            denominator: 100,
+        }],
+        ..kmymoney()
+    })
+    .await;
+    documents(&app, &["ing-buy-2025"]).await;
+
+    assert_eq!(document_prices(&app, &["ing-buy-2025"]).await, []);
+    let kept: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT numerator, denominator, document_id FROM price WHERE date = '2025-01-15'",
+    )
+    .fetch_all(app.ledger.pool())
+    .await
+    .unwrap();
+    assert_eq!(kept, [(6_500, 100, None)]);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_cancelled_orders_price_is_not_kept() {
+    let app = app(&kmymoney()).await;
+    documents(&app, &["ing-buy-2025"]).await;
+    let cancellation = document_changed(
+        "ing-cancellation",
+        &[("Ordernummer 100000001.001", "Ordernummer 100000101.001")],
+    );
+    upload(&app, &[("storno.pdf", &cancellation)]).await;
+
+    assert_eq!(document_prices(&app, &["ing-buy-2025"]).await, []);
+    app.ledger.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn income_paid_out_is_a_distribution_on_diba_extra_none_paid_nothing() {
     let app = app(&kmymoney()).await;

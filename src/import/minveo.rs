@@ -24,6 +24,7 @@ use my_money_types::{Facts, ImportProblem, Money};
 use regex::Regex;
 
 use super::layout::{Row, Word};
+use super::prices::decimal;
 use super::{Holding, PrintedTransaction, Reading, StatementRead};
 use crate::recognition::amount;
 
@@ -266,23 +267,6 @@ fn statement(rows: &[Row], texts: &[String]) -> Result<StatementRead, ImportProb
         transactions,
         holdings,
     })
-}
-
-/// A number printed with a decimal comma, "1.091,000" or "24,9840", as an
-/// exact fraction.
-fn decimal(text: &str) -> Option<(i64, i64)> {
-    let (whole, fraction) = text.split_once(',')?;
-    let whole: String = whole.chars().filter(|c| *c != '.').collect();
-    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    if fraction.is_empty() || !fraction.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let denominator = 10_i64.checked_pow(fraction.len() as u32)?;
-    let numerator =
-        whole.parse::<i64>().ok()?.checked_mul(denominator)? + fraction.parse::<i64>().ok()?;
-    Some((numerator, denominator))
 }
 
 /// What the depot holds at the month's end, as its "Depotübersicht" lists

@@ -115,7 +115,7 @@ _Norwegian_: handel
 _Avoid_: Order, transaction, deal
 
 **Price**:
-The value of one unit of a security on a date. Taken from a statement where one states it, otherwise from an online source, and only as a last resort entered by the user.
+The value of one unit of a security on a date, in the currency it is printed in. Taken from the history or from a statement or bank document that prints one, which it names as where it came from; otherwise from an online source, and only as a last resort entered by the user. The history's is kept over a document's for the same day, and of two documents the one filed first.
 _German_: Kurs
 _Norwegian_: kurs
 _Avoid_: Quote, rate, valuation

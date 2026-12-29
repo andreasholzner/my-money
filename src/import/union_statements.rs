@@ -19,10 +19,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::depot_documents::units;
+use super::prices::decimal;
 use crate::recognition::{amount, date};
 
 /// The reader and its version, as recorded with each document read.
-pub const READER: &str = "union-depot-1";
+pub const READER: &str = "union-depot-2";
 
 /// A booking of the Abrechnung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,9 +140,10 @@ pub fn read(lines: &[&str]) -> Option<Vec<Fact>> {
             && lines.get(at + 1).is_some_and(|next| date(next).is_some())
         {
             // A booking: its fund, its booking day, then its price's day
-            // with what it is, and for a buy the line of its investment.
-            let (fact, read) = booked(fund(line), &lines[at + 2..])?;
-            facts.push(fact);
+            // with what it is, and for a buy the line of its investment;
+            // and the fund's price that day.
+            let (booked, read) = booked(fund(line), &lines[at + 2..])?;
+            facts.extend(booked);
             at += 2 + read;
             continue;
         } else if let Some(found) = DEPOTAUSZUG.captures(line) {
@@ -193,11 +195,24 @@ fn isins(lines: &[&str]) -> HashMap<String, String> {
 }
 
 /// The booking of `fund` whose lines start at `lines`, after its booking
-/// day, and how many lines it takes.
-fn booked(fund: Fund, lines: &[&str]) -> Option<(Fact, usize)> {
+/// day, and the fund's price it was booked at that day; and how many lines
+/// it takes.
+fn booked(fund: Fund, lines: &[&str]) -> Option<(Vec<Fact>, usize)> {
+    let priced = |fact: Fact, (numerator, denominator): (i64, i64)| {
+        let Fact::Booked { fund, day, .. } = &fact else {
+            unreachable!("a booking")
+        };
+        let price = Fact::Price {
+            fund: fund.clone(),
+            day: day.clone(),
+            numerator,
+            denominator,
+        };
+        vec![fact, price]
+    };
     static SOLD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"^(\d\d\.\d\d\.\d{4}) (\d[\d.]*,\d\d) \d[\d.]*,\d+ -(\d[\d.]*,\d+)Verkauf -(\d[\d.]*,\d\d)Depotgebühr$",
+            r"^(\d\d\.\d\d\.\d{4}) (\d[\d.]*,\d\d) (\d[\d.]*,\d+) -(\d[\d.]*,\d+)Verkauf -(\d[\d.]*,\d\d)Depotgebühr$",
         )
         .expect("a valid pattern")
     });
@@ -206,7 +221,7 @@ fn booked(fund: Fund, lines: &[&str]) -> Option<(Fact, usize)> {
             .expect("a valid pattern")
     });
     static INVESTED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^Anlage (\d[\d.]*,\d\d) \d[\d.]*,\d\d \d[\d.]*,\d+ (\d[\d.]*,\d+)$")
+        Regex::new(r"^Anlage (\d[\d.]*,\d\d) \d[\d.]*,\d\d (\d[\d.]*,\d+) (\d[\d.]*,\d+)$")
             .expect("a valid pattern")
     });
     let line = lines.first()?;
@@ -215,11 +230,11 @@ fn booked(fund: Fund, lines: &[&str]) -> Option<(Fact, usize)> {
             booking: Booking::Fee,
             fund,
             day: date(&found[1])?,
-            units: units(&found[3])?,
+            units: units(&found[4])?,
             amount: amount(&found[2])?,
-            fee: amount(&found[4])?,
+            fee: amount(&found[5])?,
         };
-        return Some((fact, 1));
+        return Some((priced(fact, decimal(&found[3])?), 1));
     }
     let found = BOUGHT.captures(line)?;
     let invested = INVESTED.captures(lines.get(1)?)?;
@@ -235,11 +250,11 @@ fn booked(fund: Fund, lines: &[&str]) -> Option<(Fact, usize)> {
         },
         fund,
         day: date(&found[1])?,
-        units: units(&invested[2])?,
+        units: units(&invested[3])?,
         amount: paid,
         fee: 0,
     };
-    Some((fact, 2))
+    Some((priced(fact, decimal(&invested[2])?), 2))
 }
 
 /// The Depotauszug of the day `day`, whose lines start at `lines`: each
@@ -281,16 +296,6 @@ fn depot(lines: &[&str], day: &str, fund: &dyn Fn(&str) -> Fund) -> Option<(Vec<
         });
     }
     None
-}
-
-/// A decimal printed with a decimal comma, "1.383,34", as a fraction.
-fn decimal(text: &str) -> Option<(i64, i64)> {
-    let (whole, fraction) = text.split_once(',')?;
-    let digits = format!("{}{fraction}", whole.replace('.', ""));
-    Some((
-        digits.parse().ok()?,
-        10_i64.checked_pow(fraction.len() as u32)?,
-    ))
 }
 
 #[cfg(test)]
@@ -349,6 +354,12 @@ mod tests {
                     amount: 9_00,
                     fee: 9_00,
                 },
+                Fact::Price {
+                    fund: global(),
+                    day: "2025-12-22".into(),
+                    numerator: 300_00,
+                    denominator: 100,
+                },
                 held(global(), "2025-12-24", 99_970_000),
                 held(renta(), "2025-12-24", 0),
                 held(global(), "2025-12-31", 99_970_000),
@@ -400,6 +411,12 @@ mod tests {
                 },
             ]
         );
+        assert!(facts.contains(&Fact::Price {
+            fund: global(),
+            day: "2026-05-15".into(),
+            numerator: 310_00,
+            denominator: 100,
+        }));
         assert!(facts.contains(&held(global(), "2026-12-24", 100_426_000)));
         assert!(facts.contains(&Fact::Settled {
             day: "2026-12-24".into()

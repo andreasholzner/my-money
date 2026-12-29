@@ -171,7 +171,7 @@ fn year_end(rows: &[&str], year: &str) -> Option<Vec<Fact>> {
         });
         facts.push(Fact::Price {
             fund,
-            isin,
+            isin: Some(isin),
             day: day.clone(),
             price: decimal(&priced[2])?,
         });

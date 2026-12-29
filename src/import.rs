@@ -23,6 +23,7 @@ mod keyed;
 mod layout;
 mod minveo;
 mod n26;
+mod prices;
 mod read_once;
 mod securities;
 mod small_senders;

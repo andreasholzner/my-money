@@ -32,6 +32,7 @@ use time::Duration;
 
 use super::depot_mismatch::{self, Difference};
 use super::dnb_funds::{self, Fact, Kind, READER};
+use super::prices::{self, Printed};
 use super::read_once::{self, DocumentReader};
 use super::securities;
 use crate::archive::{self, Placed};
@@ -172,7 +173,7 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
         } => (
             "price",
             Some(fund),
-            Some(isin),
+            isin,
             Some(day),
             None,
             Some(price),
@@ -249,7 +250,6 @@ struct Trade {
     fund: String,
     day: String,
     units: i64,
-    price: (i64, i64),
     amount: i64,
     account: Option<String>,
 }
@@ -306,10 +306,6 @@ fn trades(facts: &[FactRow]) -> Vec<Trade> {
                 fund: key.1.clone(),
                 day: key.2.clone(),
                 units: key.3,
-                price: (
-                    fact.numerator.unwrap_or_default(),
-                    fact.denominator.unwrap_or(1),
-                ),
                 amount: key.4,
                 account: fact.account.clone(),
             });
@@ -351,9 +347,6 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
         .execute(&mut *tx)
         .await?;
     depot_mismatch::clear(tx, Bank::Dnb).await?;
-    sqlx::query("DELETE FROM price WHERE source = 'receipt'")
-        .execute(&mut *tx)
-        .await?;
 
     let Some((depot, currency)) = the_depot(tx).await? else {
         return Ok(());
@@ -470,19 +463,6 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
         .bind(&currency)
         .execute(&mut *tx)
         .await?;
-        if trade.price.0 > 0 {
-            sqlx::query(
-                "INSERT INTO price (security_id, date, currency, numerator, denominator, source) \
-                 VALUES (?, ?, ?, ?, ?, 'receipt') ON CONFLICT DO NOTHING",
-            )
-            .bind(security)
-            .bind(&trade.day)
-            .bind(&currency)
-            .bind(trade.price.0)
-            .bind(trade.price.1)
-            .execute(&mut *tx)
-            .await?;
-        }
     }
 
     // What the documents say the depot holds, against what it holds by the
@@ -577,6 +557,42 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
                 day,
                 printed,
                 held,
+            },
+        )
+        .await?;
+    }
+
+    // The prices the documents print, of the securities the ledger has
+    // (US-58): of the funds' trades, the shares' lots and buys, and the
+    // year-end statements.
+    for fact in &facts {
+        let (Some(name), Some(day), Some(numerator), Some(denominator)) =
+            (&fact.fund, &fact.day, fact.numerator, fact.denominator)
+        else {
+            continue;
+        };
+        let isin = fact
+            .isin
+            .as_deref()
+            .or(isin_of.get(name).map(String::as_str));
+        let security = match securities.get(name) {
+            Some(&id) => id,
+            None => match securities::find(tx, depot, name, isin).await? {
+                Some(id) => {
+                    securities.insert(name.clone(), id);
+                    id
+                }
+                None => continue,
+            },
+        };
+        prices::keep(
+            tx,
+            Printed {
+                security,
+                day,
+                currency: &currency,
+                price: (numerator, denominator),
+                document: fact.document_id,
             },
         )
         .await?;

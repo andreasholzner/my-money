@@ -416,31 +416,60 @@ async fn a_difference_within_dnbs_rounding_is_made_up_and_not_listed() {
 }
 
 #[tokio::test]
-async fn the_prices_the_documents_print_are_kept_as_their_own_after_every_change() {
+async fn the_prices_the_documents_print_are_kept_with_them_after_every_change() {
     let app = ask_app().await;
     // The payslip makes the depot's cash account, so the steps of other
     // banks' depots go over it too at each change.
     documents(&app, &["dnb-dividend-payslip", "dnb-fund-receipt-sale"]).await;
     documents(&app, &["dnb-fund-statement"]).await;
 
-    let prices: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT security.name, price.date, price.source FROM price \
+    let prices: Vec<(String, String, i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT security.name, price.date, numerator, denominator, document_id FROM price \
          JOIN security ON security.id = price.security_id \
          WHERE price.date > '2024-12-31' ORDER BY price.date, security.name",
     )
     .fetch_all(app.ledger.pool())
     .await
     .unwrap();
-    assert!(!prices.is_empty());
-    assert!(
-        prices.iter().all(|(_, _, source)| source == "receipt"),
-        "{prices:?}"
+    let receipt = id_of(&app, &document_sample("dnb-fund-receipt-sale")).await;
+    let statement = id_of(&app, &document_sample("dnb-fund-statement")).await;
+    let price = |name: &str, day: &str, price: i64, document| {
+        (
+            name.to_string(),
+            day.to_string(),
+            price,
+            10_000,
+            Some(document),
+        )
+    };
+    assert_eq!(
+        prices,
+        [
+            // The trades of the monthly statement, and its holdings.
+            price("DNB Teknologi A", "2025-02-18", 50_000_000, statement),
+            price(
+                "Storebrand Global Indeks N",
+                "2025-02-19",
+                20_000_000,
+                statement
+            ),
+            price(
+                "Storebrand Global Indeks N",
+                "2025-02-26",
+                20_100_000,
+                statement
+            ),
+            price("DNB Teknologi A", "2025-02-27", 51_000_000, statement),
+            // The sale of the receipt, and its holdings.
+            price("DNB Teknologi A", "2025-07-03", 60_000_000, receipt),
+            price(
+                "Storebrand Global Indeks N",
+                "2025-07-03",
+                20_000_000,
+                receipt
+            ),
+        ]
     );
-    assert!(prices.contains(&(
-        "DNB Teknologi A".into(),
-        "2025-07-03".into(),
-        "receipt".into()
-    )));
     app.ledger.close().await.unwrap();
 }
 
@@ -746,14 +775,16 @@ async fn the_year_end_holding_is_checked_against_the_depot_and_its_price_kept() 
 
     documents(&app, &["dnb-vps-lot"]).await;
     assert_eq!(flagged(&app).await.depots, []);
-    let price: (i64, i64) = sqlx::query_as(
-        "SELECT numerator, denominator FROM price JOIN security ON security.id = price.security_id \
+    let price: (i64, i64, Option<i64>) = sqlx::query_as(
+        "SELECT numerator, denominator, document_id FROM price \
+         JOIN security ON security.id = price.security_id \
          WHERE security.name = 'Eksempel' AND price.date = '2025-12-31'",
     )
     .fetch_one(app.ledger.pool())
     .await
     .unwrap();
-    assert_eq!(price, (5_500, 100));
+    let statement = id_of(&app, &document_sample("dnb-vps-year-end")).await;
+    assert_eq!(price, (5_500, 100, Some(statement)));
     app.ledger.close().await.unwrap();
 }
 

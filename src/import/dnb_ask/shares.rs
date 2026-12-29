@@ -36,8 +36,7 @@ struct Printed {
 
 /// Books the shares the facts `facts` print after the history on `depot`
 /// and its cash account `cash`, if a document names one, in place of those
-/// booked before that they no longer print; and keeps the prices they
-/// print.
+/// booked before that they no longer print.
 pub(super) async fn book(
     tx: &mut SqliteConnection,
     facts: &[FactRow],
@@ -131,31 +130,6 @@ pub(super) async fn book(
 
     keyed::keep(tx, Table::Shares, &wanted).await?;
 
-    // The prices of the lots, the buys and the year-end statements.
-    for fact in facts {
-        let (Some(isin), Some(day), Some(numerator), Some(denominator)) =
-            (&fact.isin, &fact.day, fact.numerator, fact.denominator)
-        else {
-            continue;
-        };
-        let Some(&security) = securities.get(isin) else {
-            continue;
-        };
-        if day.as_str() <= LAST_DAY || numerator <= 0 {
-            continue;
-        }
-        sqlx::query(
-            "INSERT INTO price (security_id, date, currency, numerator, denominator, source) \
-             VALUES (?, ?, ?, ?, ?, 'receipt') ON CONFLICT DO NOTHING",
-        )
-        .bind(security)
-        .bind(day)
-        .bind(currency)
-        .bind(numerator)
-        .bind(denominator)
-        .execute(&mut *tx)
-        .await?;
-    }
     Ok(())
 }
 

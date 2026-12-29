@@ -6,7 +6,8 @@
 //! not add up to the change in units is unreconciled (US-34), and an
 //! adjustment at its end makes the depot hold what the statement says. The
 //! securities are known by their ISIN, and named as the latest statement
-//! names them; their prices at each month end are kept.
+//! names them; their prices at each month end, and those of the trade
+//! notices, are kept (US-58).
 //!
 //! All of it is worked out anew at each change, from the statements
 //! imported and the depot's documents in the archive, which are read once.
@@ -19,6 +20,7 @@ use regex::Regex;
 use sqlx::SqliteConnection;
 
 use super::depot_documents::{self, Fact, READER};
+use super::prices::{self, Printed};
 use super::read_once::{self, DocumentReader};
 use super::units::{self, Documents, MonthEnd, Notice, Sold};
 use crate::archive::{self, Placed};
@@ -83,7 +85,7 @@ impl DocumentReader for Reader {
     }
 
     async fn keep(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
-        let (kind, isin, units, trade_date, value_date, amount) = match fact {
+        let (kind, isin, units, trade_date, value_date, amount, price) = match fact {
             Fact::Notice {
                 sale,
                 isin,
@@ -91,6 +93,7 @@ impl DocumentReader for Reader {
                 trade_date,
                 value_date,
                 amount,
+                price,
             } => (
                 if sale { "sell" } else { "buy" },
                 isin,
@@ -98,15 +101,17 @@ impl DocumentReader for Reader {
                 trade_date,
                 Some(value_date),
                 Some(amount),
+                price,
             ),
             Fact::Lot {
                 isin, units, sold, ..
-            } => ("lot", isin, units, sold, None, None),
+            } => ("lot", isin, units, sold, None, None, None),
         };
+        let (numerator, denominator) = price.as_ref().map(|price| price.fraction).unzip();
         sqlx::query(
             "INSERT INTO depot_fact (document_id, kind, isin, units, trade_date, value_date, \
-                                     amount) \
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                     amount, numerator, denominator, currency) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(document)
         .bind(kind)
@@ -115,6 +120,9 @@ impl DocumentReader for Reader {
         .bind(trade_date)
         .bind(value_date)
         .bind(amount)
+        .bind(numerator)
+        .bind(denominator)
+        .bind(price.map(|price| price.currency))
         .execute(&mut *tx)
         .await?;
         Ok(())
@@ -245,15 +253,6 @@ async fn book(
     depot: Depot<'_>,
     documents: &[i64],
 ) -> anyhow::Result<()> {
-    // The prices read from its statements before, of the securities it
-    // trades: those of other depots' documents stay (US-94).
-    sqlx::query(
-        "DELETE FROM price WHERE source = 'statement' \
-         AND security_id IN (SELECT security_id FROM trade WHERE depot_id = ?)",
-    )
-    .bind(depot.id)
-    .execute(&mut *tx)
-    .await?;
     // The transactions of the trades booked before: an adjustment's, and a
     // trade's whose legs went with their statement, are left with nothing.
     // KMyMoney's are not, nor those read from DNB's fund documents (US-94)
@@ -569,6 +568,8 @@ async fn book(
         .await?;
     }
 
+    // The prices the statements print at their month ends, and those of
+    // the trade notices on their trade days (US-58).
     for holding in &holdings {
         let Some(&security) = securities.get(&holding.isin) else {
             continue;
@@ -578,16 +579,40 @@ async fn book(
             .find(|statement| statement.document_id == holding.document_id)
             .expect("among the statements")
             .period_end;
-        sqlx::query(
-            "INSERT INTO price (security_id, date, currency, numerator, denominator, source) \
-             VALUES (?, ?, ?, ?, ?, 'statement') ON CONFLICT DO NOTHING",
+        prices::keep(
+            tx,
+            Printed {
+                security,
+                day: end,
+                currency: &holding.currency,
+                price: (holding.numerator, holding.denominator),
+                document: holding.document_id,
+            },
         )
-        .bind(security)
-        .bind(end)
-        .bind(&holding.currency)
-        .bind(holding.numerator)
-        .bind(holding.denominator)
-        .execute(&mut *tx)
+        .await?;
+    }
+    let quoted: Vec<(i64, String, String, i64, i64, String)> = sqlx::query_as(
+        "SELECT document_id, isin, trade_date, numerator, denominator, currency FROM depot_fact \
+         WHERE document_id IN (SELECT value FROM json_each(?)) AND kind <> 'lot' \
+           AND numerator IS NOT NULL AND denominator IS NOT NULL AND currency IS NOT NULL",
+    )
+    .bind(&documents)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (document, isin, day, numerator, denominator, currency) in &quoted {
+        let Some(&security) = securities.get(isin) else {
+            continue;
+        };
+        prices::keep(
+            tx,
+            Printed {
+                security,
+                day,
+                currency,
+                price: (*numerator, *denominator),
+                document: *document,
+            },
+        )
         .await?;
     }
     Ok(())

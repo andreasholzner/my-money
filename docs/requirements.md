@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-57–US-62, US-69               | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-58, collecting the prices all the imported documents print; US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
+| 4    | US-57, US-59–US-62, US-69        | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
 
 ## Story index
 
@@ -96,7 +96,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-55](#us-55--import-vps-statements)                        | ✅    | Import VPS statements                        | [Securities](#securities)         |
 | [US-56](#us-56--import-union-investment-statements)           | ✅    | Import Union Investment statements           | [Securities](#securities)         |
 | [US-57](#us-57--holdings-with-fifo-cost-basis)                | 📋    | Holdings with FIFO cost basis                | [Securities](#securities)         |
-| [US-58](#us-58--prices-from-statements)                       | 📋    | Prices from statements                       | [Securities](#securities)         |
+| [US-58](#us-58--prices-from-statements)                       | ✅    | Prices from statements                       | [Securities](#securities)         |
 | [US-59](#us-59--prices-on-demand)                             | 📋    | Prices on demand                             | [Securities](#securities)         |
 | [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
 | [US-61](#us-61--table-of-all-securities)                      | 📋    | Table of all securities                      | [Securities](#securities)         |
@@ -1167,12 +1167,14 @@ Decided while building it, confirmed by the owner (2026-12-29): the contract's c
 
 ### US-58 — Prices from statements
 
-**Planned 📋** — As the owner, I want prices printed on statements taken as prices, so values need no online source where a statement has them.
+**Done ✅** — As the owner, I want prices printed on statements taken as prices, so values need no online source where a statement has them.
 
 **Acceptance criteria:** checked by automated tests on the samples of the importers.
 - A price printed for a security on a day is kept as its price that day: the month-end prices of Minveo's statements, the prices of the DNB fund statements and receipts, the market price of the VPS årsoppgave, the prices of Union Investment's Depotauszug, of ING's depot statements and of every trade notice.
 - A price from the history is kept over one from a document for the same day; two documents for the same day keep the one read first.
 - Each price shows where it came from.
+
+**Notes:** Decided while building it, for the owner to confirm (2026-12-29): "read first" is the document filed first, so the price kept does not depend on the order the banks' documents are gone through; a price is of its currency, so prices of one day in two currencies, as ING prints a fund's in USD on a notice and in EUR on a depot statement, are both kept; a price names the document it came from, or none for the history, and is shown with it once a view of securities shows prices (US-61). Also kept, as a price printed on a day: the price of each booking of Union Investment's Abrechnung, those of the holdings on DNB's receipts and monthly statements, and documents' prices on days of the history the history has none for; not the prices of a cancelled ING order.
 
 ### US-59 — Prices on demand
 

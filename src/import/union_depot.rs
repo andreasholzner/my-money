@@ -24,6 +24,7 @@ use sqlx::SqliteConnection;
 
 use super::depot_mismatch::{self, Listed};
 use super::keyed::{self, Booking as Keyed, Table, Trade};
+use super::prices::{self, Printed};
 use super::read_once::{self, DocumentReader};
 use super::securities;
 use super::union_statements::{self, Booking, Fact, READER};
@@ -322,10 +323,8 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
     }
     keyed::keep(tx, Table::Union, &wanted).await?;
 
-    // The Depotauszug's prices, of the funds the ledger has: as a document
-    // of the depot's own other than its cash account's statements, as DNB's
-    // receipts are, taken out with them at each change by DNB's step, which
-    // runs before this one.
+    // The prices the statements print, of the funds the ledger has
+    // (US-58): of each booking on its day, and of the Depotauszug.
     for fact in facts.iter().filter(|fact| fact.kind == "price") {
         let (Some(fund), Some(numerator), Some(denominator)) =
             (&fact.fund, fact.numerator, fact.denominator)
@@ -336,16 +335,16 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
         let Some(security) = security_of(tx, &mut securities, depot_id, fund, fact).await? else {
             continue;
         };
-        sqlx::query(
-            "INSERT INTO price (security_id, date, currency, numerator, denominator, source) \
-             VALUES (?, ?, ?, ?, ?, 'receipt') ON CONFLICT DO NOTHING",
+        prices::keep(
+            tx,
+            Printed {
+                security,
+                day: &fact.day,
+                currency: &depots[&depot_id].currency,
+                price: (numerator, denominator),
+                document: fact.document_id,
+            },
         )
-        .bind(security)
-        .bind(&fact.day)
-        .bind(&depots[&depot_id].currency)
-        .bind(numerator)
-        .bind(denominator)
-        .execute(&mut *tx)
         .await?;
     }
 

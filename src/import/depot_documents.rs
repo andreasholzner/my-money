@@ -1,6 +1,6 @@
 //! What the bank documents of Minveo's depot say of its trades (US-82): a
 //! trade notice ("Wertpapierabrechnung") its buy or sale, with the units,
-//! the trade and value days and the amount; DAB's "Abgeschlossene
+//! the trade and value days, the amount and the price; DAB's "Abgeschlossene
 //! Geschäfte" the lots sold in a year, each with its units and the day it
 //! was sold. They give a trade read from a statement its units.
 
@@ -8,10 +8,11 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::prices::Price;
 use crate::recognition::{amount, date};
 
 /// The reader and its version, as recorded with each document read.
-pub const READER: &str = "dab-1";
+pub const READER: &str = "dab-2";
 
 /// Millionths of a unit, as the ledger counts a security's units.
 const MILLIONTHS: i64 = 1_000_000;
@@ -29,6 +30,8 @@ pub enum Fact {
         value_date: String,
         /// What it cost or brought, in cents, charges included.
         amount: i64,
+        /// One unit's price ("Kurs"), if printed.
+        price: Option<Price>,
     },
     /// A lot sold, as "Abgeschlossene Geschäfte" lists it.
     Lot {
@@ -80,8 +83,9 @@ pub fn read(lines: &[&str]) -> Vec<Fact> {
 /// A trade notice's buy or sale: "Wertpapierabrechnung", then "Kauf" or
 /// "Verkauf" ("Kauf - Zeichnung", "Verkauf - Rückgabe" for a fund's own),
 /// the security's ISIN, "Nominal" with "STK 14,000" after it, the
-/// "Handelstag", the value day after "Wert" and the amount after "Betrag
-/// zu Ihren Lasten" or "Gunsten".
+/// "Handelstag", the value day after "Wert", the amount after "Betrag
+/// zu Ihren Lasten" or "Gunsten", and the price after "Kurs", "EUR
+/// 31,2400", if there is one.
 fn notice(lines: &[&str]) -> Option<Fact> {
     let at = lines.iter().position(|l| *l == "Wertpapierabrechnung")?;
     let rest = &lines[at + 1..];
@@ -121,6 +125,7 @@ fn notice(lines: &[&str]) -> Option<Fact> {
         trade_date,
         value_date,
         amount,
+        price: next("Kurs").and_then(Price::read),
     })
 }
 
@@ -177,6 +182,10 @@ mod tests {
                 trade_date: "2020-12-01".into(),
                 value_date: "2020-12-03".into(),
                 amount: 44_308,
+                price: Some(Price {
+                    currency: "EUR".into(),
+                    fraction: (316_400, 10_000),
+                }),
             }]
         );
     }
@@ -207,6 +216,7 @@ mod tests {
                 trade_date: "2021-02-26".into(),
                 value_date: "2021-03-02".into(),
                 amount: 1_400_00,
+                price: None,
             }]
         );
     }

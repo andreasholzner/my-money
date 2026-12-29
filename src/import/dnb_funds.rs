@@ -18,8 +18,9 @@ use regex::Regex;
 
 /// The reader and its version, as recorded with each document read.
 /// Version 2 reads VPS's documents of the ASK's shares too, and the
-/// dividend of DNB's payslip (US-55).
-pub const READER: &str = "dnb-fund-2";
+/// dividend of DNB's payslip (US-55). Version 3 reads the prices the
+/// holdings of receipts and monthly statements print (US-58).
+pub const READER: &str = "dnb-fund-3";
 
 /// What a document says of the ASK's funds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,10 +70,12 @@ pub enum Fact {
         /// dividend's money paid out.
         amount: i64,
     },
-    /// A security's price on a day, as a year-end statement prints it.
+    /// A security's price on a day, as a year-end statement or the
+    /// holdings of a receipt or monthly statement print it.
     Price {
         fund: String,
-        isin: String,
+        /// Its ISIN, if printed.
+        isin: Option<String>,
         day: String,
         price: (i64, i64),
     },
@@ -291,8 +294,11 @@ fn trades(rows: &[&str]) -> Option<Vec<Fact>> {
                     None => {}
                 }
             }
-        } else if is_holdings_header(row) && !monthly && !row.starts_with("Aksje- og ") {
+        } else if is_holdings_header(row) {
+            // A receipt's units held; a monthly statement's prices alone.
+            let held = !monthly && !row.starts_with("Aksje- og ");
             let columns = columns(row);
+            let at_column = |column| columns.iter().position(|c| *c == column);
             while at < rows.len() && !ends_table(rows[at]) {
                 let row = rows[at];
                 at += 1;
@@ -300,18 +306,28 @@ fn trades(rows: &[&str]) -> Option<Vec<Fact>> {
                     continue;
                 };
                 if values.len() != columns.len() {
-                    return None;
+                    if held {
+                        return None;
+                    }
+                    continue;
                 }
-                let units = columns
-                    .iter()
-                    .position(|c| *c == Column::Units)
-                    .and_then(|i| units(values[i]))?;
-                facts.push(Fact::Held {
-                    fund: fund.to_string(),
-                    isin: None,
-                    day,
-                    units: units.abs(),
-                });
+                if let Some(price) = at_column(Column::Price).and_then(|i| decimal(values[i])) {
+                    facts.push(Fact::Price {
+                        fund: fund.to_string(),
+                        isin: None,
+                        day: day.clone(),
+                        price,
+                    });
+                }
+                if held {
+                    let units = at_column(Column::Units).and_then(|i| units(values[i]))?;
+                    facts.push(Fact::Held {
+                        fund: fund.to_string(),
+                        isin: None,
+                        day,
+                        units: units.abs(),
+                    });
+                }
             }
         }
     }
@@ -605,6 +621,19 @@ mod tests {
         }
     }
 
+    /// The price of `fund` its holdings print, in ten-thousandths.
+    fn price(fund: &str, day: &str, price: i64) -> Fact {
+        Fact::Price {
+            fund: fund.into(),
+            isin: None,
+            day: day.into(),
+            price: (price, 10_000),
+        }
+    }
+
+    const TEKNOLOGI: &str = "DNB Teknologi A";
+    const STOREBRAND: &str = "Storebrand Global Indeks N";
+
     #[test]
     fn numbers_are_read_with_a_decimal_comma_or_point() {
         assert_eq!(decimal("5.448,1711"), Some((54_481_711, 10_000)));
@@ -639,6 +668,8 @@ mod tests {
                     (20_000_000, 10_000),
                     5_000_00
                 )),
+                price(TEKNOLOGI, "2025-02-27", 51_000_000),
+                price(STOREBRAND, "2025-02-26", 20_100_000),
             ])
         );
     }
@@ -654,9 +685,17 @@ mod tests {
         assert_eq!(read(&rows, None), Some(vec![]));
     }
 
+    /// The prices the holdings of March 2025's statement print.
+    fn move_prices() -> Vec<Fact> {
+        vec![
+            price(TEKNOLOGI, "2025-03-30", 48_000_000),
+            price(STOREBRAND, "2025-03-27", 19_000_000),
+        ]
+    }
+
     #[test]
     fn the_move_to_the_nominee_account_is_no_trade() {
-        assert_eq!(read_sample("dnb-fund-move", None), Some(vec![]));
+        assert_eq!(read_sample("dnb-fund-move", None), Some(move_prices()));
     }
 
     #[test]
@@ -672,8 +711,10 @@ mod tests {
                     (50_000_000, 10_000),
                     5_000_00
                 ),
-                held("DNB Teknologi A", "2025-01-21", 10_000_000),
-                held("Storebrand Global Indeks N", "2025-01-20", 20_000_000),
+                price(TEKNOLOGI, "2025-01-21", 50_000_000),
+                held(TEKNOLOGI, "2025-01-21", 10_000_000),
+                price(STOREBRAND, "2025-01-20", 20_000_000),
+                held(STOREBRAND, "2025-01-20", 20_000_000),
             ])
         );
     }
@@ -699,8 +740,10 @@ mod tests {
                     (20_000_000, 10_000),
                     5_000_00
                 ),
-                held("DNB Teknologi A", "2025-04-23", 12_250_000),
-                held("Storebrand Global Indeks N", "2025-04-23", 25_000_000),
+                price(TEKNOLOGI, "2025-04-23", 40_000_000),
+                held(TEKNOLOGI, "2025-04-23", 12_250_000),
+                price(STOREBRAND, "2025-04-23", 20_000_000),
+                held(STOREBRAND, "2025-04-23", 25_000_000),
             ])
         );
     }
@@ -718,7 +761,8 @@ mod tests {
                     (60_000_000, 10_000),
                     73_500_00
                 ),
-                held("Storebrand Global Indeks N", "2025-07-03", 25_000_000),
+                price(STOREBRAND, "2025-07-03", 20_000_000),
+                held(STOREBRAND, "2025-07-03", 25_000_000),
             ])
         );
     }
@@ -728,8 +772,10 @@ mod tests {
         assert_eq!(
             read_sample("dnb-fund-receipt-cancelled", None),
             Some(vec![
-                held("DNB Teknologi A", "2025-06-25", 12_250_000),
-                held("Storebrand Global Indeks N", "2025-06-25", 25_000_000),
+                price(TEKNOLOGI, "2025-06-25", 50_000_000),
+                held(TEKNOLOGI, "2025-06-25", 12_250_000),
+                price(STOREBRAND, "2025-06-25", 20_000_000),
+                held(STOREBRAND, "2025-06-25", 25_000_000),
             ])
         );
     }
@@ -945,7 +991,7 @@ mod tests {
                 shares_held("2025-12-31", 1_200_000_000),
                 Fact::Price {
                     fund: "EKSEMPEL ASA".into(),
-                    isin: "NO0000000001".into(),
+                    isin: Some("NO0000000001".into()),
                     day: "2025-12-31".into(),
                     price: (5_500, 100),
                 },

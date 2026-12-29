@@ -202,7 +202,7 @@ async fn a_depot_fee_is_a_sale_into_the_cash_account_and_the_fee_out_of_it() {
 }
 
 #[tokio::test]
-async fn the_historys_fund_gets_its_isin_and_its_price_of_the_depotauszug() {
+async fn the_historys_fund_gets_its_isin_and_the_prices_of_the_statement() {
     let app = app(&kmymoney()).await;
     documents(&app, &["union-year-end-fee"]).await;
 
@@ -217,16 +217,33 @@ async fn the_historys_fund_gets_its_isin_and_its_price_of_the_depotauszug() {
         securities,
         [("Beispiel Global".into(), Some("DE0000000011".into()))]
     );
-    let prices: Vec<(String, String, i64, i64)> = sqlx::query_as(
-        "SELECT security.name, price.date, numerator, denominator FROM price \
-         JOIN security ON security.id = price.security_id",
+    // The price of the sale on its day, and of the Depotauszug.
+    let prices: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT security.name, price.date, numerator, denominator, document_id FROM price \
+         JOIN security ON security.id = price.security_id ORDER BY price.date",
     )
     .fetch_all(app.ledger.pool())
     .await
     .unwrap();
+    let statement = id_of(&app, &document_sample("union-year-end-fee")).await;
     assert_eq!(
         prices,
-        [("Beispiel Global".into(), "2025-12-31".into(), 301_00, 100)]
+        [
+            (
+                "Beispiel Global".into(),
+                "2025-12-22".into(),
+                300_00,
+                100,
+                statement
+            ),
+            (
+                "Beispiel Global".into(),
+                "2025-12-31".into(),
+                301_00,
+                100,
+                statement
+            ),
+        ]
     );
     app.ledger.close().await.unwrap();
 }
