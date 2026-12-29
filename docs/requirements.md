@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-56–US-62, US-69               | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-56, which gives the history's UniGlobal its ISIN; US-58, collecting the prices all the imported documents print; US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
+| 4    | US-57–US-62, US-69               | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-58, collecting the prices all the imported documents print; US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
 
 ## Story index
 
@@ -94,7 +94,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-53](#us-53--switch-the-reporting-currency)                | ✅    | Switch the reporting currency                | [Looking back](#looking-back)     |
 | [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
 | [US-55](#us-55--import-vps-statements)                        | ✅    | Import VPS statements                        | [Securities](#securities)         |
-| [US-56](#us-56--import-union-investment-statements)           | 📋    | Import Union Investment statements           | [Securities](#securities)         |
+| [US-56](#us-56--import-union-investment-statements)           | ✅    | Import Union Investment statements           | [Securities](#securities)         |
 | [US-57](#us-57--holdings-with-fifo-cost-basis)                | 📋    | Holdings with FIFO cost basis                | [Securities](#securities)         |
 | [US-58](#us-58--prices-from-statements)                       | 📋    | Prices from statements                       | [Securities](#securities)         |
 | [US-59](#us-59--prices-on-demand)                             | 📋    | Prices on demand                             | [Securities](#securities)         |
@@ -1138,7 +1138,7 @@ Decided while building it, confirmed by the owner (2026-12-29): the salary of a 
 
 ### US-56 — Import Union Investment statements
 
-**Planned 📋** — As the owner, I want my UniProfiRente transactions imported from Union Investment statements, so the Riester contract is in the ledger.
+**Done ✅** — As the owner, I want my UniProfiRente transactions imported from Union Investment statements, so the Riester contract is in the ledger.
 
 **Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least a Jahresdepotauszug with a depot fee and one with an allowance; and by a run over the owner's folder.
 - The Abrechnung of each Jahresdepotauszug from 2025 on is imported. A depot fee is a sale of its units on the contract's depot, with its money into the contract's cash account, and the fee out of that account as spending. An allowance is income on the cash account and a buy of its units, the load in their cost.

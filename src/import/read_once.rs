@@ -1,8 +1,9 @@
 //! A depot's bank documents read once from the archive, by a reader of one
 //! bank's documents ([`DocumentReader`]): Minveo's (US-82), DNB's (US-94,
-//! US-55) and ING DiBa's (US-93). What each says is kept, and
-//! `depot_document_read` records that its reader read it, so it is not read
-//! again until a new version of that reader reads every document anew.
+//! US-55), ING DiBa's (US-93) and Union Investment's (US-56). What each
+//! says is kept, and `depot_document_read` records that its reader read
+//! it, so it is not read again until a new version of that reader reads
+//! every document anew.
 
 use std::collections::HashSet;
 

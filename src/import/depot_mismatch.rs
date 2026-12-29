@@ -1,6 +1,6 @@
 //! What a bank's documents of a depot say it holds that it does not (US-94,
-//! US-93): kept to be listed among the things to do, and worked out anew
-//! at each change by the import of that bank's documents.
+//! US-93, US-56): kept to be listed among the things to do, and worked out
+//! anew at each change by the import of that bank's documents.
 
 use sqlx::SqliteConnection;
 
@@ -47,5 +47,68 @@ pub(super) async fn list(
     .bind(difference.held)
     .execute(&mut *tx)
     .await?;
+    Ok(())
+}
+
+/// A security a document lists as held on its day: its name as printed,
+/// its units, and the ledger's security of it, if found.
+pub(super) struct Listed {
+    pub name: String,
+    pub printed: i64,
+    pub security: Option<i64>,
+}
+
+/// Lists, once, what the depot `depot` does not hold on `day` as the
+/// document `document` lists it: each security it lists with other units,
+/// and each the depot holds that it does not list.
+pub(super) async fn list_held(
+    tx: &mut SqliteConnection,
+    document: i64,
+    depot: i64,
+    day: &str,
+    listed: &[Listed],
+) -> sqlx::Result<()> {
+    let held: Vec<(i64, String, i64)> = sqlx::query_as(
+        "SELECT security.id, security.name, sum(trade.units) FROM trade \
+         JOIN txn ON txn.id = trade.txn_id JOIN security ON security.id = trade.security_id \
+         WHERE trade.depot_id = ? AND txn.date <= ? \
+         GROUP BY security.id",
+    )
+    .bind(depot)
+    .bind(day)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut differences: Vec<(&str, i64, i64)> = Vec::new();
+    for listed in listed {
+        let (security, units) = match listed
+            .security
+            .and_then(|id| held.iter().find(|h| h.0 == id))
+        {
+            Some((_, security, units)) => (security.as_str(), *units),
+            None => (listed.name.as_str(), 0),
+        };
+        if units != listed.printed {
+            differences.push((security, listed.printed, units));
+        }
+    }
+    for (id, security, units) in &held {
+        if *units != 0 && !listed.iter().any(|listed| listed.security == Some(*id)) {
+            differences.push((security, 0, *units));
+        }
+    }
+    for (security, printed, units) in differences {
+        list(
+            tx,
+            Difference {
+                document,
+                depot,
+                security,
+                day,
+                printed,
+                held: units,
+            },
+        )
+        .await?;
+    }
     Ok(())
 }

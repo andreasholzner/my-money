@@ -28,6 +28,8 @@ mod securities;
 mod small_senders;
 mod standing;
 mod store;
+mod union_depot;
+mod union_statements;
 mod units;
 mod whole_history;
 
@@ -40,6 +42,7 @@ pub(crate) use store::catch_up;
 pub use store::{
     Import, flagged, import_filed, import_of, list_flagged, not_imported, not_imported_count,
 };
+pub(crate) use union_statements::{Booking as UnionBooking, Fact as UnionFact};
 
 use std::sync::LazyLock;
 
@@ -54,6 +57,30 @@ pub(crate) fn vps_facts(pdf: &[u8]) -> Option<Option<Vec<DnbFact>>> {
     let texts: Vec<String> = layout::rows(pdf)?.iter().map(|row| row.text()).collect();
     let rows: Vec<&str> = texts.iter().map(String::as_str).collect();
     dnb_vps::read(&rows)
+}
+
+/// What the PDF `pdf` says, if it is one of Union Investment's yearly
+/// statements of a UnionDepot (US-56): `None` if it is not, or cannot be
+/// read; `Some(None)` if it is one that cannot be read in full.
+pub(crate) fn union_facts(pdf: &[u8]) -> Option<Option<Vec<UnionFact>>> {
+    let lines = crate::recognition::lines_of(pdf)?;
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    union_statement_facts(&lines)
+}
+
+/// [`union_facts`] of a statement's `lines`.
+pub(crate) fn union_statement_facts(lines: &[&str]) -> Option<Option<Vec<UnionFact>>> {
+    let of_union = lines
+        .iter()
+        .any(|line| line.starts_with("Union Investment Service Bank AG"))
+        && lines.iter().any(|line| line.starts_with("UnionDepot"));
+    if !of_union {
+        return None;
+    }
+    match union_statements::read(lines) {
+        Some(facts) if facts.is_empty() => None,
+        read => Some(read),
+    }
 }
 
 use crate::recognition::Bank;

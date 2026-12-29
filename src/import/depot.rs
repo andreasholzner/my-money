@@ -235,7 +235,8 @@ impl Booked {
 /// DiBa's notices (US-93).
 const BOOKED_HERE: &str = "trade.units_from NOT IN ('history', 'receipt') \
      AND trade.txn_id NOT IN (SELECT txn_id FROM share_booking) \
-     AND trade.txn_id NOT IN (SELECT txn_id FROM ing_depot_booking)";
+     AND trade.txn_id NOT IN (SELECT txn_id FROM ing_depot_booking) \
+     AND trade.txn_id NOT IN (SELECT txn_id FROM union_booking)";
 
 /// Books the trades of the depot from the statements of its cash account
 /// and its `documents`, in place of those booked before.
@@ -256,7 +257,8 @@ async fn book(
     // The transactions of the trades booked before: an adjustment's, and a
     // trade's whose legs went with their statement, are left with nothing.
     // KMyMoney's are not, nor those read from DNB's fund documents (US-94)
-    // or VPS's (US-55), or from ING DiBa's notices (US-93).
+    // or VPS's (US-55), or from ING DiBa's notices (US-93), or Union
+    // Investment's statements (US-56).
     let traded: Vec<i64> = sqlx::query_scalar(&format!(
         "SELECT txn_id FROM trade WHERE depot_id = ? AND {BOOKED_HERE}"
     ))

@@ -1,5 +1,6 @@
-//! Transactions booked from bank documents that are no statements, VPS's
-//! notices (US-55) and ING DiBa's depot notices (US-93): each kept under a
+//! Transactions booked from bank documents that are no statements of
+//! their account: VPS's notices (US-55), ING DiBa's depot notices (US-93)
+//! and Union Investment's yearly statements (US-56): each kept under a
 //! key saying all it books, so it stays as it is while the documents say
 //! the same, with what the owner set on it, and is taken out once they no
 //! longer do.
@@ -37,6 +38,8 @@ pub(super) enum Table {
     Shares,
     /// ING DiBa's depot notices (US-93).
     IngDepot,
+    /// Union Investment's yearly statements (US-56).
+    Union,
 }
 
 impl Table {
@@ -44,6 +47,7 @@ impl Table {
         match self {
             Table::Shares => "share_booking",
             Table::IngDepot => "ing_depot_booking",
+            Table::Union => "union_booking",
         }
     }
 }

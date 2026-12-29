@@ -49,7 +49,7 @@ What is done with them runs there, as `my-money-convert`, built with the app
 ```text
 my-money-convert [--config <file>] draft
 my-money-convert [--config <file>] convert
-my-money-convert [--config <file>] check [statements] [documents] [kmymoney] [vps]
+my-money-convert [--config <file>] check [statements] [documents] [kmymoney] [vps] [union]
 my-money-convert [--config <file>] take-over
 my-money-convert help
 ```
@@ -58,7 +58,7 @@ my-money-convert help
 |-------------|----------------------------------------------------------------------------------------------|------------------|
 | `draft`     | Writes a first category mapping to edit (US-14, US-15).                                      | nothing          |
 | `convert`   | Converts the history from KMyMoney and replaces all of the app's data with it (US-13).       | the history      |
-| `check`     | The local checks below, all four unless some are named.                                      | nothing          |
+| `check`     | The local checks below, all five unless some are named.                                      | nothing          |
 | `take-over` | Compares the statements with KMyMoney and sends the pairs it finds (US-29).                  | the pairs        |
 
 Each ends with an error status on any failure. `check` also does if the check of the statements
@@ -171,6 +171,17 @@ printed on several documents or not, and the shares each document says are held 
 on its day. It lists what is on a document only, KMyMoney's buys and dividends of those years on
 no document, the shares held that differ and the documents not read in full, and counts what
 agrees. A difference is only listed; how one is handled is decided once the check has run.
+
+**`check union`** (US-56) reads Union Investment's yearly statements of the UnionDepot
+("Jahresdepotauszug") among the documents' folders. The app imports their Abrechnung from 2025 on;
+the bookings up to 2024, which the history from KMyMoney holds, are compared with KMyMoney's
+trades of the fund they name ("UniGlobal Vorsorge" is KMyMoney's "UniGlobal"): each sale for the
+depot fee, allowance and payment in with a trade of its units up to 7 days after the day of its
+price, as KMyMoney dates them by the day the money moved, and with the money it moved, the load
+in it; and the units each statement carries over, holds at the end of its Abrechnung and in its
+Depotauszug with KMyMoney's on their day. It lists what is on a statement only or with another
+amount, KMyMoney's trades of those years on no statement, the units that differ and the
+statements not read in full, and counts what agrees. A difference is only listed.
 
 A change to what the recognizer or an importer reads raises its version, one per bank (`dnb-1`,
 `n26-1`, …, in the recognizer and in each importer). After the deploy, the things to do on the

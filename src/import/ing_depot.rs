@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sqlx::SqliteConnection;
 
-use super::depot_mismatch::{self, Difference};
+use super::depot_mismatch::{self, Listed};
 use super::ing_notices::{self, Fact, READER};
 use super::keyed::{self, Booking, Table, Trade};
 use super::read_once::{self, DocumentReader};
@@ -321,59 +321,25 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
                 .push(fact);
         }
     }
-    for ((document, day), listed) in statements {
+    for ((document, day), facts) in statements {
         let depot = depot_of[&document];
-        let held: Vec<(i64, String, i64)> = sqlx::query_as(
-            "SELECT security.id, security.name, sum(trade.units) FROM trade \
-             JOIN txn ON txn.id = trade.txn_id JOIN security ON security.id = trade.security_id \
-             WHERE trade.depot_id = ? AND txn.date <= ? \
-             GROUP BY security.id",
-        )
-        .bind(depot)
-        .bind(&day)
-        .fetch_all(&mut *tx)
-        .await?;
-        let mut differences: Vec<(String, i64, i64)> = Vec::new();
-        let mut printed_of: HashSet<i64> = HashSet::new();
-        for fact in listed {
+        let mut listed = Vec::new();
+        for fact in facts {
             let (Some(isin), Some(name), Some(printed)) = (&fact.isin, &fact.name, fact.units)
             else {
                 continue;
             };
-            let found = match securities.get(isin) {
+            let security = match securities.get(isin) {
                 Some(&id) => Some(id),
                 None => securities::find(tx, depot, name, Some(isin)).await?,
             };
-            let (security, units) = match found.and_then(|id| held.iter().find(|h| h.0 == id)) {
-                Some((_, security, units)) => (security.clone(), *units),
-                None => (name.clone(), 0),
-            };
-            if let Some(id) = found {
-                printed_of.insert(id);
-            }
-            if units != printed {
-                differences.push((security, printed, units));
-            }
+            listed.push(Listed {
+                name: name.clone(),
+                printed,
+                security,
+            });
         }
-        for (id, security, units) in &held {
-            if *units != 0 && !printed_of.contains(id) {
-                differences.push((security.clone(), 0, *units));
-            }
-        }
-        for (security, printed, units) in differences {
-            depot_mismatch::list(
-                tx,
-                Difference {
-                    document,
-                    depot,
-                    security: &security,
-                    day: &day,
-                    printed,
-                    held: units,
-                },
-            )
-            .await?;
-        }
+        depot_mismatch::list_held(tx, document, depot, &day, &listed).await?;
     }
     Ok(())
 }

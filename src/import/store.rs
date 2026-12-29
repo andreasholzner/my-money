@@ -125,6 +125,8 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
     super::depot::catch_up(ledger).await?;
     super::dnb_ask::catch_up(ledger).await?;
     super::ing_depot::catch_up(ledger).await?;
+    // After DNB's step, which takes out the prices read from documents.
+    super::union_depot::catch_up(ledger).await?;
     Ok(())
 }
 
@@ -922,10 +924,10 @@ pub async fn flagged(ledger: &Ledger) -> anyhow::Result<FlaggedStatements> {
         };
         key(a).cmp(&key(b))
     });
-    Ok(FlaggedStatements {
-        statements,
-        depots: super::dnb_ask::mismatches(ledger).await?,
-    })
+    let mut depots = super::dnb_ask::mismatches(ledger).await?;
+    depots.extend(super::union_depot::mismatches(ledger).await?);
+    depots.sort_by(|a, b| a.document.cmp(&b.document).then(a.day.cmp(&b.day)));
+    Ok(FlaggedStatements { statements, depots })
 }
 
 /// GET [`my_money_types::FLAGGED_PATH`].
