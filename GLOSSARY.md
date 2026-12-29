@@ -114,6 +114,24 @@ _German_: Wertpapiergeschäft
 _Norwegian_: handel
 _Avoid_: Order, transaction, deal
 
+**Lot**:
+Units of a security that came into a depot together, by a buy or an addition, with what is left of them and of their cost. A sale or a removal takes its units from the security's oldest lots in that depot first (first in, first out), never from another depot's. A lot whose cost was worked out rather than printed, units added without a value or the units of a month of Minveo's that does not add up, is marked as worked out.
+_German_: Posten
+_Norwegian_: post
+_Avoid_: Tranche, batch
+
+**Cost basis**:
+What the units a depot holds of a security cost: the money paid for their lots with the charges, in the currency of the depot's cash account; units added without a value cost nothing.
+_German_: Anschaffungskosten
+_Norwegian_: inngangsverdi
+_Avoid_: Book value, purchase price, average cost
+
+**Realized gain**:
+What a sale brought, less its charges, minus the cost of the lots it takes; negative for a loss. Units removed without a value bring nothing. Information only for the aksjesparekonto, where a sale is not taxed.
+_German_: realisierter Gewinn
+_Norwegian_: realisert gevinst
+_Avoid_: Profit, return, capital gain
+
 **Price**:
 The value of one unit of a security on a date, in the currency it is printed in. Taken from the history or from a statement or bank document that prints one, which it names as where it came from; otherwise from an online source, and only as a last resort entered by the user. The history's is kept over a document's for the same day, and of two documents the one filed first.
 _German_: Kurs

@@ -20,6 +20,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 
 use super::depot_mismatch::{self, Listed};
@@ -70,6 +71,66 @@ impl DocumentReader for Reader {
     }
 }
 
+/// Each sale whose gain, worked out first in, first out (US-57), is not
+/// the one its notice prints, with both: to be listed among the things to
+/// do. A sale printed on two notices is listed once, by the one filed
+/// first.
+pub(super) async fn gains(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+    let printed: Vec<(i64, String, i64, i64)> = sqlx::query_as(
+        "SELECT ing_depot_fact.document_id, ing_depot_fact.day, ing_depot_fact.gain, trade.id \
+         FROM ing_depot_fact JOIN depot_document_read USING (document_id) \
+         JOIN ing_depot_booking \
+           ON ing_depot_booking.key LIKE 'order ' || ing_depot_fact.order_number || ' depot %' \
+         JOIN trade ON trade.txn_id = ing_depot_booking.txn_id \
+         WHERE reader = ? AND ing_depot_fact.kind = 'sell' AND ing_depot_fact.gain IS NOT NULL \
+         ORDER BY ing_depot_fact.document_id",
+    )
+    .bind(READER)
+    .fetch_all(ledger.pool())
+    .await?;
+    if printed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let holdings = crate::holdings::on(ledger, "9999-12-31").await?;
+    let computed: HashMap<i64, (&crate::holdings::Holding, i64)> = holdings
+        .iter()
+        .flat_map(|holding| {
+            holding
+                .position
+                .realized
+                .iter()
+                .filter_map(move |realized| Some((realized.trade?, (holding, realized.gain))))
+        })
+        .collect();
+    let mut seen: HashSet<i64> = HashSet::new();
+    let mut found = Vec::new();
+    for (document, day, gain, trade) in printed {
+        let Some(&(holding, computed)) = computed.get(&trade) else {
+            continue;
+        };
+        if !seen.insert(trade) || computed == gain {
+            continue;
+        }
+        found.push(DepotMismatch {
+            document,
+            day,
+            what: Mismatched::Gain {
+                depot: holding.depot.clone(),
+                security: holding.security.clone(),
+                printed: Money {
+                    currency: "EUR".into(),
+                    amount: gain,
+                },
+                computed: Money {
+                    currency: holding.currency.clone(),
+                    amount: computed,
+                },
+            },
+        });
+    }
+    Ok(found)
+}
+
 async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
     let row = match fact {
         Fact::Trade {
@@ -81,6 +142,7 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
             amount,
             iban,
             price,
+            gain,
         } => FactRow {
             kind: if sale { "sell" } else { "buy" }.to_string(),
             order_number: Some(order),
@@ -97,6 +159,7 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
             iban: Some(iban),
             numerator: price.as_ref().map(|price| price.fraction.0),
             denominator: price.as_ref().map(|price| price.fraction.1),
+            gain,
             ..FactRow::default()
         },
         Fact::Income {
@@ -138,8 +201,8 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
     };
     sqlx::query(
         "INSERT INTO ing_depot_fact (document_id, kind, order_number, isin, name, currency, day, \
-                                     units, amount, iban, numerator, denominator) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                     units, amount, iban, numerator, denominator, gain) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(document)
     .bind(row.kind)
@@ -153,6 +216,7 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
     .bind(row.iban)
     .bind(row.numerator)
     .bind(row.denominator)
+    .bind(row.gain)
     .execute(&mut *tx)
     .await?;
     Ok(())
@@ -173,6 +237,7 @@ struct FactRow {
     iban: Option<String>,
     numerator: Option<i64>,
     denominator: Option<i64>,
+    gain: Option<i64>,
 }
 
 /// A depot of the ledger, with what its bookings need.
@@ -212,7 +277,7 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
     let ids: Vec<i64> = depot_of.keys().copied().collect();
     let facts: Vec<FactRow> = sqlx::query_as(
         "SELECT ing_depot_fact.document_id, kind, order_number, isin, name, currency, day, units, \
-                amount, iban, numerator, denominator \
+                amount, iban, numerator, denominator, gain \
          FROM ing_depot_fact JOIN depot_document_read USING (document_id) \
          WHERE reader = ? AND ing_depot_fact.document_id IN (SELECT value FROM json_each(?)) \
          ORDER BY ing_depot_fact.document_id, ing_depot_fact.rowid",

@@ -6,7 +6,8 @@
 //! and day of payment; a cancellation ("Storno der Ordernummer …") the
 //! order it cancels; and a depot statement ("Depotauszug per …",
 //! "Jahresdepotauszug") the units of each security held on its day. A
-//! trade notice and a depot statement give each security's price too.
+//! trade notice and a depot statement give each security's price too, a
+//! sale's notice the bank's own gain of it (US-57).
 
 use std::sync::LazyLock;
 
@@ -17,7 +18,7 @@ use super::prices::{Price, decimal};
 use crate::recognition::{amount, date};
 
 /// The reader and its version, as recorded with each document read.
-pub const READER: &str = "ing-depot-2";
+pub const READER: &str = "ing-depot-3";
 
 /// What a document of the depot says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +40,10 @@ pub enum Fact {
         iban: String,
         /// The price it was executed at ("Kurs"), if printed.
         price: Option<Price>,
+        /// A sale's gain in euro cents as the bank works it out for the
+        /// tax, negative for a loss: its "Veräußerungsgewinn" or
+        /// "Veräußerungsverlust nach Differenzmethode", if printed.
+        gain: Option<i64>,
     },
     /// Income paid out, or nothing, as for a "Vorabpauschale" without tax.
     Income {
@@ -176,7 +181,22 @@ fn trade(lines: &[&str]) -> Option<Fact> {
         amount: amount.abs(),
         iban: after(lines, "Abrechnungs-IBAN ")?.to_string(),
         price: after(lines, "Kurs ").and_then(Price::read),
+        gain: gain(lines),
     })
+}
+
+/// "Veräußerungsgewinn nach Differenzmethode 3.437,60 EUR" or
+/// "Veräußerungsverlust nach Differenzmethode -63,53 EUR": the bank's own
+/// gain of a sale, negative for a loss.
+fn gain(lines: &[&str]) -> Option<i64> {
+    [
+        "Veräußerungsgewinn nach Differenzmethode ",
+        "Veräußerungsverlust nach Differenzmethode ",
+    ]
+    .iter()
+    .find_map(|label| after(lines, label))
+    .and_then(|gain| gain.strip_suffix(" EUR"))
+    .and_then(amount)
 }
 
 /// Income: its security, "Zahltag 05.01.2022" and "Gesamtbetrag zu Ihren
@@ -309,12 +329,13 @@ mod tests {
                 amount: 100_00,
                 iban: IBAN.into(),
                 price: Some(price("EUR", (66_67, 100))),
+                gain: None,
             }])
         );
     }
 
     #[test]
-    fn a_sale_brings_its_endbetrag_the_commission_taken_off() {
+    fn a_sale_brings_its_endbetrag_the_commission_taken_off_and_the_banks_gain() {
         assert_eq!(
             read_sample("ing-sale-2025"),
             Some(vec![Fact::Trade {
@@ -326,6 +347,7 @@ mod tests {
                 amount: 1_855_00,
                 iban: IBAN.into(),
                 price: Some(price("USD", (200_00, 100))),
+                gain: Some(-60_00),
             }])
         );
     }
@@ -343,6 +365,7 @@ mod tests {
                 amount: 300_00,
                 iban: IBAN.into(),
                 price: Some(price("EUR", (612_8452, 10_000))),
+                gain: None,
             }])
         );
     }

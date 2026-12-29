@@ -352,7 +352,7 @@ async fn units_a_receipt_or_the_half_year_report_holds_that_the_depot_does_not_a
                 held,
                 ..
             } => Some((mismatch.day.clone(), security.clone(), *printed, *held)),
-            Mismatched::Cash { .. } => None,
+            Mismatched::Cash { .. } | Mismatched::Gain { .. } => None,
         })
         .collect();
     assert_eq!(
@@ -495,7 +495,7 @@ async fn the_cash_the_reports_state_is_checked_against_the_cash_account() {
                 Mismatched::Cash {
                     printed, booked, ..
                 } => Some((mismatch.day.clone(), printed.amount, booked.amount)),
-                Mismatched::Units { .. } => None,
+                Mismatched::Units { .. } | Mismatched::Gain { .. } => None,
             })
             .collect()
     };
@@ -760,7 +760,7 @@ async fn the_year_end_holding_is_checked_against_the_depot_and_its_price_kept() 
                 held,
                 ..
             } => Some((mismatch.day.clone(), security.clone(), *printed, *held)),
-            Mismatched::Cash { .. } => None,
+            Mismatched::Cash { .. } | Mismatched::Gain { .. } => None,
         })
         .collect();
     assert_eq!(

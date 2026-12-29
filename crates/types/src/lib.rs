@@ -186,6 +186,15 @@ pub enum Mismatched {
         printed: Money,
         booked: Money,
     },
+    /// The sale's notice prints the bank's own gain of it, `printed`
+    /// (negative for a loss); the ledger's, worked out first in, first out
+    /// in the depot's currency, is `computed` (US-57).
+    Gain {
+        depot: String,
+        security: String,
+        printed: Money,
+        computed: Money,
+    },
 }
 
 /// A statement flagged (US-34): its account, and what it shows in the

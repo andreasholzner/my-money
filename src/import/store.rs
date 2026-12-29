@@ -927,6 +927,7 @@ pub async fn flagged(ledger: &Ledger) -> anyhow::Result<FlaggedStatements> {
     });
     let mut depots = super::dnb_ask::mismatches(ledger).await?;
     depots.extend(super::union_depot::mismatches(ledger).await?);
+    depots.extend(super::ing_depot::gains(ledger).await?);
     depots.sort_by(|a, b| a.document.cmp(&b.document).then(a.day.cmp(&b.day)));
     Ok(FlaggedStatements { statements, depots })
 }

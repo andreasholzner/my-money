@@ -6,8 +6,8 @@
 use crate::history::{Account, Category, History, Leg, Security, Trade, TradeKind, Transaction};
 use crate::test_app::*;
 use my_money_types::{
-    Categorized, DepotMismatch, FlaggedStatements, Mismatched, TransactionPage, TransactionRow,
-    transactions_path,
+    Categorized, DepotMismatch, FlaggedStatements, Mismatched, Money, TransactionPage,
+    TransactionRow, transactions_path,
 };
 
 const UNIT: i64 = 1_000_000;
@@ -19,10 +19,16 @@ const FONDS: usize = 0;
 const WORLD: usize = 1;
 
 /// Diba Extra, KMyMoney's depot of the Direkt-Depot, with 10,5 units of
-/// "Beispiel Fonds" and 100 of "Beispiel World ETF" bought up to 2024, each
+/// "Beispiel Fonds" bought up to 2024 for 1.915,00, as much as the sale's
+/// notice takes its cost to be, and 100 of "Beispiel World ETF", each
 /// known by its ISIN as its symbol.
 fn kmymoney() -> History {
-    let bought = |security, units| Transaction {
+    kmymoney_with_cost(1_915_00)
+}
+
+/// [`kmymoney`], "Beispiel Fonds" bought for `cost`.
+fn kmymoney_with_cost(cost: i64) -> History {
+    let bought = |security, units, amount| Transaction {
         date: "2024-06-17".into(),
         payee: None,
         legs: vec![Leg {
@@ -36,7 +42,7 @@ fn kmymoney() -> History {
             security,
             kind: TradeKind::Buy,
             units,
-            amount: 0,
+            amount,
             currency: "EUR".into(),
         }],
         opening: false,
@@ -67,7 +73,10 @@ fn kmymoney() -> History {
             security("Beispiel Fonds A USD", "LU0000000001", "USD"),
             security("Beispiel World Quality ETF", "IE0000000002", "EUR"),
         ],
-        transactions: vec![bought(FONDS, 10_500_000), bought(WORLD, 100 * UNIT)],
+        transactions: vec![
+            bought(FONDS, 10_500_000, cost),
+            bought(WORLD, 100 * UNIT, 0),
+        ],
         ..History::default()
     }
 }
@@ -469,6 +478,44 @@ async fn a_security_the_depot_holds_that_the_statement_does_not_list_is_listed()
                 security: "Beispiel Rest".into(),
                 printed: 0,
                 held: 5 * UNIT,
+            },
+        }]
+    );
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sale_whose_gain_is_the_one_its_notice_prints_lists_nothing() {
+    let app = app(&kmymoney()).await;
+    documents(&app, &["ing-sale-2025"]).await;
+
+    assert_eq!(flagged(&app).await.depots, []);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sale_whose_gain_differs_from_the_one_its_notice_prints_is_listed_with_both() {
+    // Bought for 15,00 less than the notice takes the cost to be.
+    let app = app(&kmymoney_with_cost(1_900_00)).await;
+    documents(&app, &["ing-sale-2025"]).await;
+    let notice = id_of(&app, &document_sample("ing-sale-2025")).await;
+
+    assert_eq!(
+        flagged(&app).await.depots,
+        [DepotMismatch {
+            document: notice,
+            day: "2025-05-21".into(),
+            what: Mismatched::Gain {
+                depot: "DiBa Depot".into(),
+                security: "Beispiel Fonds A USD".into(),
+                printed: Money {
+                    currency: "EUR".into(),
+                    amount: -60_00,
+                },
+                computed: Money {
+                    currency: "EUR".into(),
+                    amount: 1_855_00 - 1_900_00,
+                },
             },
         }]
     );

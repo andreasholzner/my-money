@@ -19,6 +19,7 @@ pub mod convert;
 pub mod exchange_rate;
 pub mod filed;
 pub mod history;
+pub mod holdings;
 pub mod http;
 pub mod import;
 pub mod kmymoney;

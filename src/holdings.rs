@@ -1,0 +1,763 @@
+//! Holdings with their cost basis, worked out first in, first out (US-57):
+//! each security in each depot apart, as German tax matches lots per depot.
+//! A buy or an addition opens a lot of its units at the money paid with
+//! its charges; a sale or a removal takes its units from the oldest lots
+//! first, and realizes the money received, less its charges, minus the
+//! cost of the units taken. Units added without a value cost nothing,
+//! those removed without one bring nothing; both are marked as worked out.
+//! A move of units that is no trade, as DNB's to its nominee account in
+//! March 2025, is not booked, so the lots stay as they are.
+//!
+//! In a month of Minveo's that does not add up (US-82), a security's trades
+//! without units and the month's correction of its units count as one:
+//! the money paid less the money received is the cost of the units added,
+//! or where units were removed or none added, a gain realized that month.
+//!
+//! Cost and gains are in the depot's currency, that of its cash account.
+//! Worked out when asked for, from the trades.
+
+use std::collections::BTreeMap;
+
+use crate::ledger::Ledger;
+
+/// One change to a security's units in a depot, in the order they
+/// happened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Change {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// Millionths of a unit: positive for units added, negative for units
+    /// taken out.
+    pub units: i64,
+    /// Minor units of the depot's currency: the money paid for it with its
+    /// charges, or, negative, the money received less its charges.
+    pub money: i64,
+    /// Whether its money was worked out rather than printed: units added or
+    /// removed without a value, or a month of Minveo's that does not add
+    /// up.
+    pub worked_out: bool,
+    /// The trade it is, if one alone.
+    pub trade: Option<i64>,
+}
+
+/// What a depot holds of one security after its changes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Position {
+    /// The lots still held, oldest first.
+    pub lots: Vec<Lot>,
+    /// The gains and losses realized, in order.
+    pub realized: Vec<Realized>,
+    /// The units taken out beyond those held, which no lot paid for.
+    pub oversold: i64,
+}
+
+/// Units bought, or added, together, and what is left of them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lot {
+    /// The day it came in, `YYYY-MM-DD`.
+    pub day: String,
+    /// Millionths of a unit, those left.
+    pub units: i64,
+    /// Minor units of the depot's currency: the cost of the units left.
+    pub cost: i64,
+    /// Whether its cost was worked out ([`Change::worked_out`]).
+    pub worked_out: bool,
+}
+
+/// A gain realized by taking units out: the money received less the
+/// cost of the units taken; negative for a loss.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Realized {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// Minor units of the depot's currency.
+    pub gain: i64,
+    /// Whether its money was worked out ([`Change::worked_out`]).
+    pub worked_out: bool,
+    /// The trade that realized it, if one alone ([`Change::trade`]).
+    pub trade: Option<i64>,
+}
+
+/// What `changes` leave a depot holding of one security, first in, first
+/// out.
+pub fn fifo(changes: &[Change]) -> Position {
+    let mut position = Position::default();
+    for change in changes {
+        if change.units > 0 {
+            position.lots.push(Lot {
+                day: change.day.clone(),
+                units: change.units,
+                cost: change.money,
+                worked_out: change.worked_out,
+            });
+            continue;
+        }
+        let cost = position.take(-change.units);
+        position.realized.push(Realized {
+            day: change.day.clone(),
+            gain: -change.money - cost,
+            worked_out: change.worked_out,
+            trade: change.trade,
+        });
+    }
+    position
+}
+
+impl Position {
+    /// Takes `units` from the oldest lots first: the cost of those taken.
+    /// A lot taken in part keeps the rest of its cost, so no cost is lost
+    /// to rounding.
+    fn take(&mut self, mut units: i64) -> i64 {
+        let mut cost = 0;
+        while units > 0 {
+            let Some(lot) = self.lots.first_mut() else {
+                break;
+            };
+            if lot.units <= units {
+                units -= lot.units;
+                cost += lot.cost;
+                self.lots.remove(0);
+            } else {
+                let part =
+                    (i128::from(lot.cost) * i128::from(units) / i128::from(lot.units)) as i64;
+                lot.units -= units;
+                lot.cost -= part;
+                cost += part;
+                units = 0;
+            }
+        }
+        self.oversold += units;
+        cost
+    }
+}
+
+/// What a depot holds of a security on a day, and the gains realized on
+/// it so far.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Holding {
+    /// The depot's name.
+    pub depot: String,
+    /// The security's name.
+    pub security: String,
+    /// The currency of the cost and gains: the depot's.
+    pub currency: String,
+    pub position: Position,
+}
+
+/// Each security of each depot as it stands at the end of `day`, by
+/// depot and security name. On a day within a month of Minveo's that does
+/// not add up, its trades without units so far count without the month's
+/// correction, which comes at its end.
+pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
+    let traded: Vec<Traded> = sqlx::query_as(
+        "SELECT trade.id, txn.date AS day, depot.id AS depot_id, depot.name AS depot, \
+                depot.currency AS depot_currency, \
+                security.name AS security, trade.kind, trade.units, trade.amount, \
+                trade.currency, trade.units_from, \
+                (SELECT coalesce(sum(split.amount), 0) FROM split \
+                 WHERE split.txn_id = txn.id AND split.amount < 0 \
+                   AND split.currency = trade.currency) AS spending, \
+                (SELECT sum(leg.amount) FROM leg JOIN account ON account.id = leg.account_id \
+                 WHERE leg.txn_id = txn.id AND account.currency = depot.currency) AS legs, \
+                (SELECT max(leg.value_date) FROM leg WHERE leg.txn_id = txn.id) AS value_date, \
+                (SELECT count(*) FROM trade AS other \
+                 WHERE other.txn_id = txn.id AND other.kind <> 'dividend') AS trades \
+         FROM trade JOIN txn ON txn.id = trade.txn_id \
+         JOIN account AS depot ON depot.id = trade.depot_id \
+         JOIN security ON security.id = trade.security_id \
+         WHERE trade.kind <> 'dividend' AND txn.date <= ? \
+         ORDER BY depot.name, depot.id, security.name, security.id",
+    )
+    .bind(day)
+    .fetch_all(ledger.pool())
+    .await?;
+    let statements: Vec<Statement> = sqlx::query_as(
+        "SELECT depot.id AS depot, document.id AS document, document.period_end AS end \
+         FROM account AS depot \
+         JOIN statement_import ON statement_import.account_id = depot.cash_account_id \
+         JOIN document ON document.id = statement_import.document_id \
+         WHERE depot.depot AND document.period_end IS NOT NULL",
+    )
+    .fetch_all(ledger.pool())
+    .await?;
+    let mut holdings: Vec<Holding> = Vec::new();
+    for of_one in traded.chunk_by(|a, b| (&a.depot, &a.security) == (&b.depot, &b.security)) {
+        let mut changes: Vec<(i64, Change)> = Vec::new();
+        // A month of Minveo's that does not add up: its trades without
+        // units and its correction, by the statement of the cash account
+        // they are of.
+        let of_depot: Vec<&Statement> = statements
+            .iter()
+            .filter(|statement| statement.depot == of_one[0].depot_id)
+            .collect();
+        let mut months: BTreeMap<String, (i64, Change)> = BTreeMap::new();
+        for trade in of_one {
+            let change = trade.change();
+            if !matches!(trade.units_from.as_str(), "unknown" | "adjustment") {
+                changes.push((trade.id, change));
+                continue;
+            }
+            let (id, month) = months.entry(trade.month(&of_depot)).or_insert_with(|| {
+                (
+                    trade.id,
+                    Change {
+                        units: 0,
+                        money: 0,
+                        worked_out: true,
+                        trade: None,
+                        ..change.clone()
+                    },
+                )
+            });
+            *id = (*id).max(trade.id);
+            month.day = month.day.clone().max(change.day);
+            month.units += change.units;
+            month.money += change.money;
+        }
+        changes.extend(months.into_values());
+        changes.sort_by(|(a_id, a), (b_id, b)| {
+            (&a.day, a.units < 0, a_id).cmp(&(&b.day, b.units < 0, b_id))
+        });
+        let changes: Vec<Change> = changes.into_iter().map(|(_, change)| change).collect();
+        let first = &of_one[0];
+        holdings.push(Holding {
+            depot: first.depot.clone(),
+            security: first.security.clone(),
+            currency: first.depot_currency.clone(),
+            position: fifo(&changes),
+        });
+    }
+    Ok(holdings)
+}
+
+/// A trade as the holdings need it: with the spending and the money on
+/// accounts in the depot's currency of its transaction, and how many trades
+/// moving units the transaction has.
+#[derive(sqlx::FromRow)]
+struct Traded {
+    id: i64,
+    day: String,
+    depot_id: i64,
+    depot: String,
+    depot_currency: String,
+    security: String,
+    kind: String,
+    units: i64,
+    amount: i64,
+    currency: String,
+    units_from: String,
+    spending: i64,
+    legs: Option<i64>,
+    value_date: Option<String>,
+    trades: i64,
+}
+
+/// A statement of a depot's cash account: the end of its period.
+#[derive(sqlx::FromRow)]
+struct Statement {
+    depot: i64,
+    document: i64,
+    end: String,
+}
+
+impl Traded {
+    /// The month of Minveo's that does not add up that it is of, if it is
+    /// a trade without units or a correction (US-82), as Minveo's import
+    /// counts it: the first statement ending on or after its value day,
+    /// which for a correction is its own day, the statement's end or, after
+    /// a statement missing, the day before the next one starts. Else its
+    /// calendar month.
+    fn month(&self, statements: &[&Statement]) -> String {
+        let day = self.value_date.as_deref().unwrap_or(&self.day);
+        statements
+            .iter()
+            .filter(|statement| statement.end.as_str() >= day)
+            .min_by(|a, b| a.end.cmp(&b.end))
+            .map_or_else(
+                || day[..7].to_string(),
+                |statement| format!("statement {}", statement.document),
+            )
+    }
+
+    /// The change it makes. A trade read from a document has its money
+    /// with the charges in it. KMyMoney's books a buy's charges as spending
+    /// beside its value; where its value is in another currency than the
+    /// depot's, a trade's money is that on the account that paid or
+    /// received it, in the depot's. Else a sale's value is what it brought,
+    /// as the spending beside it mixes the taxes withheld with the fees its
+    /// money paid.
+    fn change(&self) -> Change {
+        let money = match (self.units_from.as_str(), self.units > 0) {
+            ("history", _) if self.currency != self.depot_currency => {
+                self.legs.map_or(self.amount, |legs| -legs)
+            }
+            ("history", true) if self.trades == 1 => self.amount - self.spending,
+            _ => self.amount,
+        };
+        Change {
+            day: self.day.clone(),
+            units: self.units,
+            money,
+            worked_out: matches!(self.kind.as_str(), "add" | "remove"),
+            trade: Some(self.id),
+        }
+    }
+}
+
+impl Position {
+    /// The units held.
+    pub fn units(&self) -> i64 {
+        self.lots.iter().map(|lot| lot.units).sum()
+    }
+
+    /// The cost of the units held.
+    pub fn cost(&self) -> i64 {
+        self.lots.iter().map(|lot| lot.cost).sum()
+    }
+
+    /// The gains realized, less the losses.
+    pub fn gains(&self) -> i64 {
+        self.realized.iter().map(|realized| realized.gain).sum()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::inconsistent_digit_grouping)] // amounts as units and hundredths, units in millionths
+mod tests {
+    use super::*;
+
+    const UNIT: i64 = 1_000_000;
+
+    fn change(day: &str, units: i64, money: i64) -> Change {
+        Change {
+            day: day.to_string(),
+            units,
+            money,
+            worked_out: false,
+            trade: None,
+        }
+    }
+
+    fn worked_out(day: &str, units: i64, money: i64) -> Change {
+        Change {
+            worked_out: true,
+            ..change(day, units, money)
+        }
+    }
+
+    #[test]
+    fn a_sale_takes_its_units_from_the_oldest_lot_first() {
+        let position = fifo(&[
+            change("2020-01-10", 10 * UNIT, 100_00),
+            change("2021-01-10", 10 * UNIT, 200_00),
+            change("2022-01-10", -15 * UNIT, -450_00),
+        ]);
+
+        assert_eq!(
+            position.lots,
+            vec![Lot {
+                day: "2021-01-10".to_string(),
+                units: 5 * UNIT,
+                cost: 100_00,
+                worked_out: false,
+            }]
+        );
+        assert_eq!(
+            position.realized,
+            vec![Realized {
+                day: "2022-01-10".to_string(),
+                gain: 450_00 - 100_00 - 100_00,
+                worked_out: false,
+                trade: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn units_added_without_a_value_cost_nothing_and_those_removed_without_one_bring_nothing() {
+        let position = fifo(&[
+            change("2020-01-10", 10 * UNIT, 100_00),
+            worked_out("2020-06-30", 2 * UNIT, 0),
+            worked_out("2021-06-30", -11 * UNIT, 0),
+        ]);
+
+        assert_eq!(
+            position.lots,
+            vec![Lot {
+                day: "2020-06-30".to_string(),
+                units: UNIT,
+                cost: 0,
+                worked_out: true,
+            }]
+        );
+        assert_eq!(
+            position.realized,
+            vec![Realized {
+                day: "2021-06-30".to_string(),
+                gain: -100_00,
+                worked_out: true,
+                trade: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn units_taken_beyond_those_held_are_counted_as_oversold() {
+        let position = fifo(&[
+            change("2020-01-10", 10 * UNIT, 100_00),
+            change("2021-01-10", -12 * UNIT, -150_00),
+        ]);
+
+        assert_eq!(position.lots, vec![]);
+        assert_eq!(position.realized[0].gain, 50_00);
+        assert_eq!(position.oversold, 2 * UNIT);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::inconsistent_digit_grouping)] // amounts as units and hundredths, units in millionths
+mod from_the_ledger {
+    use super::*;
+    use crate::history::{
+        Account, Category, History, Leg, Security, Split, Trade, TradeKind, Transaction,
+    };
+
+    const UNIT: i64 = 1_000_000;
+    // The positions in the history's lists.
+    const GIRO: usize = 0;
+    const DEPOT: usize = 1;
+    const LOAD: usize = 0;
+    const TAX: usize = 1;
+    const FUND_EUR: usize = 0;
+    const FUND_USD: usize = 1;
+
+    fn account(name: &str, depot: bool) -> Account {
+        Account {
+            name: name.into(),
+            currency: "EUR".into(),
+            bank: Some("ING".into()),
+            closed: false,
+            depot,
+            loan: false,
+            number: None,
+            iban: None,
+        }
+    }
+
+    fn category(name: &str) -> Category {
+        Category {
+            name_de: name.into(),
+            name_no: name.into(),
+            parent: None,
+        }
+    }
+
+    fn security(name: &str, currency: &str) -> Security {
+        Security {
+            name: name.into(),
+            symbol: None,
+            currency: currency.into(),
+        }
+    }
+
+    /// A trade of KMyMoney's: its value, the money on the giro account and
+    /// the spending booked with it.
+    fn traded(
+        date: &str,
+        security: usize,
+        kind: TradeKind,
+        units: i64,
+        (amount, currency): (i64, &str),
+        giro: i64,
+        spending: &[(usize, i64)],
+    ) -> Transaction {
+        Transaction {
+            date: date.into(),
+            payee: None,
+            legs: vec![Leg {
+                account: GIRO,
+                amount: giro,
+                statement_text: None,
+            }],
+            splits: spending
+                .iter()
+                .map(|&(category, amount)| Split {
+                    category,
+                    amount,
+                    currency: currency.into(),
+                })
+                .collect(),
+            trades: vec![Trade {
+                depot: DEPOT,
+                security,
+                kind,
+                units,
+                amount,
+                currency: currency.into(),
+            }],
+            opening: false,
+        }
+    }
+
+    fn history() -> History {
+        History {
+            accounts: vec![account("Diba Giro", false), account("DiBa Depot", true)],
+            categories: vec![category("Ausgabeaufschlag"), category("Abgeltungssteuer")],
+            securities: vec![security("Fonds A", "EUR"), security("Fonds B", "USD")],
+            prices: vec![],
+            transactions: vec![
+                traded(
+                    "2020-01-10",
+                    FUND_EUR,
+                    TradeKind::Buy,
+                    10 * UNIT,
+                    (100_00, "EUR"),
+                    -105_00,
+                    &[(LOAD, -5_00)],
+                ),
+                traded(
+                    "2021-01-10",
+                    FUND_USD,
+                    TradeKind::Buy,
+                    5 * UNIT,
+                    (120_00, "USD"),
+                    -100_00,
+                    &[(LOAD, -3_00)],
+                ),
+                traded(
+                    "2022-01-10",
+                    FUND_EUR,
+                    TradeKind::Sell,
+                    -4 * UNIT,
+                    (-60_00, "EUR"),
+                    50_00,
+                    &[(TAX, -10_00)],
+                ),
+            ],
+        }
+    }
+
+    /// Each holding as (security, units, cost, realized).
+    fn figures(holdings: &[Holding]) -> Vec<(&str, i64, i64, i64)> {
+        holdings
+            .iter()
+            .map(|holding| {
+                assert_eq!(holding.depot, "DiBa Depot");
+                assert_eq!(holding.currency, "EUR");
+                (
+                    holding.security.as_str(),
+                    holding.position.units(),
+                    holding.position.cost(),
+                    holding.position.gains(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_historys_buys_cost_their_money_with_charges_in_the_depots_currency() {
+        let app = crate::test_app::app(&history()).await;
+
+        let holdings = on(&app.ledger, "2021-12-31").await.unwrap();
+
+        assert_eq!(
+            figures(&holdings),
+            vec![
+                ("Fonds A", 10 * UNIT, 105_00, 0),
+                ("Fonds B", 5 * UNIT, 100_00, 0)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sale_of_the_history_realizes_its_value_less_the_cost_of_its_units_taxes_aside() {
+        let app = crate::test_app::app(&history()).await;
+
+        let holdings = on(&app.ledger, "2022-12-31").await.unwrap();
+
+        assert_eq!(
+            figures(&holdings),
+            vec![
+                ("Fonds A", 6 * UNIT, 63_00, 60_00 - 42_00),
+                ("Fonds B", 5 * UNIT, 100_00, 0)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sale_of_the_history_in_another_currency_brings_the_money_its_account_received() {
+        let mut history = history();
+        history.transactions.push(traded(
+            "2023-01-10",
+            FUND_USD,
+            TradeKind::Sell,
+            -5 * UNIT,
+            (-130_00, "USD"),
+            110_00,
+            &[],
+        ));
+        let app = crate::test_app::app(&history).await;
+
+        let holdings = on(&app.ledger, "2023-12-31").await.unwrap();
+
+        assert_eq!(figures(&holdings)[1], ("Fonds B", 0, 0, 110_00 - 100_00));
+    }
+
+    /// Books a trade of Minveo's import on the depot, its units from
+    /// `units_from`.
+    async fn minveo(
+        app: &crate::test_app::App,
+        day: &str,
+        kind: &str,
+        units: i64,
+        amount: i64,
+        from: &str,
+    ) {
+        let pool = app.ledger.pool();
+        let txn: i64 = sqlx::query_scalar("INSERT INTO txn (date) VALUES (?) RETURNING id")
+            .bind(day)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, currency, \
+                                units_from) \
+             SELECT ?, account.id, security.id, ?, ?, ?, 'EUR', ? FROM account, security \
+             WHERE account.name = 'DiBa Depot' AND security.name = 'Fonds A'",
+        )
+        .bind(txn)
+        .bind(kind)
+        .bind(units)
+        .bind(amount)
+        .bind(from)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_month_that_does_not_add_up_counts_its_trades_without_units_and_its_correction_as_one()
+     {
+        let app = crate::test_app::app(&History {
+            transactions: vec![],
+            ..history()
+        })
+        .await;
+        minveo(&app, "2025-01-10", "buy", 10 * UNIT, 100_00, "notice").await;
+        // March: units added.
+        minveo(&app, "2025-03-10", "buy", 0, 50_00, "unknown").await;
+        minveo(&app, "2025-03-20", "sell", 0, -20_00, "unknown").await;
+        minveo(&app, "2025-03-31", "add", 3 * UNIT, 0, "adjustment").await;
+        // April: units removed.
+        minveo(&app, "2025-04-15", "sell", 0, -80_00, "unknown").await;
+        minveo(&app, "2025-04-30", "remove", -5 * UNIT, 0, "adjustment").await;
+
+        let march = on(&app.ledger, "2025-03-31").await.unwrap();
+        let april = on(&app.ledger, "2025-04-30").await.unwrap();
+
+        assert_eq!(
+            march[0].position.lots[1],
+            Lot {
+                day: "2025-03-31".to_string(),
+                units: 3 * UNIT,
+                cost: 50_00 - 20_00,
+                worked_out: true,
+            }
+        );
+        assert_eq!(march[0].position.gains(), 0);
+        assert_eq!(
+            figures(&april),
+            vec![("Fonds A", 8 * UNIT, 50_00 + 30_00, 80_00 - 50_00)]
+        );
+        assert_eq!(
+            april[0].position.realized,
+            vec![Realized {
+                day: "2025-04-30".to_string(),
+                gain: 80_00 - 50_00,
+                worked_out: true,
+                trade: None,
+            }]
+        );
+    }
+
+    /// Imports a statement of `start` to `end` of the depot's cash account,
+    /// Diba Giro, as Minveo's import does.
+    async fn statement(app: &crate::test_app::App, start: &str, end: &str) {
+        let pool = app.ledger.pool();
+        let document: i64 = sqlx::query_scalar(
+            "INSERT INTO document (path, sha256, uploaded_name, uploaded_at, period_start, \
+                                   period_end) \
+             VALUES (?, ?, 'a.pdf', '2025-12-01', ?, ?) RETURNING id",
+        )
+        .bind(format!("{end}.pdf"))
+        .bind(end.as_bytes())
+        .bind(start)
+        .bind(end)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO statement_import (document_id, account_id, importer, currency, opening, \
+                                           closing) \
+             SELECT ?, id, 'minveo-1', 'EUR', 0, 0 FROM account WHERE name = 'Diba Giro'",
+        )
+        .bind(document)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE account SET cash_account_id = (SELECT id FROM account WHERE name = 'Diba Giro') \
+             WHERE name = 'DiBa Depot'",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn after_a_missing_statement_the_correction_at_the_end_of_the_missing_month_is_the_next_ones()
+     {
+        let app = crate::test_app::app(&History {
+            transactions: vec![],
+            ..history()
+        })
+        .await;
+        statement(&app, "2025-04-01", "2025-04-30").await;
+        // May's statement is missing: June's correction is made at its end.
+        statement(&app, "2025-06-01", "2025-06-30").await;
+        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "notice").await;
+        minveo(&app, "2025-05-31", "add", 2 * UNIT, 0, "adjustment").await;
+        minveo(&app, "2025-06-10", "buy", 0, 40_00, "unknown").await;
+
+        let june = on(&app.ledger, "2025-06-30").await.unwrap();
+
+        assert_eq!(figures(&june), vec![("Fonds A", 12 * UNIT, 140_00, 0)]);
+    }
+
+    #[tokio::test]
+    async fn a_trade_without_units_is_of_the_statement_its_value_day_is_in() {
+        let app = crate::test_app::app(&History {
+            transactions: vec![],
+            ..history()
+        })
+        .await;
+        statement(&app, "2025-04-01", "2025-04-30").await;
+        statement(&app, "2025-05-01", "2025-05-31").await;
+        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "notice").await;
+        // Booked on 30 April, its money valued on 2 May.
+        minveo(&app, "2025-04-30", "buy", 0, 30_00, "unknown").await;
+        sqlx::query(
+            "INSERT INTO leg (txn_id, account_id, amount, value_date, source) \
+             SELECT max(txn.id), account.id, -30_00, '2025-05-02', 'gap' FROM txn, account \
+             WHERE account.name = 'Diba Giro'",
+        )
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+        minveo(&app, "2025-05-31", "add", 3 * UNIT, 0, "adjustment").await;
+
+        let may = on(&app.ledger, "2025-05-31").await.unwrap();
+
+        assert_eq!(figures(&may), vec![("Fonds A", 13 * UNIT, 130_00, 0)]);
+    }
+}

@@ -471,6 +471,10 @@ pub struct Texts {
     pub in_depot: &'static str,
     pub cash_by_document: &'static str,
     pub no_cash_account: &'static str,
+    /// A sale's gain as its notice prints it, as the ledger works it out
+    /// (US-57); the difference is [`Texts::difference`].
+    pub gain_by_document: &'static str,
+    pub gain_computed: &'static str,
     /// The transactions to review (US-40): the line of the things to do,
     /// by how many; the screen, also in the menu; a group's proposal
     /// confirmed, by its category and for how many; a group of no payee;
@@ -906,11 +910,13 @@ const GERMAN: Texts = Texts {
         n => format!("{n} Dokumente eines Depots passen nicht zum Depot"),
     },
     depot_mismatches_title: "Dokumente eines Depots, die nicht passen",
-    depot_mismatches_explained: "Diese Dokumente nennen einen Bestand oder ein Guthaben, das im Depot oder auf seinem Konto an dem Tag nicht so ist. Der Eintrag verschwindet von selbst, sobald es passt.",
+    depot_mismatches_explained: "Diese Dokumente nennen einen Bestand oder ein Guthaben, das im Depot oder auf seinem Konto an dem Tag nicht so ist, oder einen Gewinn eines Verkaufs, der nicht dem nach dem Fifo-Verfahren berechneten entspricht. Der Eintrag verschwindet von selbst, sobald es passt.",
     by_document: "laut Dokument",
     in_depot: "im Depot",
     cash_by_document: "Guthaben laut Dokument",
     no_cash_account: "kein Konto",
+    gain_by_document: "Gewinn laut Abrechnung",
+    gain_computed: "berechnet",
     to_review: |transactions| match transactions {
         1 => "1 Buchung zu prüfen".to_string(),
         n => format!("{n} Buchungen zu prüfen"),
@@ -1339,11 +1345,13 @@ const NORWEGIAN: Texts = Texts {
         n => format!("{n} dokumenter for et depot stemmer ikke med depotet"),
     },
     depot_mismatches_title: "Dokumenter for et depot som ikke stemmer",
-    depot_mismatches_explained: "Disse dokumentene oppgir en beholdning eller en saldo som depotet eller kontoen ikke har den dagen. Linjen forsvinner av seg selv så snart det stemmer.",
+    depot_mismatches_explained: "Disse dokumentene oppgir en beholdning eller en saldo som depotet eller kontoen ikke har den dagen, eller en gevinst ved et salg som ikke er den som er beregnet etter først inn, først ut. Linjen forsvinner av seg selv så snart det stemmer.",
     by_document: "ifølge dokumentet",
     in_depot: "i depotet",
     cash_by_document: "kontantbeholdning ifølge dokumentet",
     no_cash_account: "ingen konto",
+    gain_by_document: "gevinst ifølge sluttseddelen",
+    gain_computed: "beregnet",
     to_review: |transactions| match transactions {
         1 => "1 transaksjon å gå gjennom".to_string(),
         n => format!("{n} transaksjoner å gå gjennom"),
@@ -1702,7 +1710,9 @@ impl Texts {
     /// What a document of a depot says that the ledger does not hold
     /// (US-94): "30.06.2025 · DNB Teknologi A im DNB ASK: laut Dokument 15,2468
     /// Stück, im Depot 14,3017 Stück", or "31.12.2025 · Guthaben laut
-    /// Dokument 514,50 NOK, DNB Aksjesparekonto 0,00 NOK".
+    /// Dokument 514,50 NOK, DNB Aksjesparekonto 0,00 NOK", or a sale's gain
+    /// (US-57): "21.05.2025 · Beispiel Fonds, DiBa Depot: Gewinn laut
+    /// Abrechnung −60,00 EUR, berechnet −45,00 EUR, Differenz 15,00 EUR".
     pub fn depot_mismatch(&self, language: Language, mismatch: &DepotMismatch) -> String {
         let day = language.format_date(&mismatch.day);
         match &mismatch.what {
@@ -1735,6 +1745,28 @@ impl Texts {
                 },
                 language.format_money(booked.amount, &booked.currency)
             ),
+            Mismatched::Gain {
+                depot,
+                security,
+                printed,
+                computed,
+            } => {
+                let mut line = format!(
+                    "{day} · {security}, {depot}: {} {}, {} {}",
+                    self.gain_by_document,
+                    language.format_money(printed.amount, &printed.currency),
+                    self.gain_computed,
+                    language.format_money(computed.amount, &computed.currency)
+                );
+                if printed.currency == computed.currency {
+                    line += &format!(
+                        ", {} {}",
+                        self.difference,
+                        language.format_money(computed.amount - printed.amount, &computed.currency)
+                    );
+                }
+                line
+            }
         }
     }
 

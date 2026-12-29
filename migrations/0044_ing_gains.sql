@@ -1,0 +1,11 @@
+-- A sale's gain as ING DiBa's notice prints it (US-57), to check the gain
+-- worked out first in, first out against: its "Veräußerungsgewinn" or
+-- "Veräußerungsverlust nach Differenzmethode", in euro cents, negative for
+-- a loss.
+--
+-- The rows already there: the facts of ING DiBa's documents read by
+-- `ing-depot-2`, buys, sales, income, cancellations and holdings. The new
+-- column is NULL on each, with no CHECK or NOT NULL to test it against; the
+-- reader `ing-depot-3` reads every document anew at the next change, which
+-- replaces those rows. No other table is touched.
+ALTER TABLE ing_depot_fact ADD COLUMN gain INTEGER;

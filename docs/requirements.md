@@ -95,7 +95,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
 | [US-55](#us-55--import-vps-statements)                        | ✅    | Import VPS statements                        | [Securities](#securities)         |
 | [US-56](#us-56--import-union-investment-statements)           | ✅    | Import Union Investment statements           | [Securities](#securities)         |
-| [US-57](#us-57--holdings-with-fifo-cost-basis)                | 📋    | Holdings with FIFO cost basis                | [Securities](#securities)         |
+| [US-57](#us-57--holdings-with-fifo-cost-basis)                | 🚧    | Holdings with FIFO cost basis                | [Securities](#securities)         |
 | [US-58](#us-58--prices-from-statements)                       | ✅    | Prices from statements                       | [Securities](#securities)         |
 | [US-59](#us-59--prices-on-demand)                             | 📋    | Prices on demand                             | [Securities](#securities)         |
 | [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
@@ -1153,7 +1153,7 @@ Decided while building it, confirmed by the owner (2026-12-29): the contract's c
 
 ### US-57 — Holdings with FIFO cost basis
 
-**Planned 📋** — As the owner, I want each security's quantity, cost basis and realized gains computed first in, first out, so the numbers match how gains are taxed.
+**In progress 🚧** — As the owner, I want each security's quantity, cost basis and realized gains computed first in, first out, so the numbers match how gains are taxed.
 
 **Acceptance criteria:** checked by automated tests, and by a run over the converted history and every depot imported.
 - A buy, an allowance's buy or a lot from Bouvet's program opens a lot of its units, at a cost of the money paid with its charges. A sale takes its units from the security's oldest lots in its depot first; its realized gain is the money received, less charges, minus the cost of the units it takes.
