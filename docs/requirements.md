@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-60–US-62, US-69               | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
+| 4    | US-60, US-62, US-69              | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
 
 ## Story index
 
@@ -99,7 +99,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-58](#us-58--prices-from-statements)                       | ✅    | Prices from statements                       | [Securities](#securities)         |
 | [US-59](#us-59--prices-on-demand)                             | ✅    | Prices on demand                             | [Securities](#securities)         |
 | [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
-| [US-61](#us-61--table-of-all-securities)                      | 🚧    | Table of all securities                      | [Securities](#securities)         |
+| [US-61](#us-61--table-of-all-securities)                      | ✅    | Table of all securities                      | [Securities](#securities)         |
 | [US-62](#us-62--securities-as-a-graph)                        | 📋    | Securities as a graph                        | [Securities](#securities)         |
 | [US-63](#us-63--check-old-statements-against-kmymoney)        | ✅    | Check old statements against KMyMoney        | [Statements](#statements)         |
 | [US-64](#us-64--check-the-årsoppgave)                         | ⏳    | Check the årsoppgave                         | [Statements](#statements)         |
@@ -1204,7 +1204,7 @@ Decided while building it, confirmed by the owner (2026-12-29): a security witho
 
 ### US-61 — Table of all securities
 
-**In progress 🚧** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
+**Done ✅** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
 
 **Acceptance criteria:** checked by automated tests; the layout on the phone by the owner.
 - The table shows a row per security per depot, grouped under its depot: units, cost basis of the units held, value at the latest price with its date and source, unrealized gain, realized gain and distributions, in the depot's currency, with a total per depot and one over all depots in the reporting currency (US-53).
@@ -1213,6 +1213,8 @@ Decided while building it, confirmed by the owner (2026-12-29): a security witho
 - The overview (US-70) lists each depot with the value of its securities, counted in net worth.
 
 **Notes:** Adds the depots to the overview (US-70), with the current value of their securities, counted in the totals. A row per security per depot, grouped under its depot, as Portfolio Performance's statement of assets, with a total per depot and one over all in the reporting currency (US-53); columns: units, cost basis of the units held, value at the latest price with its date and whether it was read or fetched, unrealized gain, realized gain and distributions, each in the depot's currency. Sold securities are behind a switch, as closed accounts on the overview, showing their realized gain and distributions. On the phone: the security, its value and its total gain, the rest when a row is opened. The cash accounts' balances stay on the overview. The owner expects to change details once using it (owner, 2026-12-29).
+
+Decided while building it, confirmed by the owner (2026-12-29): a depot's total counts its sold securities too, their realized gains and distributions, though they are hidden; the total over all depots converts every figure at the latest rate; a price in another currency than the depot's is converted at the rate of its day, and of a day with prices in two currencies the depot's is taken; a distribution in another currency takes the money that reached the accounts in the depot's currency, as the cost basis does for a trade; a security held without a price shows that it has none and counts 0 on the overview; on the overview a depot holding nothing counts as closed, one that never held a security is left out, a depot is ordered within its bank as any account and leads to the table of all securities; the overview fetches the prices of the securities held. The layout on the phone checked by the owner (2026-12-29).
 
 ### US-62 — Securities as a graph
 
