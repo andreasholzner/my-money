@@ -1202,6 +1202,8 @@ Decided while building it, confirmed by the owner (2026-12-29): a security witho
 - On a security's page the owner can enter a price for a day, in the security's currency, and change or remove it.
 - A price entered by hand counts only where no document, the history or the online source has one for that day; it shows that it was entered by hand.
 
+**Notes:** Decided while building it, confirmed by the owner (2026-12-29): a conversion from KMyMoney, which replaces all data (US-13), removes the prices entered by hand with their securities, as it does the fetched ones. A price is entered for a day up to today and above zero, always in the security's currency, which the form names. A held security's page fetches its missing prices as the table does (US-59); a sold one's fetches none, so it puts nothing among the things to do. A price changed to another day moves there, replacing one entered for that day. A single point is the decimals' ("126.2110"), but before exactly three digits ("1.234") it could be German grouping, and such a price is refused.
+
 ### US-61 — Table of all securities
 
 **Done ✅** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
