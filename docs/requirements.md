@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-56–US-62, US-69, US-93        | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-93; US-56, which gives the history's UniGlobal its ISIN; US-58, collecting the prices all the imported documents print; US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
+| 4    | US-56–US-62, US-69               | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-56, which gives the history's UniGlobal its ISIN; US-58, collecting the prices all the imported documents print; US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
 
 ## Story index
 
@@ -131,7 +131,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
 | [US-91](#us-91--upload-a-zip-of-documents)                    | ✅    | Upload a zip of documents                    | [Statements](#statements)         |
 | [US-92](#us-92--propose-a-new-account-from-a-statement)       | ✅    | Propose a new account from a statement       | [Statements](#statements)         |
-| [US-93](#us-93--import-ing-dibas-depot-notices)               | 🚧    | Import ING DiBa's depot notices              | [Securities](#securities)         |
+| [US-93](#us-93--import-ing-dibas-depot-notices)               | ✅    | Import ING DiBa's depot notices              | [Securities](#securities)         |
 | [US-94](#us-94--import-dnbs-fund-statements)                  | ✅    | Import DNB's fund statements                 | [Securities](#securities)         |
 
 ### Maintaining this file
@@ -1256,7 +1256,7 @@ Decided while building it, confirmed by the owner (2026-12-29): the salary of a 
 
 ### US-93 — Import ING DiBa's depot notices
 
-**In progress 🚧** — As the owner, I want the DiBa depot's trades and distributions from 2025 up to its closing imported from ING's notices, so its sales and gains are in the ledger and it no longer holds the units of 31.12.2024.
+**Done ✅** — As the owner, I want the DiBa depot's trades and distributions from 2025 up to its closing imported from ING's notices, so its sales and gains are in the ledger and it no longer holds the units of 31.12.2024.
 
 **Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least a buy and a sale notice, an Ertragsabrechnung and a Depotauszug; and by a run over the owner's DiBa folder.
 - Each trade notice of 2025 is imported: a trade with the security and its units on the DiBa depot and its "Endbetrag", with the commission in it, on Diba Extra, on its day of execution. A trade notice is imported only once.
@@ -1266,6 +1266,8 @@ Decided while building it, confirmed by the owner (2026-12-29): the salary of a 
 - Run over the owner's folder: every 2025 buy and sale and every 2025 distribution is imported; the depot holds the units of the Depotauszug per 31.03.2025 on that day, and none after the sale of 21.05.2025 notified on 22.05.2025.
 
 **Notes:** Added while refining step 4 (owner, 2026-12-29): the history from KMyMoney ends on 31.12.2024, but in 2025 the savings plan bought the iShares ETF every month until May, and every security was sold between 21.03.2025 and 22.05.2025. The owner's folder holds every 2025 trade notice ("Abrechnung"), distribution notice ("Ertragsabrechnung") and depot statement ("Depotauszug"), filed by US-84. Modelled as the Minveo depot (US-82, ADR-0013). Its cash account is Diba Extra, the Extra-Konto 5540107700, which paid for the savings plan and received the sales. Its last statement, of 2025, exists only on paper, and reading one statement by OCR is not worth it, so as a workaround a trade's money is taken from its notice, the "Endbetrag" with the commission in it, and a distribution's from its Ertragsabrechnung; Diba Extra stays an account without imported statements, its transfers derived (US-80), the trades booked beside them (owner, 2026-12-29).
+
+Decided while building it, confirmed by the owner (2026-12-29): a notice of income of nothing books nothing, as the four Ertragsabrechnungen of 2025 are each a Vorabpauschale of 0,00; income paid out is a distribution whose payee is its security, while a buy or sale has no payee, as DNB's have none. A trade is booked once per order, however many copies of its notice there are, and not at all once a cancellation ("Storno der Ordernummer …") takes its order back. Diba Extra is found by the IBAN the notices print and becomes the depot's cash account. The year-end Depotauszug per 31.12.2024 is checked too, against KMyMoney's units; a security the depot holds that a Depotauszug does not list is listed with none printed. The prices the notices print are left to US-58. Run over the owner's folder (2026-12-29): the five savings plan buys and six sales of 2025 are booked, their Endbetrag on Diba Extra; the Depotauszüge per 31.12.2024 and 31.03.2025 agree with the depot, and nothing is listed; the depot holds no units after the sale of 21.05.2025; no distribution is booked, as none of 2025 paid anything.
 
 ### US-94 — Import DNB's fund statements
 
