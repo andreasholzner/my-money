@@ -1230,6 +1230,8 @@ Decided while building it, confirmed by the owner (2026-12-29): a depot's total 
 
 **Notes:** Two lines over time, the securities' value and the money invested in them (their cost basis), as Ghostfolio and Portfolio Performance draw them; all depots together in the reporting currency by default, narrowed to a depot or a security chosen in the table; a range of 1 year, 5 years or all, as the category trends (US-52); daily values from the prices of US-59, so a sold security counts until its sale (owner, 2026-12-29).
 
+Decided while building it, confirmed by the owner (2026-12-29): the depot or security is chosen above the graph rather than in the table, a security within its depot; a security held before it has any price counts at its cost until its first; each day is converted at its own rate, today at the latest kept, and a day without the rate of a currency leaves its securities out and names the currency; the graph opens on all years, with a point for every day.
+
 ### US-65 — Tax figures
 
 **Backlog ⏳** — As the owner, I want tax figures such as the skjermingsfradrag computed, so I need not work them out myself.
