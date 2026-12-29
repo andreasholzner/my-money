@@ -9,11 +9,12 @@
 //! Each booking stays as it is while the documents say the same, so what
 //! the owner set on it stays too; one they no longer say is taken out.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use sqlx::SqliteConnection;
 
 use super::super::dnb_funds::Shares;
+use super::super::keyed::{self, Booking, Table, Trade};
 use super::{FactRow, new_security, security};
 use crate::history::LAST_DAY;
 
@@ -30,24 +31,6 @@ struct Printed {
     day: String,
     units: i64,
     amount: i64,
-}
-
-/// A transaction to book: on its day, with its payee, its legs on the cash
-/// account and its trade on the depot.
-struct Booking {
-    key: String,
-    day: String,
-    payee: Option<String>,
-    leg: Option<(i64, i64)>,
-    trade: Option<Trade>,
-}
-
-struct Trade {
-    security: i64,
-    kind: &'static str,
-    units: i64,
-    amount: i64,
-    units_from: &'static str,
 }
 
 /// Books the shares the facts `facts` print after the history on `depot`
@@ -107,10 +90,12 @@ pub(super) async fn book(
             payee: None,
             leg: cash.map(|cash| (cash, -printed.amount)),
             trade: Some(Trade {
+                depot,
                 security,
                 kind: "buy",
                 units: printed.units,
                 amount: printed.amount,
+                currency: currency.to_string(),
                 units_from: "notice",
             }),
         };
@@ -134,100 +119,19 @@ pub(super) async fn book(
                 payee: Some(company),
                 leg: cash.map(|cash| (cash, printed.amount)),
                 trade: Some(Trade {
+                    depot,
                     security,
                     kind: "dividend",
                     units: 0,
                     amount: printed.amount,
+                    currency: currency.to_string(),
                     units_from: "none",
                 }),
             }),
         }
     }
 
-    // Those booked before that the documents no longer print go.
-    let booked: Vec<(i64, String)> = sqlx::query_as("SELECT txn_id, key FROM share_booking")
-        .fetch_all(&mut *tx)
-        .await?;
-    let keys: HashSet<&str> = wanted.iter().map(|booking| booking.key.as_str()).collect();
-    let gone: Vec<i64> = booked
-        .iter()
-        .filter(|(_, key)| !keys.contains(key.as_str()))
-        .map(|(txn, _)| *txn)
-        .collect();
-    let ids = serde_json::to_string(&gone)?;
-    sqlx::query("DELETE FROM trade WHERE txn_id IN (SELECT value FROM json_each(?))")
-        .bind(&ids)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM leg WHERE txn_id IN (SELECT value FROM json_each(?))")
-        .bind(&ids)
-        .execute(&mut *tx)
-        .await?;
-    crate::split::drop_parts(&mut *tx, &gone).await?;
-    sqlx::query("DELETE FROM txn WHERE id IN (SELECT value FROM json_each(?))")
-        .bind(&ids)
-        .execute(&mut *tx)
-        .await?;
-
-    let kept: HashSet<&str> = booked.iter().map(|(_, key)| key.as_str()).collect();
-    let mut payees = crate::payee::by_key(&mut *tx).await?;
-    for booking in wanted.iter().filter(|b| !kept.contains(b.key.as_str())) {
-        let payee = match &booking.payee {
-            Some(name) => Some(match payees.get(&crate::payee::key(name)) {
-                Some(&id) => id,
-                None => {
-                    let id: i64 =
-                        sqlx::query_scalar("INSERT INTO payee (name) VALUES (?) RETURNING id")
-                            .bind(name)
-                            .fetch_one(&mut *tx)
-                            .await?;
-                    payees.insert(crate::payee::key(name), id);
-                    id
-                }
-            }),
-            None => None,
-        };
-        let txn: i64 = sqlx::query_scalar(
-            "INSERT INTO txn (date, payee_id, payee_derived) VALUES (?, ?, ?) RETURNING id",
-        )
-        .bind(&booking.day)
-        .bind(payee)
-        .bind(payee.is_some())
-        .fetch_one(&mut *tx)
-        .await?;
-        if let Some((account, amount)) = booking.leg {
-            sqlx::query(
-                "INSERT INTO leg (txn_id, account_id, amount, source) VALUES (?, ?, ?, 'notice')",
-            )
-            .bind(txn)
-            .bind(account)
-            .bind(amount)
-            .execute(&mut *tx)
-            .await?;
-        }
-        if let Some(trade) = &booking.trade {
-            sqlx::query(
-                "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, currency, \
-                                    units_from) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            )
-            .bind(txn)
-            .bind(depot)
-            .bind(trade.security)
-            .bind(trade.kind)
-            .bind(trade.units)
-            .bind(trade.amount)
-            .bind(currency)
-            .bind(trade.units_from)
-            .execute(&mut *tx)
-            .await?;
-        }
-        sqlx::query("INSERT INTO share_booking (txn_id, key) VALUES (?, ?)")
-            .bind(txn)
-            .bind(&booking.key)
-            .execute(&mut *tx)
-            .await?;
-    }
+    keyed::keep(tx, Table::Shares, &wanted).await?;
 
     // The prices of the lots, the buys and the year-end statements.
     for fact in facts {

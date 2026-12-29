@@ -131,7 +131,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-90](#us-90--file-several-documents-at-once)               | ⏳    | File several documents at once               | [Statements](#statements)         |
 | [US-91](#us-91--upload-a-zip-of-documents)                    | ✅    | Upload a zip of documents                    | [Statements](#statements)         |
 | [US-92](#us-92--propose-a-new-account-from-a-statement)       | ✅    | Propose a new account from a statement       | [Statements](#statements)         |
-| [US-93](#us-93--import-ing-dibas-depot-notices)               | 📋    | Import ING DiBa's depot notices              | [Securities](#securities)         |
+| [US-93](#us-93--import-ing-dibas-depot-notices)               | 🚧    | Import ING DiBa's depot notices              | [Securities](#securities)         |
 | [US-94](#us-94--import-dnbs-fund-statements)                  | ✅    | Import DNB's fund statements                 | [Securities](#securities)         |
 
 ### Maintaining this file
@@ -1256,7 +1256,7 @@ Decided while building it, confirmed by the owner (2026-12-29): the salary of a 
 
 ### US-93 — Import ING DiBa's depot notices
 
-**Planned 📋** — As the owner, I want the DiBa depot's trades and distributions from 2025 up to its closing imported from ING's notices, so its sales and gains are in the ledger and it no longer holds the units of 31.12.2024.
+**In progress 🚧** — As the owner, I want the DiBa depot's trades and distributions from 2025 up to its closing imported from ING's notices, so its sales and gains are in the ledger and it no longer holds the units of 31.12.2024.
 
 **Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least a buy and a sale notice, an Ertragsabrechnung and a Depotauszug; and by a run over the owner's DiBa folder.
 - Each trade notice of 2025 is imported: a trade with the security and its units on the DiBa depot and its "Endbetrag", with the commission in it, on Diba Extra, on its day of execution. A trade notice is imported only once.

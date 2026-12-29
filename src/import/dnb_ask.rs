@@ -391,9 +391,12 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
         .bind(serde_json::to_string(&emptied)?)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM depot_mismatch")
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "DELETE FROM depot_mismatch WHERE document_id IN (SELECT id FROM document WHERE bank = ?)",
+    )
+    .bind(Bank::Dnb.name())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM price WHERE source = 'receipt'")
         .execute(&mut *tx)
         .await?;
@@ -697,7 +700,7 @@ fn names(text: Option<&str>, fund: &str) -> bool {
 /// as its symbol, KMyMoney's being so; else by its name; else one the
 /// depot holds whose name the printed one starts with, as "Bouvet ASA"
 /// names KMyMoney's "Bouvet". One found gets the ISIN if it has none.
-async fn security(
+pub(super) async fn security(
     tx: &mut SqliteConnection,
     depot: i64,
     fund: &str,
@@ -745,7 +748,7 @@ async fn security(
 }
 
 /// A new security, the fund `fund`, priced in `currency`.
-async fn new_security(
+pub(super) async fn new_security(
     tx: &mut SqliteConnection,
     fund: &str,
     isin: Option<&str>,

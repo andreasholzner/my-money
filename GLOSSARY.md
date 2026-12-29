@@ -103,7 +103,7 @@ _Norwegian_: depot
 _Avoid_: Portfolio, investment account, brokerage account
 
 **Cash account**:
-The account in which a bank keeps a depot's money: buys are paid from it, sales and distributions paid into it, the bank's and the advisor's fees charged on it. An account like any other, usually with statements of its own; where it has none, as the DNB aksjesparekonto's, a sale's money is read from its receipt, a dividend's from VPS's notice of payment or DNB's payslip.
+The account in which a bank keeps a depot's money: buys are paid from it, sales and distributions paid into it, the bank's and the advisor's fees charged on it. An account like any other, usually with statements of its own; where it has none, as the DNB aksjesparekonto's, a sale's money is read from its receipt, a dividend's from VPS's notice of payment or DNB's payslip; where its last statement is on paper only, as Diba Extra's for the ING DiBa depot, a trade's money is read from its trade notice, income from its notice of income.
 _German_: Verrechnungskonto
 _Norwegian_: oppgjørskonto
 _Avoid_: Settlement account, brokerage account, deposit account

@@ -1,0 +1,27 @@
+Jahresdepotauszug
+Sehr geehrter Herr Mustermann,
+wir übersenden Ihnen hiermit die zum 31.12.2024 abgeschlossene Aufstellung der für Sie verwahrten
+Wertpapiere. Ihre Bestände werden in der Girosammelverwahrung geführt - es sei denn, es ist ein
+besonderer Verwahrart-Hinweis in der Aufstellung vermerkt.
+Stücke/Nominale Wertpapier-Informationen Kurs Kurswert
+Devisenkurs
+10,50000 Stück Beispiel Fonds 195,00 USD 1.970,00 EUR
+Inhaber-Anteile A (USD) o.N. 1,0389
+ISIN (WKN): LU0000000001 (A00001)
+100,00000 Stück Beispiel World ETF 66,00 EUR 6.600,00 EUR
+Registered Shares USD (Acc)o.N
+ISIN (WKN): IE0000000002 (A00002)
+Verwahrart: Wertpapierrechnung
+Lagerland: Großbritannien
+Anzahl Posten: 2 Gesamtkurswert 8.570,00 EUR
+Depotinhaber: Max Mustermann
+Direkt-Depot Nr.: 1234567890
+Datum: 14.01.2025
+Seite: 1 von 2
+Herrn
+Max Mustermann
+Musterstr. 1
+12345 Musterstadt
+ING-DiBa AG · 60628 Frankfurt am Main
+ING-DiBa AG · Theodor-Heuss-Allee 2 · 60486 Frankfurt am Main · Sitz: Frankfurt am Main · AG Frankfurt am Main · HRB 7727
+Steuernummer: 014 220 2800 4 · USt-IdNr.: DE 114 103 475 · Internet: www.ing.de · BIC: INGDDEFFXXX · Mitglied im Einlagensicherungsfonds

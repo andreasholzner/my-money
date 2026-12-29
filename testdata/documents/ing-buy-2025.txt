@@ -1,0 +1,27 @@
+Wertpapierabrechnung Kauf aus Sparplan
+Ordernummer 100000101.001
+ISIN (WKN) IE0000000002 (A00002)
+Wertpapierbezeichnung Beispiel World ETF
+Registered Shares USD (Acc)o.N
+Nominale Stück 1,50000
+Kurs EUR 66,67
+Handelsplatz Xetra
+Ausführungstag / -zeit 15.01.2025 um 09:04:28 Uhr
+Kurswert EUR 100,00
+Zwischensumme EUR 100,00
+Endbetrag zu Ihren Lasten EUR 100,00
+Abrechnungs-IBAN DE34 5001 0517 0987 6543 21
+Valuta 17.01.2025
+Wertpapiere zugunsten Wertpapierrechnung Großbritannien.
+Direkt-Depot Nr.: 1234567890
+Datum: 15.01.2025
+Seite: 1 von 1
+Bei Fragen besuchen Sie uns einfach unter www.ing.de/wertpapierwissen - da gibt es viele schnelle
+Antworten.
+Herrn
+Max Mustermann
+Musterstr. 1
+12345 Musterstadt
+ING-DiBa AG · 60628 Frankfurt am Main
+ING-DiBa AG · Theodor-Heuss-Allee 2 · 60486 Frankfurt am Main · Sitz: Frankfurt am Main · AG Frankfurt am Main · HRB 7727
+Steuernummer: 014 220 2800 4 · USt-IdNr.: DE 114 103 475 · Internet: www.ing.de · BIC: INGDDEFFXXX · Mitglied im Einlagensicherungsfonds

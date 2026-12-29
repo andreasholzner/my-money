@@ -124,6 +124,7 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
     sync(ledger, None, &unchecked).await?;
     super::depot::catch_up(ledger).await?;
     super::dnb_ask::catch_up(ledger).await?;
+    super::ing_depot::catch_up(ledger).await?;
     Ok(())
 }
 
