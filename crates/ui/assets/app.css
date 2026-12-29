@@ -444,3 +444,5 @@ table.entered-prices td.buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .graph-readout dl { display: grid; grid-template-columns: auto auto; gap: 0.25rem 1.5rem; justify-content: start; margin: 0; }
 .graph-readout dt { color: #555; }
 .graph-readout dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: bold; }
+/* Long names would make the choice wider than the phone's screen. */
+.graph-choice .narrow-to { max-width: 100%; min-width: 0; }
