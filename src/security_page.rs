@@ -266,7 +266,10 @@ mod tests {
     async fn a_price_entered_by_hand_is_the_latest_and_shows_it_was_entered_by_hand() {
         let (app, id) = app().await;
 
-        assert_eq!(enter(&app, id, "2025-03-31", (14_00, 100)).await, StatusCode::NO_CONTENT);
+        assert_eq!(
+            enter(&app, id, "2025-03-31", (14_00, 100)).await,
+            StatusCode::NO_CONTENT
+        );
 
         let page: SecurityPage = get_json(&app, &security_path(id)).await;
         assert_eq!(
@@ -298,7 +301,10 @@ mod tests {
         enter(&app, id, "2025-03-31", (14_00, 100)).await;
         enter(&app, id, "2025-02-28", (13_00, 100)).await;
 
-        assert_eq!(enter(&app, id, "2025-03-31", (14_50, 100)).await, StatusCode::NO_CONTENT);
+        assert_eq!(
+            enter(&app, id, "2025-03-31", (14_50, 100)).await,
+            StatusCode::NO_CONTENT
+        );
         let page: SecurityPage = get_json(&app, &security_path(id)).await;
         assert_eq!(
             page.entered,
@@ -324,7 +330,10 @@ mod tests {
         let page: SecurityPage = get_json(&app, &security_path(id)).await;
         assert_eq!(page.entered, [entered("2024-12-31", 99_00, false)]);
         let price = page.price.unwrap();
-        assert_eq!((price.numerator, price.source), (12_50, PriceSource::History));
+        assert_eq!(
+            (price.numerator, price.source),
+            (12_50, PriceSource::History)
+        );
     }
 
     #[tokio::test]
@@ -380,14 +389,24 @@ mod tests {
 
         let missing = id + 1;
         assert_eq!(
-            request(&app, "GET", &security_path(missing), None).await.status(),
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(enter(&app, missing, "2025-03-31", (1, 1)).await, StatusCode::NOT_FOUND);
-        assert_eq!(
-            request(&app, "DELETE", &entered_price_path(missing, "2025-03-31"), None)
+            request(&app, "GET", &security_path(missing), None)
                 .await
                 .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            enter(&app, missing, "2025-03-31", (1, 1)).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            request(
+                &app,
+                "DELETE",
+                &entered_price_path(missing, "2025-03-31"),
+                None
+            )
+            .await
+            .status(),
             StatusCode::NOT_FOUND
         );
     }

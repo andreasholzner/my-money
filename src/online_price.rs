@@ -931,7 +931,12 @@ pub(crate) mod tests {
                 // The history's, in another currency, still wins.
                 ("2025-01-06", "USD", (99_50, 100), Origin::History),
                 ("2025-01-07", "EUR", (101_00, 100), Origin::Fetched),
-                ("2025-01-08", "EUR", (101_50, 100), Origin::Document(document)),
+                (
+                    "2025-01-08",
+                    "EUR",
+                    (101_50, 100),
+                    Origin::Document(document)
+                ),
                 // In the security's currency.
                 ("2025-01-09", "EUR", (102_50, 100), Origin::Entered),
             ]
