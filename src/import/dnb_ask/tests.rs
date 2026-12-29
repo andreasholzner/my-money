@@ -414,6 +414,35 @@ async fn a_difference_within_dnbs_rounding_is_made_up_and_not_listed() {
 }
 
 #[tokio::test]
+async fn the_prices_the_documents_print_are_kept_as_their_own_after_every_change() {
+    let app = ask_app().await;
+    // The payslip makes the depot's cash account, so the steps of other
+    // banks' depots go over it too at each change.
+    documents(&app, &["dnb-dividend-payslip", "dnb-fund-receipt-sale"]).await;
+    documents(&app, &["dnb-fund-statement"]).await;
+
+    let prices: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT security.name, price.date, price.source FROM price \
+         JOIN security ON security.id = price.security_id \
+         WHERE price.date > '2024-12-31' ORDER BY price.date, security.name",
+    )
+    .fetch_all(app.ledger.pool())
+    .await
+    .unwrap();
+    assert!(!prices.is_empty());
+    assert!(
+        prices.iter().all(|(_, _, source)| source == "receipt"),
+        "{prices:?}"
+    );
+    assert!(prices.contains(&(
+        "DNB Teknologi A".into(),
+        "2025-07-03".into(),
+        "receipt".into()
+    )));
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn the_cash_the_reports_state_is_checked_against_the_cash_account() {
     let app = ask_app().await;
     documents(

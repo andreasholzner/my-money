@@ -38,9 +38,6 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
     .fetch_all(ledger.pool())
     .await?;
     let mut tx = ledger.pool().begin().await?;
-    sqlx::query("DELETE FROM price WHERE source = 'statement'")
-        .execute(&mut *tx)
-        .await?;
     for (depot, cash, currency) in depots {
         let documents: Vec<i64> = placed
             .iter()
@@ -266,6 +263,15 @@ async fn book(
     depot: Depot<'_>,
     documents: &[i64],
 ) -> anyhow::Result<()> {
+    // The prices read from its statements before, of the securities it
+    // trades: those of other depots' documents stay (US-94).
+    sqlx::query(
+        "DELETE FROM price WHERE source = 'statement' \
+         AND security_id IN (SELECT security_id FROM trade WHERE depot_id = ?)",
+    )
+    .bind(depot.id)
+    .execute(&mut *tx)
+    .await?;
     // The transactions of the trades booked before: an adjustment's, and a
     // trade's whose legs went with their statement, are left with nothing.
     // KMyMoney's are not, nor those read from DNB's fund documents (US-94).

@@ -326,6 +326,35 @@ async fn a_securitys_name_and_currency_are_the_latest_statements_with_its_price_
 }
 
 #[tokio::test]
+async fn the_prices_of_securities_another_depot_trades_stay() {
+    let app = minveo_app().await;
+    let security: i64 = sqlx::query_scalar(
+        "INSERT INTO security (name, currency) VALUES ('Anderswo', 'EUR') RETURNING id",
+    )
+    .fetch_one(app.ledger.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO price (security_id, date, currency, numerator, denominator, source) \
+         VALUES (?, '2021-01-15', 'EUR', 100, 1, 'statement')",
+    )
+    .bind(security)
+    .execute(app.ledger.pool())
+    .await
+    .unwrap();
+
+    january_and_february(&app).await;
+
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM price WHERE security_id = ?")
+        .bind(security)
+        .fetch_one(app.ledger.pool())
+        .await
+        .unwrap();
+    assert_eq!(kept, 1);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_trade_notice_and_the_closed_trades_give_the_units_of_their_trades() {
     let app = minveo_app().await;
     // The notice in a zip, as Minveo's documents of a year are downloaded.

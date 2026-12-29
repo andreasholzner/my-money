@@ -355,6 +355,9 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
     sqlx::query("DELETE FROM depot_mismatch")
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM price WHERE source = 'receipt'")
+        .execute(&mut *tx)
+        .await?;
 
     let Some((depot, currency)) = the_depot(tx).await? else {
         return Ok(());
@@ -476,7 +479,7 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
         if trade.price.0 > 0 {
             sqlx::query(
                 "INSERT INTO price (security_id, date, currency, numerator, denominator, source) \
-                 VALUES (?, ?, ?, ?, ?, 'statement') ON CONFLICT DO NOTHING",
+                 VALUES (?, ?, ?, ?, ?, 'receipt') ON CONFLICT DO NOTHING",
             )
             .bind(security)
             .bind(&trade.day)

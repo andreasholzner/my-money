@@ -5,7 +5,8 @@
 -- the depot holds and the cash account has, checked against the ledger.
 --
 -- The rows already there: the converted history's legs, trades and
--- securities, the ASK's depot and its funds among them; legs from
+-- securities and prices, the ASK's depot and its funds among them;
+-- Minveo's month-end prices read from its statements; legs from
 -- statements, 1260.45.16860's savings plan debits of 2025 among them;
 -- opening balances, derived legs and results (US-80), the legs making up a
 -- missing statement (US-82); Minveo's trades with their units' sources;
@@ -41,6 +42,22 @@ ALTER TABLE trade ADD COLUMN units_from TEXT NOT NULL DEFAULT 'history'
 UPDATE trade SET units_from = trade_units_from.units_from
     FROM trade_units_from WHERE trade_units_from.id = trade.id;
 DROP TABLE trade_units_from;
+
+-- A price may now also be read from DNB's fund documents (`receipt`), kept
+-- anew from them at each change, apart from those read from Minveo's
+-- statements (`statement`). Made anew as the leg's source: every price,
+-- KMyMoney's and those of Minveo's statements, keeps its source, which the
+-- new check accepts as the old one did. The column is in no index, and the
+-- primary key stays as it is.
+CREATE TEMP TABLE price_source AS SELECT security_id, date, currency, source FROM price;
+ALTER TABLE price DROP COLUMN source;
+ALTER TABLE price ADD COLUMN source TEXT NOT NULL DEFAULT 'history'
+    CHECK (source IN ('history', 'statement', 'receipt'));
+UPDATE price SET source = price_source.source
+    FROM price_source
+    WHERE price_source.security_id = price.security_id AND price_source.date = price.date
+      AND price_source.currency = price.currency;
+DROP TABLE price_source;
 
 -- What DNB's documents of the aksjesparekonto say of it, read once from
 -- the archive, as `depot_document_read` says (with the reader `dnb-fund-1`):
