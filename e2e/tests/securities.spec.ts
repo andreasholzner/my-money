@@ -54,3 +54,25 @@ test("the total over all depots is in the reporting currency", async ({ page }) 
 
   await expect(total).toHaveText("1.200,00 EUR");
 });
+
+// US-62: the table switches to a graph of the value and the cost basis.
+test("the table switches to a graph of the value and cost basis, narrowed to a depot or security", async ({
+  page,
+}) => {
+  await page.goto("/securities");
+  await page.getByRole("button", { name: "Grafik" }).click();
+
+  const chart = page.getByRole("img", { name: "Wert und Anschaffungskosten der Wertpapiere" });
+  await expect(chart.locator("polyline")).toHaveCount(2);
+  // Today: 10 units at 120 EUR and their cost of 1,000 EUR, at 11.75.
+  const readout = page.locator(".graph-readout");
+  await expect(readout.locator(".value")).toHaveText("14.100,00 NOK");
+  await expect(readout.locator(".cost")).toHaveText("11.750,00 NOK");
+
+  // Altfonds, sold in 2022, counts until its sale and no longer.
+  await page.getByRole("combobox", { name: "Depot oder Wertpapier" }).selectOption("7:2");
+  await page.getByRole("button", { name: "Alles" }).click();
+  await expect(readout.locator(".value")).toHaveText("0,00 NOK");
+  await page.getByRole("button", { name: "Tabelle" }).click();
+  await expect(page.locator(rows)).toHaveCount(1);
+});

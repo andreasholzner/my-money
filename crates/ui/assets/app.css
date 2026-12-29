@@ -433,3 +433,14 @@ table.entered-prices thead th { font-size: 0.85rem; color: #555; font-weight: no
 table.entered-prices td.amount, table.entered-prices th.amount { text-align: right; font-variant-numeric: tabular-nums; }
 table.entered-prices .superseded { color: #777; }
 table.entered-prices td.buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+/* US-62: the securities as a graph, a line of their value and one of
+   their cost basis. */
+.view-kind { margin-bottom: 0.75rem; }
+.graph-choice { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+.securities-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.securities-chart .line.cost { stroke-width: 1.5; }
+.graph-readout h2 { margin-bottom: 0.25rem; }
+.graph-readout dl { display: grid; grid-template-columns: auto auto; gap: 0.25rem 1.5rem; justify-content: start; margin: 0; }
+.graph-readout dt { color: #555; }
+.graph-readout dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: bold; }

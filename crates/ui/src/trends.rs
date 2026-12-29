@@ -32,7 +32,7 @@ fn colour(choice: &TrendChoice, id: i64) -> &'static str {
 
 /// The colour standing for a category.
 #[component]
-fn Swatch(colour: &'static str) -> Element {
+pub(crate) fn Swatch(colour: &'static str) -> Element {
     rsx! { span { class: "swatch", style: "background: {colour}" } }
 }
 
@@ -208,7 +208,7 @@ fn Step(selected: Signal<Option<usize>>) -> Element {
 
 /// The chart's size in its own units, as wide as the screen has room for,
 /// so its text stays the size of the screen's.
-fn size(line: Line) -> (f64, f64) {
+pub(crate) fn size(line: Line) -> (f64, f64) {
     match line {
         Line::Wide => (720.0, 320.0),
         Line::Narrow => (360.0, 260.0),
@@ -216,10 +216,10 @@ fn size(line: Line) -> (f64, f64) {
 }
 
 /// Room for the axes' labels: left, right, top, bottom.
-const MARGIN: (f64, f64, f64, f64) = (64.0, 12.0, 24.0, 28.0);
+pub(crate) const MARGIN: (f64, f64, f64, f64) = (64.0, 12.0, 24.0, 28.0);
 
 /// A round step between the axis' lines, about a quarter of `range`.
-fn tick_step(range: f64) -> f64 {
+pub(crate) fn tick_step(range: f64) -> f64 {
     let rough = (range / 4.0).max(1.0);
     let power = 10f64.powf(rough.log10().floor());
     let step = [1.0, 2.0, 5.0, 10.0]

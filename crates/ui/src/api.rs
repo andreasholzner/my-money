@@ -72,6 +72,19 @@ pub async fn securities(currency: ReportingCurrency) -> Result<my_money_types::S
     get(&format!("{}?{query}", my_money_types::SECURITIES_PATH)).await
 }
 
+/// The securities' value and cost basis over the days `query` asks for
+/// (US-62).
+pub async fn securities_graph(
+    query: my_money_types::SecuritiesGraphQuery,
+) -> Result<my_money_types::SecuritiesGraph, Failed> {
+    let query = serde_urlencoded::to_string(query).map_err(|_| Failed)?;
+    get(&format!(
+        "{}?{query}",
+        my_money_types::SECURITIES_GRAPH_PATH
+    ))
+    .await
+}
+
 /// A security's page (US-60).
 pub async fn security(id: i64) -> Result<my_money_types::SecurityPage, Failed> {
     get(&my_money_types::security_path(id)).await

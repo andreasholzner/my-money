@@ -49,6 +49,10 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             get(crate::securities::table),
         )
         .route(
+            my_money_types::SECURITIES_GRAPH_PATH,
+            get(crate::securities::graph),
+        )
+        .route(
             my_money_types::SECURITY_ROUTE,
             get(crate::security_page::page),
         )

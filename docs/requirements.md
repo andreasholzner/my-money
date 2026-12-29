@@ -100,7 +100,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-59](#us-59--prices-on-demand)                             | ✅    | Prices on demand                             | [Securities](#securities)         |
 | [US-60](#us-60--enter-a-price-by-hand)                        | ✅    | Enter a price by hand                        | [Securities](#securities)         |
 | [US-61](#us-61--table-of-all-securities)                      | ✅    | Table of all securities                      | [Securities](#securities)         |
-| [US-62](#us-62--securities-as-a-graph)                        | 📋    | Securities as a graph                        | [Securities](#securities)         |
+| [US-62](#us-62--securities-as-a-graph)                        | 🚧    | Securities as a graph                        | [Securities](#securities)         |
 | [US-63](#us-63--check-old-statements-against-kmymoney)        | ✅    | Check old statements against KMyMoney        | [Statements](#statements)         |
 | [US-64](#us-64--check-the-årsoppgave)                         | ⏳    | Check the årsoppgave                         | [Statements](#statements)         |
 | [US-65](#us-65--tax-figures)                                  | ⏳    | Tax figures                                  | [Securities](#securities)         |
@@ -1220,7 +1220,7 @@ Decided while building it, confirmed by the owner (2026-12-29): a depot's total 
 
 ### US-62 — Securities as a graph
 
-**Planned 📋** — As the owner, I want to switch the securities table to a graph of their values over time, so I see how my investments developed.
+**In progress 🚧** — As the owner, I want to switch the securities table to a graph of their values over time, so I see how my investments developed.
 
 **Acceptance criteria:** checked by automated tests of the values drawn; the graph's look by the owner.
 - The table switches to a graph of two lines over time: the value of the securities and their cost basis, all depots together in the reporting currency.

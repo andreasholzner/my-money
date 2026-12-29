@@ -87,27 +87,33 @@ pub struct Realized {
 pub fn fifo(changes: &[Change]) -> Position {
     let mut position = Position::default();
     for change in changes {
+        position.apply(change);
+    }
+    position
+}
+
+impl Position {
+    /// Books `change`, the next one in order: units added open a lot,
+    /// units taken out come from the oldest lots first.
+    pub fn apply(&mut self, change: &Change) {
         if change.units > 0 {
-            position.lots.push(Lot {
+            self.lots.push(Lot {
                 day: change.day.clone(),
                 units: change.units,
                 cost: change.money,
                 worked_out: change.worked_out,
             });
-            continue;
+            return;
         }
-        let cost = position.take(-change.units);
-        position.realized.push(Realized {
+        let cost = self.take(-change.units);
+        self.realized.push(Realized {
             day: change.day.clone(),
             gain: -change.money - cost,
             worked_out: change.worked_out,
             trade: change.trade,
         });
     }
-    position
-}
 
-impl Position {
     /// Takes `units` from the oldest lots first: the cost of those taken.
     /// A lot taken in part keeps the rest of its cost, so no cost is lost
     /// to rounding.
@@ -139,14 +145,7 @@ impl Position {
 /// it so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Holding {
-    pub depot_id: i64,
-    /// The depot's name.
-    pub depot: String,
-    pub security_id: i64,
-    /// The security's name.
-    pub security: String,
-    /// The currency of the cost and gains: the depot's.
-    pub currency: String,
+    pub held: Held,
     pub position: Position,
 }
 
@@ -155,6 +154,33 @@ pub struct Holding {
 /// not add up, its trades without units so far count without the month's
 /// correction, which comes at its end.
 pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
+    Ok(changes(ledger, day)
+        .await?
+        .into_iter()
+        .map(|(held, changes)| Holding {
+            held,
+            position: fifo(&changes),
+        })
+        .collect())
+}
+
+/// A security a depot held at some time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Held {
+    pub depot_id: i64,
+    /// The depot's name.
+    pub depot: String,
+    pub security_id: i64,
+    /// The security's name.
+    pub security: String,
+    /// The currency of its changes' money: the depot's.
+    pub currency: String,
+}
+
+/// Each security of each depot with its changes up to the end of `day`, in
+/// the order they are booked, by depot and security name; as [`on`] counts
+/// them.
+pub async fn changes(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<(Held, Vec<Change>)>> {
     let traded: Vec<Traded> = sqlx::query_as(
         "SELECT trade.id, txn.date AS day, depot.id AS depot_id, depot.name AS depot, \
                 depot.currency AS depot_currency, \
@@ -191,7 +217,7 @@ pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
     )
     .fetch_all(ledger.pool())
     .await?;
-    let mut holdings: Vec<Holding> = Vec::new();
+    let mut holdings: Vec<(Held, Vec<Change>)> = Vec::new();
     for of_one in traded.chunk_by(|a, b| (a.depot_id, a.security_id) == (b.depot_id, b.security_id))
     {
         let mut changes: Vec<(i64, Change)> = Vec::new();
@@ -232,14 +258,16 @@ pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
         });
         let changes: Vec<Change> = changes.into_iter().map(|(_, change)| change).collect();
         let first = &of_one[0];
-        holdings.push(Holding {
-            depot_id: first.depot_id,
-            depot: first.depot.clone(),
-            security_id: first.security_id,
-            security: first.security.clone(),
-            currency: first.depot_currency.clone(),
-            position: fifo(&changes),
-        });
+        holdings.push((
+            Held {
+                depot_id: first.depot_id,
+                depot: first.depot.clone(),
+                security_id: first.security_id,
+                security: first.security.clone(),
+                currency: first.depot_currency.clone(),
+            },
+            changes,
+        ));
     }
     Ok(holdings)
 }
@@ -567,10 +595,10 @@ mod from_the_ledger {
         holdings
             .iter()
             .map(|holding| {
-                assert_eq!(holding.depot, "DiBa Depot");
-                assert_eq!(holding.currency, "EUR");
+                assert_eq!(holding.held.depot, "DiBa Depot");
+                assert_eq!(holding.held.currency, "EUR");
                 (
-                    holding.security.as_str(),
+                    holding.held.security.as_str(),
                     holding.position.units(),
                     holding.position.cost(),
                     holding.position.gains(),

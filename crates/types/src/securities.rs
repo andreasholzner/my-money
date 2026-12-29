@@ -164,6 +164,78 @@ impl SecurityTotals {
     }
 }
 
+/// Where the graph of the securities comes from (US-62), with a
+/// [`SecuritiesGraphQuery`], answered with a [`SecuritiesGraph`].
+pub const SECURITIES_GRAPH_PATH: &str = "/api/securities-graph";
+
+/// How far back the graph of the securities reaches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphRange {
+    /// The last year, through today.
+    Year,
+    /// The last five years, through today.
+    FiveYears,
+    /// From the first unit bought.
+    #[default]
+    All,
+}
+
+impl GraphRange {
+    /// How many years back it reaches; `None` for all of them.
+    pub fn years(self) -> Option<i32> {
+        match self {
+            GraphRange::Year => Some(1),
+            GraphRange::FiveYears => Some(5),
+            GraphRange::All => None,
+        }
+    }
+}
+
+/// What the graph of the securities is asked for: its range, its reporting
+/// currency, and a depot, or a security of a depot, it is narrowed to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SecuritiesGraphQuery {
+    #[serde(default)]
+    pub currency: ReportingCurrency,
+    #[serde(default)]
+    pub range: GraphRange,
+    /// Only this depot's securities.
+    #[serde(default)]
+    pub depot: Option<i64>,
+    /// Only this security, of [`SecuritiesGraphQuery::depot`] if one is
+    /// given.
+    #[serde(default)]
+    pub security: Option<i64>,
+}
+
+/// The securities' value and cost basis on each day of the range, all
+/// depots chosen together in the reporting currency, each day converted at
+/// its own rate.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SecuritiesGraph {
+    /// The currency asked for.
+    pub reporting_currency: ReportingCurrency,
+    /// Every day from the start of the range, or the first unit bought if
+    /// later, through today; none if nothing was ever bought.
+    pub days: Vec<GraphDay>,
+    /// The currencies of the securities left out of a day, as the rate of
+    /// that day is missing, in alphabetical order.
+    pub missing: Vec<String>,
+}
+
+/// The securities held at the end of a day.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GraphDay {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// The units held at that day's price, or the last one before it; at
+    /// their cost basis while a security has no price yet.
+    pub value: i64,
+    /// What the units held cost, first in, first out (US-57).
+    pub cost: i64,
+}
+
 /// Where a security's page is read (US-60): a `GET` gives its
 /// [`SecurityPage`]; `404` for no such security. The route, as the server
 /// declares it.
@@ -309,7 +381,17 @@ mod tests {
 
     #[test]
     fn no_price_is_read_from_what_is_none_above_zero() {
-        for text in ["", "0", "0,00", "-5", "abc", "1,2,3", "0,1234567", "1e3", "1.234"] {
+        for text in [
+            "",
+            "0",
+            "0,00",
+            "-5",
+            "abc",
+            "1,2,3",
+            "0,1234567",
+            "1e3",
+            "1.234",
+        ] {
             assert_eq!(parsed(text), None, "{text}");
         }
     }

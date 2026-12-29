@@ -115,14 +115,14 @@ pub(super) async fn gains(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>>
             document,
             day,
             what: Mismatched::Gain {
-                depot: holding.depot.clone(),
-                security: holding.security.clone(),
+                depot: holding.held.depot.clone(),
+                security: holding.held.security.clone(),
                 printed: Money {
                     currency: "EUR".into(),
                     amount: gain,
                 },
                 computed: Money {
-                    currency: holding.currency.clone(),
+                    currency: holding.held.currency.clone(),
                     amount: computed,
                 },
             },

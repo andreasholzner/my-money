@@ -3,7 +3,7 @@
 // KMyMoney would have filled it (US-13).
 import { DatabaseSync } from "node:sqlite";
 import { ACCOUNTS, DAILY_PURCHASES } from "./fixture";
-import { FUND_ISIN } from "./yahoo-finance";
+import { FUND_ISIN, SOLD_FUND_ISIN } from "./yahoo-finance";
 
 export function fill(dbPath: string) {
   const db = new DatabaseSync(dbPath);
@@ -82,8 +82,8 @@ export function fill(dbPath: string) {
   // 25 EUR distributed, 120 EUR its latest price; Altfonds bought for
   // 500 EUR and sold for 600 EUR. Their money passed through no account.
   db.prepare(
-    "INSERT INTO security (id, name, currency, isin) VALUES (1, 'Weltfonds', 'EUR', ?), (2, 'Altfonds', 'EUR', NULL)",
-  ).run(FUND_ISIN);
+    "INSERT INTO security (id, name, currency, isin) VALUES (1, 'Weltfonds', 'EUR', ?), (2, 'Altfonds', 'EUR', ?)",
+  ).run(FUND_ISIN, SOLD_FUND_ISIN);
   db.exec(
     "INSERT INTO price (security_id, date, currency, numerator, denominator) VALUES (1, '2024-12-31', 'EUR', 120, 1)",
   );

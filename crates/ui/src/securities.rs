@@ -4,13 +4,19 @@
 //! until a switch shows them, as closed accounts on the overview. On the
 //! phone a row shows the security, its value and its total gain; a tap
 //! opens the rest. Each security leads to its page (US-60).
+//!
+//! The table switches to a graph (US-62): the securities' value and their
+//! cost basis on each day, all depots together in the reporting currency
+//! or narrowed to a depot or a security, over a year, five years or all.
 
 use dioxus::prelude::*;
 use my_money_types::{
-    DepotSecurities, Line, PriceSource, Securities, SecurityPrice, SecurityRow, SecurityTotals,
+    DepotSecurities, GraphRange, Line, PriceSource, Securities, SecuritiesGraph,
+    SecuritiesGraphQuery, SecurityPrice, SecurityRow, SecurityTotals,
 };
 
-use crate::texts::{price_text, units_text};
+use crate::texts::{Texts, price_text, units_text};
+use crate::trends::{MARGIN, Swatch, size, tick_step};
 use crate::{
     RatesMissing, ReportingCurrencySwitch, Route, api, use_language, use_line,
     use_reporting_currency,
@@ -21,12 +27,279 @@ pub fn SecuritiesScreen() -> Element {
     let (_, texts) = use_language();
     let currency = use_reporting_currency();
     let securities = use_resource(move || api::securities(currency()));
+    let mut graph = use_signal(|| false);
     rsx! {
         h1 { {texts.securities} }
+        div { class: "period-kind view-kind", role: "group", aria_label: texts.kind_of_view,
+            for (name, shows_graph) in [(texts.table_view, false), (texts.graph_view, true)] {
+                button {
+                    r#type: "button",
+                    aria_pressed: graph() == shows_graph,
+                    onclick: move |_| graph.set(shows_graph),
+                    {name}
+                }
+            }
+        }
         match &*securities.read() {
             None => rsx! { p { {texts.loading} } },
             Some(Err(_)) => rsx! { p { role: "alert", {texts.failed} } },
+            Some(Ok(securities)) if graph() => rsx! { Graph { securities: securities.clone() } },
             Some(Ok(securities)) => rsx! { Table { securities: securities.clone() } },
+        }
+    }
+}
+
+/// A depot, or a security of one, the graph is narrowed to, as the choice
+/// writes it: nothing for all depots, `depot` or `depot:security`.
+fn narrowed(choice: &str) -> (Option<i64>, Option<i64>) {
+    let (depot, security) = choice.split_once(':').unwrap_or((choice, ""));
+    (depot.parse().ok(), security.parse().ok())
+}
+
+/// The graph of the securities: the choice of a depot or security and of
+/// the range, the chart, and the day selected on it.
+#[component]
+fn Graph(securities: Securities) -> Element {
+    let (_, texts) = use_language();
+    let currency = use_reporting_currency();
+    let mut range = use_signal(GraphRange::default);
+    let mut choice = use_signal(String::new);
+    let selected = use_signal(|| None::<usize>);
+    let graph = use_resource(move || {
+        let (depot, security) = narrowed(&choice());
+        let query = SecuritiesGraphQuery {
+            currency: currency(),
+            range: range(),
+            depot,
+            security,
+        };
+        api::securities_graph(query)
+    });
+    let ranges = [
+        (texts.one_year, GraphRange::Year),
+        (texts.five_years, GraphRange::FiveYears),
+        (texts.all_years, GraphRange::All),
+    ];
+    rsx! {
+        div { class: "graph-choice",
+            ReportingCurrencySwitch {}
+            select {
+                class: "narrow-to",
+                aria_label: texts.narrow_to,
+                onchange: move |event: FormEvent| choice.set(event.value()),
+                option { value: "", selected: choice().is_empty(), {texts.all_depots} }
+                for depot in securities.depots.iter() {
+                    option {
+                        key: "{depot.id}",
+                        value: "{depot.id}",
+                        selected: choice() == depot.id.to_string(),
+                        {depot.name.clone()}
+                    }
+                    for row in depot.securities.iter() {
+                        option {
+                            key: "{depot.id}:{row.id}",
+                            value: "{depot.id}:{row.id}",
+                            selected: choice() == format!("{}:{}", depot.id, row.id),
+                            {format!("\u{a0}\u{a0}\u{a0}{}", row.name)}
+                            if row.sold() { " ({texts.sold})" }
+                        }
+                    }
+                }
+            }
+            div { class: "period-kind graph-range", role: "group", aria_label: texts.graph_range,
+                for (name, chosen) in ranges {
+                    button {
+                        r#type: "button",
+                        aria_pressed: range() == chosen,
+                        onclick: move |_| range.set(chosen),
+                        {name}
+                    }
+                }
+            }
+        }
+        match &*graph.read() {
+            None => rsx! { p { {texts.loading} } },
+            Some(Err(_)) => rsx! { p { role: "alert", {texts.failed} } },
+            Some(Ok(graph)) if graph.days.is_empty() => rsx! { p { {texts.no_securities} } },
+            Some(Ok(graph)) => rsx! {
+                RatesMissing { missing: graph.missing.clone() }
+                Chart { graph: graph.clone(), selected }
+                Readout { graph: graph.clone(), selected }
+            },
+        }
+    }
+}
+
+/// The colours of the two lines: the value's and the cost basis', the first
+/// two slots of the reference palette, as the trends' (US-52).
+const VALUE_COLOUR: &str = "#257de0";
+const COST_COLOUR: &str = "#f47230";
+
+/// How many parts of the chart a tap or the pointer selects a day in, at
+/// most: the last day of each.
+const HIT_COLUMNS: usize = 180;
+
+/// The labels of the time axis, far enough apart: the years, or for a year
+/// or less, the months, with where each starts.
+fn time_labels(texts: &Texts, days: &[String], x: impl Fn(usize) -> f64) -> Vec<(f64, String)> {
+    let monthly = days.len() <= 400;
+    let starts: Vec<(usize, String)> = days
+        .iter()
+        .enumerate()
+        .filter_map(|(at, day)| {
+            let (year, month, of_month) = (day.get(0..4)?, day.get(5..7)?, day.get(8..10)?);
+            match (monthly, month, of_month) {
+                (true, _, "01") => {
+                    let month: usize = month.parse().ok()?;
+                    let name: String = texts.months[(month + 11) % 12].chars().take(3).collect();
+                    Some((at, format!("{name} {}", &year[2..])))
+                }
+                (false, "01", "01") => Some((at, year.to_string())),
+                _ => None,
+            }
+        })
+        .collect();
+    let mut labels: Vec<(f64, String)> = Vec::new();
+    for (at, label) in starts {
+        let at = x(at);
+        if labels.last().is_none_or(|(last, _)| at - last >= 44.0) {
+            labels.push((at, label));
+        }
+    }
+    labels
+}
+
+/// The chart: the value and the cost basis, each a line over the days.
+/// A tap or the pointer selects a day, which [`Readout`] shows.
+#[component]
+fn Chart(graph: SecuritiesGraph, selected: Signal<Option<usize>>) -> Element {
+    let (language, texts) = use_language();
+    let (width, height) = size(use_line());
+    let (left, right, top, bottom) = MARGIN;
+    let (plot_w, plot_h) = (width - left - right, height - top - bottom);
+    let n = graph.days.len();
+    let high = graph
+        .days
+        .iter()
+        .map(|day| day.value.max(day.cost))
+        .max()
+        .unwrap_or(0);
+    let step = tick_step(high as f64);
+    let high = ((high as f64 / step).ceil() * step).max(step);
+    let x = move |at: usize| {
+        if n == 1 {
+            left + plot_w / 2.0
+        } else {
+            left + at as f64 * plot_w / (n - 1) as f64
+        }
+    };
+    let y = move |amount: f64| top + (high - amount) / high * plot_h;
+    let ticks: Vec<f64> = (0..)
+        .map(|k| k as f64 * step)
+        .take_while(|tick| *tick <= high + 0.5)
+        .collect();
+    let line = |amount: fn(&my_money_types::GraphDay) -> i64| {
+        graph
+            .days
+            .iter()
+            .enumerate()
+            .map(|(at, day)| format!("{:.1},{:.1}", x(at), y(amount(day) as f64)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let values = line(|day| day.value);
+    let costs = line(|day| day.cost);
+    let days: Vec<String> = graph.days.iter().map(|day| day.day.clone()).collect();
+    let labels = time_labels(texts, &days, x);
+    let columns = n.min(HIT_COLUMNS);
+    let column = plot_w / columns as f64;
+    // The last day of each column.
+    let hits: Vec<usize> = (0..columns)
+        .map(|c| ((c + 1) * n).div_ceil(columns) - 1)
+        .collect();
+    let chosen = selected().filter(|at| *at < n);
+    let code = graph.reporting_currency.code();
+    rsx! {
+        figure { class: "trend-chart securities-chart",
+            svg {
+                view_box: "0 0 {width} {height}",
+                role: "img",
+                "aria-label": texts.securities_chart,
+                text { class: "axis", x: "{left - 6.0}", y: "{top - 10.0}", text_anchor: "end", "{code}" }
+                for tick in ticks.iter().copied() {
+                    line {
+                        class: if tick == 0.0 { "grid zero" } else { "grid" },
+                        x1: "{left}",
+                        x2: "{width - right}",
+                        y1: "{y(tick)}",
+                        y2: "{y(tick)}",
+                    }
+                    text {
+                        class: "axis",
+                        x: "{left - 6.0}",
+                        y: "{y(tick) + 4.0}",
+                        text_anchor: "end",
+                        {language.format_decimal((tick / 100.0).round() as i64, 0)}
+                    }
+                }
+                for (at, label) in labels.iter().cloned() {
+                    line { class: "grid", x1: "{at}", x2: "{at}", y1: "{top + plot_h}", y2: "{top + plot_h + 4.0}" }
+                    text { class: "axis", x: "{at}", y: "{height - 8.0}", text_anchor: "start", "{label}" }
+                }
+                polyline { class: "line cost", stroke: COST_COLOUR, points: "{costs}" }
+                polyline { class: "line value", stroke: VALUE_COLOUR, points: "{values}" }
+                if let Some(at) = chosen {
+                    line { class: "crosshair", x1: "{x(at)}", x2: "{x(at)}", y1: "{top}", y2: "{top + plot_h}" }
+                    circle { class: "marker", cx: "{x(at)}", cy: "{y(graph.days[at].cost as f64)}", r: "4", fill: COST_COLOUR }
+                    circle { class: "marker", cx: "{x(at)}", cy: "{y(graph.days[at].value as f64)}", r: "4", fill: VALUE_COLOUR }
+                }
+                for (c, at) in hits.iter().copied().enumerate() {
+                    rect {
+                        class: "hit",
+                        x: "{left + c as f64 * column}",
+                        y: "{top}",
+                        width: "{column}",
+                        height: "{plot_h}",
+                        onmouseenter: move |_| selected.set(Some(at)),
+                        onclick: move |_| selected.set(Some(at)),
+                    }
+                }
+            }
+            figcaption { class: "trend-legend",
+                span { class: "entry",
+                    Swatch { colour: VALUE_COLOUR }
+                    {texts.value}
+                }
+                span { class: "entry",
+                    Swatch { colour: COST_COLOUR }
+                    {texts.cost_basis}
+                }
+            }
+        }
+    }
+}
+
+/// The day selected on the chart: its value, cost basis and their
+/// difference; the last day until one is selected.
+#[component]
+fn Readout(graph: SecuritiesGraph, selected: Signal<Option<usize>>) -> Element {
+    let (language, texts) = use_language();
+    let n = graph.days.len();
+    let at = selected().filter(|at| *at < n).unwrap_or(n - 1);
+    let day = &graph.days[at];
+    let code = graph.reporting_currency.code();
+    let money = |amount: i64| language.format_money(amount, code);
+    rsx! {
+        section { class: "graph-readout", aria_live: "polite",
+            h2 { {language.format_date(&day.day)} }
+            dl {
+                dt { {texts.value} }
+                dd { class: "value", {money(day.value)} }
+                dt { {texts.cost_basis} }
+                dd { class: "cost", {money(day.cost)} }
+                dt { {texts.unrealized_gain} }
+                dd { class: "gain", {money(day.value - day.cost)} }
+            }
         }
     }
 }

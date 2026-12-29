@@ -26,6 +26,9 @@ use crate::ledger::Ledger;
 use crate::online_price::{self, Origin, Price};
 use crate::reporting_currency;
 
+mod graph;
+pub use graph::graph;
+
 const DAY_FORMAT: &[time::format_description::FormatItem<'static>] =
     format_description!("[year]-[month]-[day]");
 
@@ -125,18 +128,18 @@ pub(crate) async fn of_depots(ledger: &Ledger) -> anyhow::Result<Vec<DepotSecuri
     };
     for holding in holdings::on(ledger, &today).await? {
         let key = (
-            holding.depot.clone(),
-            holding.depot_id,
-            holding.security.clone(),
-            holding.security_id,
+            holding.held.depot.clone(),
+            holding.held.depot_id,
+            holding.held.security.clone(),
+            holding.held.security_id,
         );
         let row = SecurityRow {
             units: holding.position.units(),
             cost: holding.position.cost(),
             realized: holding.position.gains(),
-            ..empty(holding.security_id, &holding.security)
+            ..empty(holding.held.security_id, &holding.held.security)
         };
-        rows.insert(key, (holding.currency, row));
+        rows.insert(key, (holding.held.currency, row));
     }
     let mut rates = ledger.rates();
     for distribution in distributions(ledger, &today).await? {
@@ -286,7 +289,7 @@ async fn distributions(ledger: &Ledger, day: &str) -> sqlx::Result<Vec<Distribut
 
 #[cfg(test)]
 #[allow(clippy::inconsistent_digit_grouping)] // amounts as units and hundredths, units in millionths
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::exchange_rate::{ExchangeRates, tests::Bank};
     use crate::history::{
@@ -299,7 +302,7 @@ mod tests {
     use std::sync::Arc;
     use time::macros::date;
 
-    const UNIT: i64 = 1_000_000;
+    pub(super) const UNIT: i64 = 1_000_000;
     // The positions in the history's lists.
     const GIRO: usize = 0;
     const DEPOT: usize = 1;
@@ -307,7 +310,7 @@ mod tests {
     const HELD: usize = 0;
     const SOLD: usize = 1;
 
-    fn account(name: &str, currency: &str, depot: bool) -> Account {
+    pub(super) fn account(name: &str, currency: &str, depot: bool) -> Account {
         Account {
             name: name.into(),
             currency: currency.into(),
@@ -320,7 +323,7 @@ mod tests {
         }
     }
 
-    fn security(name: &str, currency: &str) -> Security {
+    pub(super) fn security(name: &str, currency: &str) -> Security {
         Security {
             name: name.into(),
             symbol: None,
@@ -368,7 +371,12 @@ mod tests {
         }
     }
 
-    fn price(security: usize, date: &str, numerator: i64, denominator: i64) -> HistoryPrice {
+    pub(super) fn price(
+        security: usize,
+        date: &str,
+        numerator: i64,
+        denominator: i64,
+    ) -> HistoryPrice {
         HistoryPrice {
             security,
             date: date.into(),
@@ -381,7 +389,7 @@ mod tests {
     /// The DiBa depot: 10 units of Fonds A bought for 100 EUR and a load of
     /// 5 EUR, a distribution of 7.50 EUR on them, and 12.50 EUR their latest
     /// price; 5 units of Fonds B bought for 100 EUR and sold for 130 EUR.
-    fn history() -> History {
+    pub(super) fn history() -> History {
         History {
             accounts: vec![
                 account("Diba Giro", "EUR", false),
@@ -497,7 +505,7 @@ mod tests {
 
     /// A trade of `units` of `security` in `depot` for `amount` of
     /// `currency`, without money on an account.
-    fn bought(
+    pub(super) fn bought(
         date: &str,
         depot: usize,
         security: usize,

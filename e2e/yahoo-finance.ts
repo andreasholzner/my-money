@@ -1,20 +1,25 @@
 // Yahoo Finance for the server under test (US-59): its search finds the
-// fixture's fund by its ISIN, and its chart has no prices of it, answered
-// as Yahoo Finance answers a period it has none in, so the fund's value
-// comes from the history's price and nothing is listed among the things
-// to do.
+// fixture's funds by their ISINs, and its chart has no prices of them,
+// answered as Yahoo Finance answers a period it has none in, so the held
+// fund's value comes from the history's price and nothing is listed among
+// the things to do.
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
 export const FUND_ISIN = "XX0000000001";
+// The fund sold, whose prices the graph of the securities asks for (US-62).
+export const SOLD_FUND_ISIN = "XX0000000002";
+
+const SYMBOLS: Record<string, string> = {
+  [FUND_ISIN]: "0P0000WELT.F",
+  [SOLD_FUND_ISIN]: "0P0000ALT.F",
+};
 
 // The answer to `url`, as Yahoo Finance's API gives it.
 function answer(url: URL): [number, unknown] {
   if (url.pathname === "/v1/finance/search") {
-    const quotes =
-      url.searchParams.get("q") === FUND_ISIN
-        ? [{ quoteType: "MUTUALFUND", symbol: "0P0000WELT.F" }]
-        : [];
+    const symbol = SYMBOLS[url.searchParams.get("q") ?? ""];
+    const quotes = symbol ? [{ quoteType: "MUTUALFUND", symbol }] : [];
     return [200, { quotes }];
   }
   if (url.pathname.startsWith("/v8/finance/chart/")) {
