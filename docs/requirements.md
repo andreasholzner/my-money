@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-60, US-62, US-69              | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
+| 4    | US-62, US-69                     | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-62, on the daily prices of US-59; US-69, on the lots and prices. |
 
 ## Story index
 
@@ -98,7 +98,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-57](#us-57--holdings-with-fifo-cost-basis)                | ✅    | Holdings with FIFO cost basis                | [Securities](#securities)         |
 | [US-58](#us-58--prices-from-statements)                       | ✅    | Prices from statements                       | [Securities](#securities)         |
 | [US-59](#us-59--prices-on-demand)                             | ✅    | Prices on demand                             | [Securities](#securities)         |
-| [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
+| [US-60](#us-60--enter-a-price-by-hand)                        | ✅    | Enter a price by hand                        | [Securities](#securities)         |
 | [US-61](#us-61--table-of-all-securities)                      | ✅    | Table of all securities                      | [Securities](#securities)         |
 | [US-62](#us-62--securities-as-a-graph)                        | 📋    | Securities as a graph                        | [Securities](#securities)         |
 | [US-63](#us-63--check-old-statements-against-kmymoney)        | ✅    | Check old statements against KMyMoney        | [Statements](#statements)         |
@@ -1196,7 +1196,7 @@ Decided while building it, confirmed by the owner (2026-12-29): a security witho
 
 ### US-60 — Enter a price by hand
 
-**Planned 📋** — As the owner, I want to enter a price by hand as a last resort, so a security without any source still has a value.
+**Done ✅** — As the owner, I want to enter a price by hand as a last resort, so a security without any source still has a value.
 
 **Acceptance criteria:** checked by automated tests.
 - On a security's page the owner can enter a price for a day, in the security's currency, and change or remove it.

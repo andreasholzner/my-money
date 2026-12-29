@@ -21,6 +21,7 @@ mod read_again;
 mod report;
 mod review;
 mod securities;
+mod security;
 mod settings;
 mod split;
 mod texts;
@@ -41,6 +42,7 @@ use read_again::ReadAgainScreen;
 use report::SpendingScreen;
 use review::ReviewScreen;
 use securities::SecuritiesScreen;
+use security::SecurityScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
 use to_file::ToFileScreen;
@@ -68,6 +70,9 @@ enum Route {
         /// Every security of every depot (US-61).
         #[route("/securities")]
         SecuritiesScreen {},
+        /// A security's page, to enter its prices by hand (US-60).
+        #[route("/securities/:id")]
+        SecurityScreen { id: i64 },
         /// The settings (US-8, US-12, US-77, US-78).
         #[route("/settings")]
         SettingsScreen {},

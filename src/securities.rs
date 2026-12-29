@@ -193,17 +193,7 @@ pub(crate) async fn of_depots(ledger: &Ledger) -> anyhow::Result<Vec<DepotSecuri
         let day = Date::parse(&price.day, DAY_FORMAT)?;
         row.value = rates.convert(&[(value, day)], currency).await[0];
         row.unrealized = row.value.map(|value| value - row.cost);
-        row.price = Some(SecurityPrice {
-            day: price.day.clone(),
-            currency: price.currency.clone(),
-            numerator,
-            denominator,
-            source: match price.origin {
-                Origin::History => PriceSource::History,
-                Origin::Document(id) => PriceSource::Document { id },
-                Origin::Fetched => PriceSource::Fetched,
-            },
-        });
+        row.price = Some(shown(price));
     }
 
     let mut depots: Vec<DepotSecurities> = Vec::new();
@@ -224,9 +214,26 @@ pub(crate) async fn of_depots(ledger: &Ledger) -> anyhow::Result<Vec<DepotSecuri
     Ok(depots)
 }
 
-/// The latest of `prices`, ordered by day: of its day, the one in the
-/// depot's `currency` if there is one.
-fn latest<'a>(prices: &'a [Price], currency: &str) -> Option<&'a Price> {
+/// A price kept, as a view shows it, with where it came from.
+pub(crate) fn shown(price: &Price) -> SecurityPrice {
+    let (numerator, denominator) = price.price;
+    SecurityPrice {
+        day: price.day.clone(),
+        currency: price.currency.clone(),
+        numerator,
+        denominator,
+        source: match price.origin {
+            Origin::History => PriceSource::History,
+            Origin::Document(id) => PriceSource::Document { id },
+            Origin::Fetched => PriceSource::Fetched,
+            Origin::Entered => PriceSource::Entered,
+        },
+    }
+}
+
+/// The latest of `prices`, ordered by day: of its day, the one in
+/// `currency` if there is one.
+pub(crate) fn latest<'a>(prices: &'a [Price], currency: &str) -> Option<&'a Price> {
     let last = prices.last()?;
     prices
         .iter()

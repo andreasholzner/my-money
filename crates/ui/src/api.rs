@@ -72,6 +72,40 @@ pub async fn securities(currency: ReportingCurrency) -> Result<my_money_types::S
     get(&format!("{}?{query}", my_money_types::SECURITIES_PATH)).await
 }
 
+/// A security's page (US-60).
+pub async fn security(id: i64) -> Result<my_money_types::SecurityPage, Failed> {
+    get(&my_money_types::security_path(id)).await
+}
+
+/// Enters the price of `day` (`YYYY-MM-DD`) of the security `id` by hand,
+/// or changes it (US-60); the problem with it, if the server names one.
+pub async fn enter_price(
+    id: i64,
+    day: &str,
+    entry: &my_money_types::PriceEntry,
+) -> Result<(), Option<my_money_types::PriceProblem>> {
+    let response = Request::put(&my_money_types::entered_price_path(id, day))
+        .json(entry)
+        .map_err(|_| None)?
+        .send()
+        .await
+        .map_err(|_| None)?;
+    if response.status() == 422 {
+        return Err(response.json().await.ok());
+    }
+    checked(&response).map_err(|_| None)
+}
+
+/// Removes the price of `day` entered by hand for the security `id`
+/// (US-60).
+pub async fn remove_price(id: i64, day: &str) -> Result<(), Failed> {
+    let response = Request::delete(&my_money_types::entered_price_path(id, day))
+        .send()
+        .await
+        .map_err(|_| Failed)?;
+    checked(&response)
+}
+
 /// The report of income and spending per category (US-50) over `period`,
 /// in `currency`.
 pub async fn spending_report(

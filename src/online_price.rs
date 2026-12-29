@@ -7,8 +7,9 @@
 //! Its days are fetched from its first unit bought through its sale, or
 //! through today while it is still held; the days settled are not fetched
 //! again. A price of the history or a document, kept apart, wins over one
-//! fetched for the same day. A security that could not be fetched is
-//! listed among the things to do, with why.
+//! fetched for the same day, and one fetched over one entered by hand
+//! (US-60). A security that could not be fetched is listed among the
+//! things to do, with why.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -71,6 +72,8 @@ pub enum Origin {
     Document(i64),
     /// Fetched online.
     Fetched,
+    /// Entered by hand (US-60).
+    Entered,
 }
 
 /// A price of a security kept for a day.
@@ -360,16 +363,27 @@ async fn keep(ledger: &Ledger, security: i64, closes: &[Close]) -> anyhow::Resul
 }
 
 /// The prices kept of `security`, by day: those of the history and the
-/// documents, and on the other days those fetched.
-async fn kept(ledger: &Ledger, security: i64) -> sqlx::Result<Vec<Price>> {
-    let rows: Vec<(String, String, i64, i64, Option<i64>, bool)> = sqlx::query_as(
-        "SELECT date, currency, numerator, denominator, document_id, 0 FROM price \
+/// documents; on the other days those fetched; on the days still without,
+/// those entered by hand (US-60), in the security's currency.
+pub async fn kept(ledger: &Ledger, security: i64) -> sqlx::Result<Vec<Price>> {
+    let rows: Vec<(String, String, i64, i64, Option<i64>, String)> = sqlx::query_as(
+        "SELECT date, currency, numerator, denominator, document_id, 'kept' FROM price \
          WHERE security_id = ?1 \
          UNION ALL \
-         SELECT date, currency, numerator, denominator, NULL, 1 FROM fetched_price \
+         SELECT date, currency, numerator, denominator, NULL, 'fetched' FROM fetched_price \
          WHERE security_id = ?1 AND NOT EXISTS ( \
              SELECT 1 FROM price \
              WHERE price.security_id = ?1 AND price.date = fetched_price.date) \
+         UNION ALL \
+         SELECT date, security.currency, numerator, denominator, NULL, 'entered' \
+         FROM entered_price \
+         JOIN security ON security.id = entered_price.security_id \
+         WHERE security_id = ?1 \
+           AND NOT EXISTS (SELECT 1 FROM price \
+                           WHERE price.security_id = ?1 AND price.date = entered_price.date) \
+           AND NOT EXISTS (SELECT 1 FROM fetched_price \
+                           WHERE fetched_price.security_id = ?1 \
+                             AND fetched_price.date = entered_price.date) \
          ORDER BY 1, 2",
     )
     .bind(security)
@@ -378,14 +392,15 @@ async fn kept(ledger: &Ledger, security: i64) -> sqlx::Result<Vec<Price>> {
     Ok(rows
         .into_iter()
         .map(
-            |(day, currency, numerator, denominator, document, fetched)| Price {
+            |(day, currency, numerator, denominator, document, table)| Price {
                 day,
                 currency,
                 price: (numerator, denominator),
-                origin: match (fetched, document) {
-                    (true, _) => Origin::Fetched,
-                    (false, Some(document)) => Origin::Document(document),
-                    (false, None) => Origin::History,
+                origin: match (table.as_str(), document) {
+                    ("fetched", _) => Origin::Fetched,
+                    ("entered", _) => Origin::Entered,
+                    (_, Some(document)) => Origin::Document(document),
+                    (_, None) => Origin::History,
                 },
             },
         )
@@ -865,6 +880,60 @@ pub(crate) mod tests {
                 ("2025-01-06", 99_50, Origin::History),
                 ("2025-01-07", 101_00, Origin::Fetched),
                 ("2025-01-08", 101_50, Origin::Document(document)),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_price_entered_by_hand_counts_only_on_a_day_no_other_source_has_one() {
+        let (app, yahoo, [sold, _]) = app().await;
+        yahoo.list("DE0000000011", "0P0000A.F");
+        yahoo.price("0P0000A.F", date!(2025 - 01 - 07), 101_00);
+        let document = test_app::another_bank_document(1);
+        test_app::upload(&app, &[("document.pdf", &document)]).await;
+        let document = test_app::id_of(&app, &document).await;
+        sqlx::query(
+            "INSERT INTO price (security_id, date, currency, numerator, denominator, document_id) \
+             VALUES (?1, '2025-01-06', 'USD', 9_950, 100, NULL), \
+                    (?1, '2025-01-08', 'EUR', 10_150, 100, ?2)",
+        )
+        .bind(sold)
+        .bind(document)
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO entered_price (security_id, date, numerator, denominator) \
+             VALUES (?1, '2025-01-06', 1, 1), (?1, '2025-01-07', 2, 1), \
+                    (?1, '2025-01-08', 3, 1), (?1, '2025-01-09', 10_250, 100)",
+        )
+        .bind(sold)
+        .execute(app.ledger.pool())
+        .await
+        .unwrap();
+
+        let prices = super::prices(&app.ledger, &[sold]).await.unwrap();
+
+        let days: Vec<(&str, &str, (i64, i64), Origin)> = prices[&sold]
+            .iter()
+            .map(|price| {
+                (
+                    price.day.as_str(),
+                    price.currency.as_str(),
+                    price.price,
+                    price.origin,
+                )
+            })
+            .collect();
+        assert_eq!(
+            days,
+            [
+                // The history's, in another currency, still wins.
+                ("2025-01-06", "USD", (99_50, 100), Origin::History),
+                ("2025-01-07", "EUR", (101_00, 100), Origin::Fetched),
+                ("2025-01-08", "EUR", (101_50, 100), Origin::Document(document)),
+                // In the security's currency.
+                ("2025-01-09", "EUR", (102_50, 100), Origin::Entered),
             ]
         );
     }

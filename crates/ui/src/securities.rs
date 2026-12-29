@@ -3,7 +3,7 @@
 //! depots in the reporting currency (US-53). Sold securities are hidden
 //! until a switch shows them, as closed accounts on the overview. On the
 //! phone a row shows the security, its value and its total gain; a tap
-//! opens the rest.
+//! opens the rest. Each security leads to its page (US-60).
 
 use dioxus::prelude::*;
 use my_money_types::{
@@ -160,14 +160,18 @@ fn SecurityLine(
     let line = use_line();
     let money = |amount: i64| language.format_money(amount, &currency);
     let value = row.value.map_or(String::new(), money);
+    let id = row.id;
     let name = rsx! {
-        {row.name.clone()}
+        if line == Line::Wide {
+            Link { to: Route::SecurityScreen { id }, {row.name.clone()} }
+        } else {
+            {row.name.clone()}
+        }
         if row.sold() {
             " "
             small { "({texts.sold})" }
         }
     };
-    let id = row.id;
     if line == Line::Wide {
         return rsx! {
             tr { class: if row.sold() { "security sold" } else { "security" },
@@ -221,6 +225,7 @@ fn SecurityLine(
                         dt { {texts.distributions} }
                         dd { {money(row.distributions)} }
                     }
+                    Link { to: Route::SecurityScreen { id }, {texts.open_security} }
                 }
             }
         }
@@ -230,7 +235,7 @@ fn SecurityLine(
 /// The latest price, its day and where it came from; that there is none,
 /// for a security held.
 #[component]
-fn Price(price: Option<SecurityPrice>, sold: bool) -> Element {
+pub(crate) fn Price(price: Option<SecurityPrice>, sold: bool) -> Element {
     let (language, texts) = use_language();
     let Some(price) = price else {
         return rsx! {
@@ -256,6 +261,7 @@ fn Price(price: Option<SecurityPrice>, sold: bool) -> Element {
                     Link { to: Route::DocumentScreen { id }, {texts.price_from_document} }
                 },
                 PriceSource::Fetched => rsx! { {texts.price_fetched} },
+                PriceSource::Entered => rsx! { {texts.price_entered} },
             }
         }
     }

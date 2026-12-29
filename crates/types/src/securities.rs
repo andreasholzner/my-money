@@ -110,6 +110,8 @@ pub enum PriceSource {
     Document { id: i64 },
     /// Fetched online (US-59).
     Fetched,
+    /// Entered by hand on the security's page (US-60).
+    Entered,
 }
 
 /// Figures of securities added up, in one currency.
@@ -159,5 +161,156 @@ impl SecurityTotals {
         self.unrealized += row.unrealized.unwrap_or(0);
         self.realized += row.realized;
         self.distributions += row.distributions;
+    }
+}
+
+/// Where a security's page is read (US-60): a `GET` gives its
+/// [`SecurityPage`]; `404` for no such security. The route, as the server
+/// declares it.
+pub const SECURITY_ROUTE: &str = "/api/securities/{security_id}";
+
+/// Where the owner's price of a security on a day (`YYYY-MM-DD`) is kept
+/// (US-60): a `PUT` of a [`PriceEntry`] enters or changes it, a `DELETE`
+/// removes it, each answered `204`; `404` for no such security, `422` with
+/// a [`PriceProblem`] for a price or day that cannot be one. The route, as
+/// the server declares it.
+pub const ENTERED_PRICE_ROUTE: &str = "/api/securities/{security_id}/prices/{day}";
+
+/// [`SECURITY_ROUTE`] for one security.
+pub fn security_path(security_id: i64) -> String {
+    SECURITY_ROUTE.replace("{security_id}", &security_id.to_string())
+}
+
+/// [`ENTERED_PRICE_ROUTE`] for one security's day.
+pub fn entered_price_path(security_id: i64, day: &str) -> String {
+    ENTERED_PRICE_ROUTE
+        .replace("{security_id}", &security_id.to_string())
+        .replace("{day}", day)
+}
+
+/// A security's page (US-60): its latest price and the prices the owner
+/// entered by hand.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SecurityPage {
+    pub id: i64,
+    pub name: String,
+    /// The currency of its prices, and of those entered by hand.
+    pub currency: String,
+    pub isin: Option<String>,
+    /// The latest price kept, of whatever source.
+    pub price: Option<SecurityPrice>,
+    /// The prices entered by hand, newest first.
+    pub entered: Vec<EnteredPrice>,
+}
+
+/// A price the owner entered by hand for a day, in the security's currency.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EnteredPrice {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// The price as an exact fraction: numerator and denominator.
+    pub numerator: i64,
+    pub denominator: i64,
+    /// Whether it is the day's price: no document, the history or the
+    /// online source has one for that day.
+    pub counts: bool,
+}
+
+/// A price of one unit as the owner enters it: an exact fraction.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PriceEntry {
+    pub numerator: i64,
+    pub denominator: i64,
+}
+
+/// Why a price entered cannot be kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceProblem {
+    /// The price is not above zero.
+    NotPositive,
+    /// The day is no day, or after today.
+    NoDay,
+}
+
+/// A price the owner typed, as either language writes it or with a point
+/// for the decimals: "126,211", "1.234,5", "1 234,5", "126.2110". An exact
+/// fraction over a power of ten; `None` if it is no number above zero, has
+/// more than six decimals, or could be read two ways ("1.234").
+pub fn parse_price(text: &str) -> Option<PriceEntry> {
+    let text = text.trim();
+    // A comma is the decimals'; else a single point is, as prices often
+    // have more than two decimals ("126.2110"). But a single point before
+    // three digits, as German groups them ("1.234"), may be either: none.
+    // Any other point or space groups the digits.
+    let (whole, fraction) = match text.split_once(',') {
+        Some(split) => split,
+        None => match text.split('.').count() {
+            2 => {
+                let (whole, fraction) = text.split_once('.').expect("one point");
+                if fraction.len() == 3 && !whole.is_empty() {
+                    return None;
+                }
+                (whole, fraction)
+            }
+            _ => (text, ""),
+        },
+    };
+    let whole: String = whole
+        .chars()
+        .filter(|c| !matches!(c, '.' | ' ' | '\u{a0}' | '\u{202f}'))
+        .collect();
+    let digits = |part: &str| part.chars().all(|c| c.is_ascii_digit());
+    if fraction.len() > 6
+        || !digits(&whole)
+        || !digits(fraction)
+        || (whole.is_empty() && fraction.is_empty())
+    {
+        return None;
+    }
+    let denominator = 10_i64.pow(u32::try_from(fraction.len()).ok()?);
+    let units = if whole.is_empty() {
+        0
+    } else {
+        whole.parse::<i64>().ok()?
+    };
+    let fraction = if fraction.is_empty() {
+        0
+    } else {
+        fraction.parse::<i64>().ok()?
+    };
+    let numerator = units.checked_mul(denominator)?.checked_add(fraction)?;
+    (numerator > 0).then_some(PriceEntry {
+        numerator,
+        denominator,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(text: &str) -> Option<(i64, i64)> {
+        parse_price(text).map(|entry| (entry.numerator, entry.denominator))
+    }
+
+    #[test]
+    fn a_price_is_read_exactly_as_either_language_writes_it_or_with_a_point() {
+        assert_eq!(parsed("126,211"), Some((126_211, 1_000)));
+        assert_eq!(parsed(" 1.234,5 "), Some((12_345, 10)));
+        assert_eq!(parsed("1\u{a0}234,50"), Some((123_450, 100)));
+        assert_eq!(parsed("126.2110"), Some((1_262_110, 10_000)));
+        assert_eq!(parsed("12.50"), Some((1_250, 100)));
+        assert_eq!(parsed("1.234.567"), Some((1_234_567, 1)));
+        assert_eq!(parsed("42"), Some((42, 1)));
+        assert_eq!(parsed(",5"), Some((5, 10)));
+        assert_eq!(parsed("0,123456"), Some((123_456, 1_000_000)));
+    }
+
+    #[test]
+    fn no_price_is_read_from_what_is_none_above_zero() {
+        for text in ["", "0", "0,00", "-5", "abc", "1,2,3", "0,1234567", "1e3", "1.234"] {
+            assert_eq!(parsed(text), None, "{text}");
+        }
     }
 }

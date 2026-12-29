@@ -209,3 +209,16 @@ test("at phone width a security shows its value and total gain and opens to the 
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+// US-60: on the phone an opened security leads to its page.
+test("at phone width an opened security leads to its page", async ({ page }) => {
+  await page.goto("/securities");
+  await page.locator("table.securities tbody tr.security").first().tap();
+
+  await page.getByRole("link", { name: "Wertpapier öffnen" }).tap();
+
+  await expect(page.locator("h1")).toHaveText("Weltfonds");
+  await expect(page.locator(".security-price")).toHaveText("120,00 EUR 31.12.2024, aus KMyMoney");
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});

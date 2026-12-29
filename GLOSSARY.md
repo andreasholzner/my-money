@@ -145,7 +145,7 @@ _Norwegian_: urealisert gevinst
 _Avoid_: Paper profit, return
 
 **Price**:
-The value of one unit of a security on a date, in the currency it is printed in. Taken from the history or from a statement or bank document that prints one, which it names as where it came from; otherwise from an online source, and only as a last resort entered by the user. The history's is kept over a document's for the same day, and of two documents the one filed first. An online one is fetched from Yahoo Finance, which knows the security by its ISIN, and counts only on a day without one from the history or a document.
+The value of one unit of a security on a date, in the currency it is printed in. Taken from the history or from a statement or bank document that prints one, which it names as where it came from; otherwise from an online source, and only as a last resort entered by the user. The history's is kept over a document's for the same day, and of two documents the one filed first. An online one is fetched from Yahoo Finance, which knows the security by its ISIN, and counts only on a day without one from the history or a document. One entered by hand, on the security's page and in its currency, counts only on a day none of the others has one for.
 _German_: Kurs
 _Norwegian_: kurs
 _Avoid_: Quote, rate, valuation

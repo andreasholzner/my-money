@@ -546,6 +546,20 @@ pub struct Texts {
     pub price_from_history: &'static str,
     pub price_from_document: &'static str,
     pub price_fetched: &'static str,
+    pub price_entered: &'static str,
+    pub open_security: &'static str,
+    pub latest_price: &'static str,
+    pub entered_prices: &'static str,
+    pub entered_prices_hint: &'static str,
+    pub day: &'static str,
+    pub price_in: &'static str,
+    pub enter_price: &'static str,
+    pub counts: &'static str,
+    pub does_not_count: &'static str,
+    pub remove: &'static str,
+    pub no_entered_prices: &'static str,
+    pub price_invalid: &'static str,
+    pub day_invalid: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -1007,6 +1021,20 @@ const GERMAN: Texts = Texts {
     price_from_history: "aus KMyMoney",
     price_from_document: "aus Dokument",
     price_fetched: "online abgerufen",
+    price_entered: "von Hand eingegeben",
+    open_security: "Wertpapier öffnen",
+    latest_price: "Letzter Kurs",
+    entered_prices: "Kurse von Hand",
+    entered_prices_hint: "Ein Kurs von Hand zählt nur an einem Tag, für den weder ein Dokument noch KMyMoney noch die Online-Quelle einen Kurs hat.",
+    day: "Tag",
+    price_in: "Kurs in",
+    enter_price: "Eintragen",
+    counts: "zählt",
+    does_not_count: "zählt nicht, der Tag hat einen anderen Kurs",
+    remove: "Entfernen",
+    no_entered_prices: "Keine Kurse von Hand.",
+    price_invalid: "Kein gültiger Kurs.",
+    day_invalid: "Kein Tag bis heute.",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -1468,6 +1496,20 @@ const NORWEGIAN: Texts = Texts {
     price_from_history: "fra KMyMoney",
     price_from_document: "fra dokument",
     price_fetched: "hentet på nett",
+    price_entered: "lagt inn manuelt",
+    open_security: "Åpne verdipapir",
+    latest_price: "Siste kurs",
+    entered_prices: "Manuelle kurser",
+    entered_prices_hint: "En manuell kurs teller bare på en dag som verken et dokument, KMyMoney eller nettkilden har en kurs for.",
+    day: "Dag",
+    price_in: "Kurs i",
+    enter_price: "Legg inn",
+    counts: "teller",
+    does_not_count: "teller ikke, dagen har en annen kurs",
+    remove: "Fjern",
+    no_entered_prices: "Ingen manuelle kurser.",
+    price_invalid: "Ingen gyldig kurs.",
+    day_invalid: "Ingen dag til og med i dag.",
 };
 
 fn files_de(files: u32) -> String {

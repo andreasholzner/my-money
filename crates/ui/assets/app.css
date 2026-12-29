@@ -423,3 +423,13 @@ table.securities.narrow tr.security.open th.name::after { content: " ⌄"; }
 table.securities.narrow .security-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
 table.securities.narrow .security-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .show-sold { margin-top: 1rem; }
+
+/* A security's page (US-60). */
+.security-price .price-source { color: #777; }
+.security-price .no-price { color: #a33; }
+table.entered-prices { border-collapse: collapse; }
+table.entered-prices th, table.entered-prices td { padding: 0.4rem; border-bottom: 1px solid #eee; text-align: left; }
+table.entered-prices thead th { font-size: 0.85rem; color: #555; font-weight: normal; }
+table.entered-prices td.amount, table.entered-prices th.amount { text-align: right; font-variant-numeric: tabular-nums; }
+table.entered-prices .superseded { color: #777; }
+table.entered-prices td.buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }

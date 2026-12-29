@@ -49,6 +49,14 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             get(crate::securities::table),
         )
         .route(
+            my_money_types::SECURITY_ROUTE,
+            get(crate::security_page::page),
+        )
+        .route(
+            my_money_types::ENTERED_PRICE_ROUTE,
+            put(crate::security_page::enter).delete(crate::security_page::remove),
+        )
+        .route(
             my_money_types::SPENDING_REPORT_PATH,
             get(crate::report::spending),
         )
@@ -225,6 +233,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         .route(auth::SPENDING_REPORT_PATH, get(spa_page))
         .route(auth::TRENDS_PATH, get(spa_page))
         .route(auth::SECURITIES_PATH, get(spa_page))
+        .route(auth::SECURITY_SCREEN_ROUTE, get(spa_page))
         .route(auth::REVIEW_PATH, get(spa_page))
         .route(auth::TRANSFERS_PATH, get(spa_page))
         .route(auth::OPEN_TRANSFERS_PATH, get(spa_page))
@@ -330,7 +339,8 @@ const SWITCHABLE_SCREENS: [&str; 19] = [
 /// Whether `path` is a screen of the single-page app with an id in it: an
 /// account's transactions, `/accounts/<id>`, possibly from a row on,
 /// `?at=<row>`; the archive, at an account's documents if given,
-/// `/archive?account=<id>`; a document of the archive, `/archive/<id>`.
+/// `/archive?account=<id>`; a document of the archive, `/archive/<id>`; a
+/// security's page, `/securities/<id>`.
 fn is_an_app_screen(path: &str) -> bool {
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     if let Some(account) = path.strip_prefix("/archive?account=") {
@@ -338,6 +348,9 @@ fn is_an_app_screen(path: &str) -> bool {
     }
     if let Some(document) = path.strip_prefix("/archive/") {
         return digits(document);
+    }
+    if let Some(security) = path.strip_prefix("/securities/") {
+        return digits(security);
     }
     let Some(rest) = path.strip_prefix("/accounts/") else {
         return false;
@@ -1580,6 +1593,7 @@ mod tests {
             "/archive?account=",
             "/archive?account=12",
             "/archive/34",
+            "/securities/56",
         ] {
             let response = switch_language(&app, "nb", back).await;
             assert_eq!(response.headers()[header::LOCATION], back);
@@ -1604,6 +1618,8 @@ mod tests {
             "/archive/",
             "/archive?account=//example.com",
             "/archive/34/../x",
+            "/securities/",
+            "/securities/56/../x",
         ] {
             let response = switch_language(&app, "de", back).await;
             assert_eq!(response.status(), StatusCode::SEE_OTHER, "{back}");
