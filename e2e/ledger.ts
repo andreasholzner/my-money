@@ -3,6 +3,7 @@
 // KMyMoney would have filled it (US-13).
 import { DatabaseSync } from "node:sqlite";
 import { ACCOUNTS, DAILY_PURCHASES } from "./fixture";
+import { FUND_ISIN } from "./yahoo-finance";
 
 export function fill(dbPath: string) {
   const db = new DatabaseSync(dbPath);
@@ -77,6 +78,25 @@ export function fill(dbPath: string) {
   add("2008-03-01", null, [[oldDollars, 75_00, null]]);
   add("2009-06-30", null, [[oldDollars, -75_00, null]]);
   add("2020-01-01", null, [[houseLoan, -2_000_000_00, null]], [], "opening");
+  // The depot (US-61): 10 units of Weltfonds held, bought for 1,000 EUR,
+  // 25 EUR distributed, 120 EUR its latest price; Altfonds bought for
+  // 500 EUR and sold for 600 EUR. Their money passed through no account.
+  db.prepare(
+    "INSERT INTO security (id, name, currency, isin) VALUES (1, 'Weltfonds', 'EUR', ?), (2, 'Altfonds', 'EUR', NULL)",
+  ).run(FUND_ISIN);
+  db.exec(
+    "INSERT INTO price (security_id, date, currency, numerator, denominator) VALUES (1, '2024-12-31', 'EUR', 120, 1)",
+  );
+  const trade = (date: string, security: number, kind: string, units: number, amount: number) => {
+    add(date, null, []);
+    db.prepare(
+      "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, currency) VALUES (?, ?, ?, ?, ?, ?, 'EUR')",
+    ).run(txn, ACCOUNTS.depot, security, kind, units, amount);
+  };
+  trade("2021-03-01", 1, "buy", 10_000_000, 1_000_00);
+  trade("2021-04-01", 2, "buy", 5_000_000, 500_00);
+  trade("2022-04-01", 2, "sell", -5_000_000, -600_00);
+  trade("2023-05-02", 1, "dividend", 0, 25_00);
   db.exec("COMMIT");
   db.close();
 }

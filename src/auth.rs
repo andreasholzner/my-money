@@ -88,6 +88,8 @@ pub const SPENDING_REPORT_PATH: &str = "/reports/spending";
 /// Chosen categories over the years (US-52), a screen of the single-page
 /// app.
 pub const TRENDS_PATH: &str = "/reports/trends";
+/// Every security of every depot (US-61), a screen of the single-page app.
+pub const SECURITIES_PATH: &str = "/securities";
 /// The transactions to review (US-40), a screen of the single-page app.
 pub const REVIEW_PATH: &str = "/review";
 /// The proposed transfers (US-47), a screen of the single-page app.

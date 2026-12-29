@@ -189,3 +189,23 @@ test("at phone width the trends fit the screen and their table scrolls sideways"
   await page.locator(".trend-chart .hit").last().tap();
   await expect(page.locator(".trend-readout h2")).toHaveText("März 2020 (noch nicht abgeschlossen)");
 });
+
+// US-61: at phone width a security shows its name, value and total gain,
+// and a tap opens the rest.
+test("at phone width a security shows its value and total gain and opens to the rest", async ({
+  page,
+}) => {
+  await page.goto("/securities");
+  const held = page.locator("table.securities tbody tr.security").first();
+  await expect(held.locator("th, td")).toHaveText(["Weltfonds", "1.200,00 EUR", "225,00 EUR"]);
+
+  await held.tap();
+
+  const details = page.locator(".security-details");
+  await expect(details.locator(".units")).toHaveText("10");
+  await expect(details.locator(".price")).toHaveText("120,00 EUR 31.12.2024, aus KMyMoney");
+  await held.tap();
+  await expect(details).toHaveCount(0);
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});

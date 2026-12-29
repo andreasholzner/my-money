@@ -2,7 +2,8 @@
 //! bank, a loan under its bank (US-75), and the net worth in each currency
 //! an open account is in, or with the closed ones shown, any (US-76), and
 //! above it one total in the reporting currency (US-53); below it, this
-//! month's spending beside the months before (US-50).
+//! month's spending beside the months before (US-50). A depot is listed
+//! with the value of its securities, and leads to them (US-61).
 
 use dioxus::prelude::*;
 use my_money_types::Overview;
@@ -56,7 +57,13 @@ fn Accounts(overview: Overview) -> Element {
                     ul { class: "accounts",
                         for account in group.accounts.iter().filter(|a| show_closed() || !a.closed) {
                             li { key: "{account.id}", class: if account.closed { "closed" },
-                                Link { to: Route::AccountScreen { id: account.id, at: String::new() },
+                                Link {
+                                    // A depot leads to its securities (US-61).
+                                    to: if account.securities {
+                                        Route::SecuritiesScreen {}
+                                    } else {
+                                        Route::AccountScreen { id: account.id, at: String::new() }
+                                    },
                                     span { class: "name",
                                         {account.name.clone()}
                                         if account.closed {

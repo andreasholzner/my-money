@@ -40,6 +40,7 @@ pub mod rehearsal;
 pub mod report;
 pub mod reporting_currency;
 pub mod review;
+pub mod securities;
 pub mod split;
 pub mod statements;
 #[cfg(test)]

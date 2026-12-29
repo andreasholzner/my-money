@@ -590,11 +590,11 @@ pub(crate) mod tests {
     }
 
     impl Yahoo {
-        fn list(&self, isin: &'static str, symbol: &'static str) {
+        pub(crate) fn list(&self, isin: &'static str, symbol: &'static str) {
             self.symbols.lock().unwrap().push((isin, symbol));
         }
         /// A price of `symbol` on `day` in hundredths of a euro.
-        fn price(&self, symbol: &'static str, day: Date, cents: i64) {
+        pub(crate) fn price(&self, symbol: &'static str, day: Date, cents: i64) {
             self.prices.lock().unwrap().push((symbol, day, cents));
         }
         fn asked(&self) -> Vec<String> {

@@ -132,6 +132,18 @@ _German_: realisierter Gewinn
 _Norwegian_: realisert gevinst
 _Avoid_: Profit, return, capital gain
 
+**Market value**:
+What the units a depot holds of a security are worth at its latest price, in the currency of the depot's cash account: a price in another currency is converted at the rate of its day. A depot's market value is that of all its securities, and counts in the net worth as an account's balance does.
+_German_: Kurswert
+_Norwegian_: markedsverdi
+_Avoid_: Balance, worth, valuation
+
+**Unrealized gain**:
+The market value of the units held less their cost basis; negative for a loss. With the realized gains and the distributions it makes a security's total gain.
+_German_: nicht realisierter Gewinn
+_Norwegian_: urealisert gevinst
+_Avoid_: Paper profit, return
+
 **Price**:
 The value of one unit of a security on a date, in the currency it is printed in. Taken from the history or from a statement or bank document that prints one, which it names as where it came from; otherwise from an online source, and only as a last resort entered by the user. The history's is kept over a document's for the same day, and of two documents the one filed first. An online one is fetched from Yahoo Finance, which knows the security by its ISIN, and counts only on a day without one from the history or a document.
 _German_: Kurs

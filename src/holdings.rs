@@ -139,8 +139,10 @@ impl Position {
 /// it so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Holding {
+    pub depot_id: i64,
     /// The depot's name.
     pub depot: String,
+    pub security_id: i64,
     /// The security's name.
     pub security: String,
     /// The currency of the cost and gains: the depot's.
@@ -156,7 +158,7 @@ pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
     let traded: Vec<Traded> = sqlx::query_as(
         "SELECT trade.id, txn.date AS day, depot.id AS depot_id, depot.name AS depot, \
                 depot.currency AS depot_currency, \
-                security.name AS security, trade.kind, trade.units, trade.amount, \
+                security.id AS security_id, security.name AS security, trade.kind, trade.units, trade.amount, \
                 trade.currency, trade.units_from, \
                 (SELECT coalesce(sum(split.amount), 0) FROM split \
                  WHERE split.txn_id = txn.id AND split.amount < 0 \
@@ -190,7 +192,8 @@ pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
     .fetch_all(ledger.pool())
     .await?;
     let mut holdings: Vec<Holding> = Vec::new();
-    for of_one in traded.chunk_by(|a, b| (&a.depot, &a.security) == (&b.depot, &b.security)) {
+    for of_one in traded.chunk_by(|a, b| (a.depot_id, a.security_id) == (b.depot_id, b.security_id))
+    {
         let mut changes: Vec<(i64, Change)> = Vec::new();
         // A month of Minveo's that does not add up: its trades without
         // units and its correction, by the statement of the cash account
@@ -230,7 +233,9 @@ pub async fn on(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<Holding>> {
         let changes: Vec<Change> = changes.into_iter().map(|(_, change)| change).collect();
         let first = &of_one[0];
         holdings.push(Holding {
+            depot_id: first.depot_id,
             depot: first.depot.clone(),
+            security_id: first.security_id,
             security: first.security.clone(),
             currency: first.depot_currency.clone(),
             position: fifo(&changes),
@@ -249,6 +254,7 @@ struct Traded {
     depot_id: i64,
     depot: String,
     depot_currency: String,
+    security_id: i64,
     security: String,
     kind: String,
     units: i64,

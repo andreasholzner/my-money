@@ -56,7 +56,8 @@ pub async fn overview(
     }
 }
 
-/// Every account but the depots, with its balance: the accounts by bank, a
+/// Every account with its balance, a depot's the value of its securities
+/// (US-61), and a depot that never held one left out: the accounts by bank, a
 /// loan under its bank too, then those at no bank (US-75). The banks come in
 /// the order of how many transactions their accounts had in the last three
 /// months, the most first, then by name; within a group the accounts come the
@@ -83,6 +84,30 @@ async fn read_overview(
     ))
     .fetch_all(ledger.pool())
     .await?;
+    // The depots, their balance the market value of their securities (US-61); one
+    // holding none counts as closed.
+    let mut depots: Vec<OverviewRow> = sqlx::query_as(&format!(
+        "SELECT account.id, account.name, account.currency, account.bank, {CLOSED} AS closed, \
+                0 AS balance, \
+                (SELECT count(DISTINCT trade.txn_id) FROM trade \
+                 JOIN txn ON txn.id = trade.txn_id \
+                 WHERE trade.depot_id = account.id \
+                   AND txn.date >= date('now', '-3 months')) AS recent \
+         FROM account WHERE account.depot",
+    ))
+    .fetch_all(ledger.pool())
+    .await?;
+    let securities = crate::securities::of_depots(ledger).await?;
+    depots.retain_mut(|depot| {
+        let Some(of_depot) = securities.iter().find(|of| of.id == depot.id) else {
+            return false;
+        };
+        depot.balance = of_depot.total.value;
+        depot.closed |= !of_depot.holds();
+        depot.securities = true;
+        true
+    });
+    rows.extend(depots);
     // A transfer between two accounts of one bank counts once for the bank.
     let banks: BTreeMap<String, i64> = sqlx::query_as(&format!(
         "SELECT account.bank, count(DISTINCT leg.txn_id) \
@@ -123,6 +148,7 @@ async fn read_overview(
             closing_date: None,
             result: None,
             depot: None,
+            securities: row.securities,
         };
         match groups.iter_mut().find(|group| group.kind == kind) {
             Some(group) => group.accounts.push(account),
@@ -175,6 +201,9 @@ struct OverviewRow {
     closed: bool,
     balance: i64,
     recent: i64,
+    /// It is a depot (US-61).
+    #[sqlx(default)]
+    securities: bool,
 }
 
 /// The condition on the leg `leg` of `txn` that it was booked within the
@@ -532,6 +561,7 @@ async fn read_page(
                 .iter()
                 .find(|(_, _, cash_account)| *cash_account == Some(id))
                 .map(|(depot, _, _)| *depot),
+            securities: false,
         },
         depots: depots
             .into_iter()
@@ -776,7 +806,7 @@ mod tests {
                 )
             })
             .collect();
-        // The depot is left out until US-61 adds it.
+        // The depot, which never held a security, is left out (US-61).
         assert_eq!(
             groups,
             vec![

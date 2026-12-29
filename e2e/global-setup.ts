@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fill } from "./ledger";
 import { startNorgesBank } from "./norges-bank";
+import { startYahooFinance } from "./yahoo-finance";
 import {
   BASE_URL,
   DATA_DIR_FILE,
@@ -27,9 +28,10 @@ export default async function globalSetup() {
   // brings what the app derives in step with the history filled in, as
   // each change does (ADR-0010).
   const norgesBank = await startNorgesBank();
-  await stop(start(dataDir, norgesBank));
+  const yahooFinance = await startYahooFinance();
+  await stop(start(dataDir, norgesBank, yahooFinance));
   fill(path.join(dataDir, "ledger.db"));
-  fs.writeFileSync(PID_FILE, String(start(dataDir, norgesBank)));
+  fs.writeFileSync(PID_FILE, String(start(dataDir, norgesBank, yahooFinance)));
   await serverAnswers();
 
   const session = await logIn();
@@ -54,8 +56,8 @@ export default async function globalSetup() {
 }
 
 // Starts the server on the ledger in `dataDir`, asking `norgesBank` for
-// exchange rates, and gives its process id.
-function start(dataDir: string, norgesBank: string): number {
+// exchange rates and `yahooFinance` for prices, and gives its process id.
+function start(dataDir: string, norgesBank: string, yahooFinance: string): number {
   const server = spawn(path.join(REPO, "target/debug/my-money"), [], {
     env: {
       ...process.env,
@@ -68,6 +70,8 @@ function start(dataDir: string, norgesBank: string): number {
       MY_MONEY_GITHUB_API: "http://127.0.0.1:9",
       // Never the real Norges Bank either, but one answering as it does.
       MY_MONEY_NORGES_BANK_API: norgesBank,
+      // Nor the real Yahoo Finance (US-59).
+      MY_MONEY_YAHOO_FINANCE_API: yahooFinance,
     },
     stdio: ["ignore", "inherit", "inherit"],
     detached: true,

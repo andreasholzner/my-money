@@ -20,6 +20,7 @@ mod payees;
 mod read_again;
 mod report;
 mod review;
+mod securities;
 mod settings;
 mod split;
 mod texts;
@@ -39,6 +40,7 @@ use payees::PayeesScreen;
 use read_again::ReadAgainScreen;
 use report::SpendingScreen;
 use review::ReviewScreen;
+use securities::SecuritiesScreen;
 use settings::SettingsScreen;
 use texts::{Texts, texts};
 use to_file::ToFileScreen;
@@ -63,6 +65,9 @@ enum Route {
         /// given, where a transfer leads from the other account.
         #[route("/accounts/:id?:at")]
         AccountScreen { id: i64, at: String },
+        /// Every security of every depot (US-61).
+        #[route("/securities")]
+        SecuritiesScreen {},
         /// The settings (US-8, US-12, US-77, US-78).
         #[route("/settings")]
         SettingsScreen {},
@@ -292,6 +297,7 @@ fn Frame() -> Element {
                 nav { id: "menu",
                     Link { to: Route::UploadScreen {}, onclick: move |_| menu_open.set(false), {texts.upload} }
                     Link { to: Route::ArchiveScreen { account: String::new() }, onclick: move |_| menu_open.set(false), {texts.archive} }
+                    Link { to: Route::SecuritiesScreen {}, onclick: move |_| menu_open.set(false), {texts.securities} }
                     Link { to: Route::SpendingScreen {}, onclick: move |_| menu_open.set(false), {texts.spending_report} }
                     Link { to: Route::TrendsScreen {}, onclick: move |_| menu_open.set(false), {texts.trends} }
                     Link { to: Route::ReviewScreen {}, onclick: move |_| menu_open.set(false), {texts.review_title} }

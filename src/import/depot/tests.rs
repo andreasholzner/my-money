@@ -167,11 +167,11 @@ async fn a_statement_from_before_the_cutover_books_all_its_bookings_on_the_cash_
         .find(|account| account.name == "Minveo Depot")
         .expect("on the overview");
     assert_eq!(cash.balance, 2_077_06);
-    // The depot stays hidden (US-61).
+    // The depot is listed with the value of its securities (US-61).
     assert!(
         overview
             .accounts()
-            .all(|account| account.name != "Minveo Wertpapiere")
+            .any(|account| account.name == "Minveo Wertpapiere" && account.securities)
     );
     app.ledger.close().await.unwrap();
 }

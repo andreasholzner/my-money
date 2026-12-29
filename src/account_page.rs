@@ -1,7 +1,8 @@
 //! What the owner changes of an account on its page besides its number
 //! (US-22) and its statements (US-80): its name, and the depot whose cash
-//! account it is (US-92, ADR-0013). A depot has no page of its own yet
-//! (US-61): it is linked from its cash account's.
+//! account it is (US-92, ADR-0013). A depot has no page of its own: it is
+//! linked from its cash account's, and its securities are in the table of
+//! all securities (US-61).
 
 use axum::{
     Json,

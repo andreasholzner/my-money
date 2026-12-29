@@ -99,7 +99,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-58](#us-58--prices-from-statements)                       | ✅    | Prices from statements                       | [Securities](#securities)         |
 | [US-59](#us-59--prices-on-demand)                             | ✅    | Prices on demand                             | [Securities](#securities)         |
 | [US-60](#us-60--enter-a-price-by-hand)                        | 📋    | Enter a price by hand                        | [Securities](#securities)         |
-| [US-61](#us-61--table-of-all-securities)                      | 📋    | Table of all securities                      | [Securities](#securities)         |
+| [US-61](#us-61--table-of-all-securities)                      | 🚧    | Table of all securities                      | [Securities](#securities)         |
 | [US-62](#us-62--securities-as-a-graph)                        | 📋    | Securities as a graph                        | [Securities](#securities)         |
 | [US-63](#us-63--check-old-statements-against-kmymoney)        | ✅    | Check old statements against KMyMoney        | [Statements](#statements)         |
 | [US-64](#us-64--check-the-årsoppgave)                         | ⏳    | Check the årsoppgave                         | [Statements](#statements)         |
@@ -1204,7 +1204,7 @@ Decided while building it, confirmed by the owner (2026-12-29): a security witho
 
 ### US-61 — Table of all securities
 
-**Planned 📋** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
+**In progress 🚧** — As the owner, I want all securities, held and sold, in one table with quantity, cost basis, value and gains, so I see my investments at a glance.
 
 **Acceptance criteria:** checked by automated tests; the layout on the phone by the owner.
 - The table shows a row per security per depot, grouped under its depot: units, cost basis of the units held, value at the latest price with its date and source, unrealized gain, realized gain and distributions, in the depot's currency, with a total per depot and one over all depots in the reporting currency (US-53).

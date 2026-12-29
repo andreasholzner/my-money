@@ -10,6 +10,8 @@ mod categories;
 pub use categories::*;
 mod report;
 pub use report::*;
+mod securities;
+pub use securities::*;
 mod trends;
 pub use trends::*;
 
@@ -1225,8 +1227,8 @@ pub struct Overview {
     /// (US-75). A group has at least one account.
     pub groups: Vec<Group>,
     /// The net worth in each currency, in alphabetical order: every
-    /// account's balance added up, a loan's being negative. Depots are left
-    /// out.
+    /// account's balance added up, a loan's being negative, a depot's being
+    /// the value of its securities (US-61).
     pub net_worth: Vec<Money>,
     /// The currency asked for (US-53).
     #[serde(default)]
@@ -1325,6 +1327,10 @@ pub struct AccountSummary {
     /// page (US-92).
     #[serde(default)]
     pub depot: Option<i64>,
+    /// It is a depot: its balance is the market value of its securities, and it
+    /// leads to the table of securities (US-61).
+    #[serde(default)]
+    pub securities: bool,
 }
 
 /// Whether an account's statements are imported (US-80).
@@ -2560,6 +2566,7 @@ mod tests {
             closing_date: None,
             result: None,
             depot: None,
+            securities: false,
         }
     }
 

@@ -523,6 +523,29 @@ pub struct Texts {
     pub nothing_open: &'static str,
     pub other_leg_on: &'static str,
     pub older_than_two_weeks: &'static str,
+    /// The table of all securities (US-61): its title, its columns, the
+    /// switch of the sold securities, a security without a price, the
+    /// totals, and where a price came from.
+    pub securities: &'static str,
+    pub security: &'static str,
+    pub units_held: &'static str,
+    pub cost_basis: &'static str,
+    pub price: &'static str,
+    pub value: &'static str,
+    pub unrealized_gain: &'static str,
+    pub realized_gain: &'static str,
+    pub distributions: &'static str,
+    pub total_gain: &'static str,
+    pub show_sold: &'static str,
+    pub hide_sold: &'static str,
+    pub sold: &'static str,
+    pub no_price: &'static str,
+    pub no_securities: &'static str,
+    pub depot_total: &'static str,
+    pub all_depots: &'static str,
+    pub price_from_history: &'static str,
+    pub price_from_document: &'static str,
+    pub price_fetched: &'static str,
 }
 
 const GERMAN: Texts = Texts {
@@ -964,6 +987,26 @@ const GERMAN: Texts = Texts {
     nothing_open: "Keine offene Umbuchung.",
     other_leg_on: "Gegenbuchung auf",
     older_than_two_weeks: "älter als zwei Wochen",
+    securities: "Wertpapiere",
+    security: "Wertpapier",
+    units_held: "Stück",
+    cost_basis: "Anschaffungskosten",
+    price: "Kurs",
+    value: "Wert",
+    unrealized_gain: "Nicht realisierter Gewinn",
+    realized_gain: "Realisierter Gewinn",
+    distributions: "Ausschüttungen",
+    total_gain: "Gewinn gesamt",
+    show_sold: "Verkaufte Wertpapiere zeigen",
+    hide_sold: "Verkaufte Wertpapiere ausblenden",
+    sold: "verkauft",
+    no_price: "kein Kurs",
+    no_securities: "Keine Wertpapiere.",
+    depot_total: "Summe",
+    all_depots: "Alle Depots",
+    price_from_history: "aus KMyMoney",
+    price_from_document: "aus Dokument",
+    price_fetched: "online abgerufen",
 };
 
 const NORWEGIAN: Texts = Texts {
@@ -1405,6 +1448,26 @@ const NORWEGIAN: Texts = Texts {
     nothing_open: "Ingen åpen overføring.",
     other_leg_on: "Motpost på",
     older_than_two_weeks: "eldre enn to uker",
+    securities: "Verdipapirer",
+    security: "Verdipapir",
+    units_held: "Antall",
+    cost_basis: "Inngangsverdi",
+    price: "Kurs",
+    value: "Verdi",
+    unrealized_gain: "Urealisert gevinst",
+    realized_gain: "Realisert gevinst",
+    distributions: "Utbytte",
+    total_gain: "Samlet gevinst",
+    show_sold: "Vis solgte verdipapirer",
+    hide_sold: "Skjul solgte verdipapirer",
+    sold: "solgt",
+    no_price: "ingen kurs",
+    no_securities: "Ingen verdipapirer.",
+    depot_total: "Sum",
+    all_depots: "Alle depoter",
+    price_from_history: "fra KMyMoney",
+    price_from_document: "fra dokument",
+    price_fetched: "hentet på nett",
 };
 
 fn files_de(files: u32) -> String {
@@ -1931,9 +1994,23 @@ impl Texts {
     }
 }
 
+/// A price given as an exact fraction, as `language` writes numbers, to
+/// the millionth and with at least two decimals: "126,211", "12,50".
+pub fn price_text(language: Language, numerator: i64, denominator: i64) -> String {
+    let millionths = i128::from(numerator) * 1_000_000;
+    let denominator = i128::from(denominator.max(1));
+    let rounded = (millionths + denominator / 2) / denominator;
+    let written = language.format_decimal(i64::try_from(rounded).unwrap_or(i64::MAX), 6);
+    let mut trimmed = written.as_str();
+    while trimmed.ends_with('0') && trimmed.len() - trimmed.find(',').unwrap_or(0) > 3 {
+        trimmed = &trimmed[..trimmed.len() - 1];
+    }
+    trimmed.to_string()
+}
+
 /// Units in millionths, as `language` writes numbers, without the decimals
 /// they do not need: "16", "2,5".
-fn units_text(language: Language, units: i64) -> String {
+pub fn units_text(language: Language, units: i64) -> String {
     let written = language.format_decimal(units, 6);
     written
         .trim_end_matches('0')
@@ -1944,6 +2021,14 @@ fn units_text(language: Language, units: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_price_is_written_to_the_millionth_with_at_least_two_decimals() {
+        assert_eq!(price_text(Language::German, 1_262_110, 10_000), "126,211");
+        assert_eq!(price_text(Language::German, 125, 10), "12,50");
+        assert_eq!(price_text(Language::Norwegian, 12_345, 10), "1\u{a0}234,50");
+        assert_eq!(price_text(Language::German, 1, 3), "0,333333");
+    }
 
     #[test]
     fn the_backups_line_says_how_long_ago_the_last_one_was_or_that_there_was_none() {

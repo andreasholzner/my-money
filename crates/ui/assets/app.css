@@ -400,3 +400,26 @@ body:has(.transactions) { max-width: 80rem; }
 .trend-table td { vertical-align: top; }
 .trend-table td .average { display: block; }
 .trend-table tr.not-complete th, .trend-table tr.not-complete td { background: #f4f4f4; }
+
+/* US-61: the securities, a table per depot; on the phone a row shows the
+   security, its value and its total gain, and opens to the rest. */
+body:has(table.securities) { max-width: 80rem; }
+.securities-total .totals { display: grid; grid-template-columns: max-content max-content; gap: 0.25rem 1.5rem; margin: 0.5rem 0; }
+.securities-total .totals dd { margin: 0; }
+.securities-total .totals .value, .securities-total .totals .total-gain { font-weight: bold; }
+.depot { overflow-x: auto; }
+table.securities { width: 100%; border-collapse: collapse; }
+table.securities th, table.securities td { padding: 0.5rem 0.4rem; border-bottom: 1px solid #eee; vertical-align: top; }
+table.securities thead th { font-size: 0.85rem; color: #555; font-weight: normal; }
+table.securities th.name { text-align: left; font-weight: normal; }
+table.securities .sold { color: #777; }
+table.securities .price-source { display: block; color: #777; }
+table.securities .no-price { color: #a33; }
+table.securities tfoot th, table.securities tfoot td { font-weight: bold; text-align: left; border-bottom: none; }
+table.securities tfoot td.amount { text-align: right; }
+table.securities.narrow tr.security { cursor: pointer; }
+table.securities.narrow tr.security th.name::after { content: " ›"; color: #888; }
+table.securities.narrow tr.security.open th.name::after { content: " ⌄"; }
+table.securities.narrow .security-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+table.securities.narrow .security-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.show-sold { margin-top: 1rem; }

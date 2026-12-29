@@ -64,6 +64,14 @@ pub async fn overview(currency: ReportingCurrency) -> Result<Overview, Failed> {
     get(&format!("{OVERVIEW_PATH}?{query}")).await
 }
 
+/// Every security of every depot, the total over all depots in `currency`
+/// (US-61).
+pub async fn securities(currency: ReportingCurrency) -> Result<my_money_types::Securities, Failed> {
+    let query = serde_urlencoded::to_string(my_money_types::SecuritiesQuery { currency })
+        .map_err(|_| Failed)?;
+    get(&format!("{}?{query}", my_money_types::SECURITIES_PATH)).await
+}
+
 /// The report of income and spending per category (US-50) over `period`,
 /// in `currency`.
 pub async fn spending_report(

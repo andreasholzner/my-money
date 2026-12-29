@@ -4,6 +4,8 @@ import { expect, test } from "@playwright/test";
 
 // US-75: the ledger's transactions are years old, so the banks come by name
 // and the accounts by balance, the house loan under its bank, no bank last.
+// US-61: the depot is listed under its bank with the value of its
+// securities, counted in the net worth, and leads to them.
 test("the start screen shows every open account with its balance, grouped by bank", async ({
   page,
 }) => {
@@ -15,6 +17,7 @@ test("the start screen shows every open account with its balance, grouped by ban
     "DNB brukskonto",
     "DNB sparekonto",
     "Huslån",
+    "Depot",
     "N26 Konto",
     "Bargeld",
   ]);
@@ -22,11 +25,10 @@ test("the start screen shows every open account with its balance, grouped by ban
     "43.450,00 NOK",
     "10.000,00 NOK",
     "-2.000.000,00 NOK",
+    "1.200,00 EUR",
     "500,00 EUR",
     "20,00 EUR",
   ]);
-  // The depot is left out until US-61 adds it.
-  await expect(page.getByText("Depot")).toHaveCount(0);
 });
 
 test("the net worth per currency counts the accounts positive and the loan negative", async ({
@@ -35,12 +37,12 @@ test("the net worth per currency counts the accounts positive and the loan negat
   await page.goto("/");
 
   await expect(page.locator(".net-worth h2")).toHaveText("Vermögen");
-  await expect(page.locator(".net-worth li")).toHaveText(["520,00 EUR", "-1.946.550,00 NOK"]);
+  await expect(page.locator(".net-worth li")).toHaveText(["1.720,00 EUR", "-1.946.550,00 NOK"]);
 });
 
 test("closed accounts are left out until one tap shows them", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator(".accounts li")).toHaveCount(5);
+  await expect(page.locator(".accounts li")).toHaveCount(6);
   await expect(page.getByText("Altes Sparbuch")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Aufgelöste Konten zeigen" }).click();
@@ -60,17 +62,25 @@ test("a currency only closed accounts are in shows in the net worth only while t
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator(".net-worth li")).toHaveText(["520,00 EUR", "-1.946.550,00 NOK"]);
+  await expect(page.locator(".net-worth li")).toHaveText(["1.720,00 EUR", "-1.946.550,00 NOK"]);
 
   await page.getByRole("button", { name: "Aufgelöste Konten zeigen" }).click();
   await expect(page.locator(".net-worth li")).toHaveText([
-    "520,00 EUR",
+    "1.720,00 EUR",
     "-1.946.550,00 NOK",
     "0,00 USD",
   ]);
 
   await page.getByRole("button", { name: "Aufgelöste Konten ausblenden" }).click();
-  await expect(page.locator(".net-worth li")).toHaveText(["520,00 EUR", "-1.946.550,00 NOK"]);
+  await expect(page.locator(".net-worth li")).toHaveText(["1.720,00 EUR", "-1.946.550,00 NOK"]);
+});
+
+test("a depot leads to its securities", async ({ page }) => {
+  await page.goto("/");
+
+  await page.getByRole("link", { name: /^Depot/ }).click();
+
+  await expect(page.locator("h1")).toHaveText("Wertpapiere");
 });
 
 test("each account leads to its transactions", async ({ page }) => {
