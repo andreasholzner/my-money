@@ -12,6 +12,7 @@ mod dkb;
 mod dnb;
 mod dnb_ask;
 mod dnb_funds;
+mod dnb_vps;
 mod flags;
 mod hvb;
 mod ing;
@@ -25,6 +26,7 @@ mod units;
 mod whole_history;
 
 pub use again::{Interpreted, pending as read_again_pending, read_again, to_read_again};
+pub(crate) use dnb_funds::{Fact as DnbFact, Shares};
 pub use flags::{accept, take_back};
 pub(crate) use n26::other_party as n26_other_party;
 pub(crate) use standing::{Candidate, set_aside};
@@ -38,7 +40,19 @@ use std::sync::LazyLock;
 use my_money_types::{Facts, ImportProblem, Money};
 
 use crate::history::LAST_DAY;
+
+/// What the PDF `pdf` says, if it is one of VPS's documents of the ASK's
+/// shares (US-55): `None` if it is not, or cannot be read; `Some(None)` if
+/// it is one that cannot be read in full.
+pub(crate) fn vps_facts(pdf: &[u8]) -> Option<Option<Vec<DnbFact>>> {
+    let texts: Vec<String> = layout::rows(pdf)?.iter().map(|row| row.text()).collect();
+    let rows: Vec<&str> = texts.iter().map(String::as_str).collect();
+    dnb_vps::read(&rows)
+}
+
 use crate::recognition::Bank;
+#[cfg(test)]
+pub(crate) use dnb_vps::read as dnb_vps_read;
 
 /// What an importer read of a statement, or why it could not read all of it.
 #[derive(Debug, Clone, PartialEq)]

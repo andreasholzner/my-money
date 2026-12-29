@@ -256,6 +256,12 @@ impl Booked {
     }
 }
 
+/// The SQL for a trade, a row `trade`, booked from the statements of a
+/// depot's cash account and its documents: not KMyMoney's, nor one read
+/// from DNB's fund documents (US-94) or from VPS's (US-55).
+const BOOKED_HERE: &str = "trade.units_from NOT IN ('history', 'receipt') \
+     AND trade.txn_id NOT IN (SELECT txn_id FROM share_booking)";
+
 /// Books the trades of the depot from the statements of its cash account
 /// and its `documents`, in place of those booked before.
 async fn book(
@@ -274,16 +280,17 @@ async fn book(
     .await?;
     // The transactions of the trades booked before: an adjustment's, and a
     // trade's whose legs went with their statement, are left with nothing.
-    // KMyMoney's are not, nor those read from DNB's fund documents (US-94).
-    let traded: Vec<i64> = sqlx::query_scalar(
-        "SELECT txn_id FROM trade WHERE depot_id = ? AND units_from NOT IN ('history', 'receipt')",
-    )
+    // KMyMoney's are not, nor those read from DNB's fund documents (US-94)
+    // or VPS's (US-55).
+    let traded: Vec<i64> = sqlx::query_scalar(&format!(
+        "SELECT txn_id FROM trade WHERE depot_id = ? AND {BOOKED_HERE}"
+    ))
     .bind(depot.id)
     .fetch_all(&mut *tx)
     .await?;
-    sqlx::query(
-        "DELETE FROM trade WHERE depot_id = ? AND units_from NOT IN ('history', 'receipt')",
-    )
+    sqlx::query(&format!(
+        "DELETE FROM trade WHERE depot_id = ? AND {BOOKED_HERE}"
+    ))
     .bind(depot.id)
     .execute(&mut *tx)
     .await?;

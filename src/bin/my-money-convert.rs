@@ -7,18 +7,19 @@
 //! ```text
 //! my-money-convert [--config <file>] draft
 //! my-money-convert [--config <file>] convert
-//! my-money-convert [--config <file>] check [statements] [documents] [kmymoney]
+//! my-money-convert [--config <file>] check [statements] [documents] [kmymoney] [vps]
 //! my-money-convert [--config <file>] take-over
 //! ```
 //!
 //! - `draft` writes a first category mapping to edit.
 //! - `convert` sends the converted history to the app, which replaces all
 //!   its data with it once it matches the KMyMoney file.
-//! - `check` runs the local checks, all three unless some are named. It
+//! - `check` runs the local checks, all four unless some are named. It
 //!   sends nothing. `statements` and `documents` file the real statements
 //!   and bank documents into a ledger of their own, as the app would;
 //!   `kmymoney` compares the statements with the KMyMoney file (US-29), of
-//!   every bank the app recognizes (US-63).
+//!   every bank the app recognizes (US-63); `vps` compares VPS's documents
+//!   of the ASK's shares up to 2024 with it (US-55).
 //! - `take-over` sends the pairs the comparison with KMyMoney finds to the
 //!   app, which learns from them and takes KMyMoney's categories of
 //!   January–March 2025 over (US-29).
@@ -31,7 +32,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use my_money::notebook::{self, Config};
-use my_money::{convert, kmymoney, kmymoney_check, local_check, mapping};
+use my_money::{convert, kmymoney, kmymoney_check, local_check, mapping, vps_check};
 
 /// Where the command finds the API key, so it is in no shell history.
 const API_KEY_ENV_VAR: &str = "MY_MONEY_API_KEY";
@@ -42,18 +43,19 @@ usage: my-money-convert [--config <file>] <command>
 commands:
   draft       write a first category mapping to edit, at the mapping's path
   convert     send the converted history to the app (US-13)
-  check [statements] [documents] [kmymoney]
-              the local checks, all three unless some are named; nothing is sent:
+  check [statements] [documents] [kmymoney] [vps]
+              the local checks, all four unless some are named; nothing is sent:
                 statements  file every statement as the app would (US-18–US-27)
                 documents   list how every bank document is filed, zips too (US-21, US-91)
                 kmymoney    compare the statements with KMyMoney (US-29, US-63)
+                vps         compare VPS's documents up to 2024 with KMyMoney (US-55)
   take-over   send the pairs found by comparing with KMyMoney to the app (US-29)
 
 The configuration is my-money.toml in the current folder unless --config names
 another; see docs/deployment.md. The API key comes from MY_MONEY_API_KEY.";
 
 /// The local checks, in the order they run.
-const CHECKS: [&str; 3] = ["statements", "documents", "kmymoney"];
+const CHECKS: [&str; 4] = ["statements", "documents", "kmymoney", "vps"];
 
 fn main() -> ExitCode {
     my_money::pdf_reader::quiet();
@@ -158,7 +160,8 @@ fn check(config: &Config, named: &[String]) -> anyhow::Result<Done> {
     let runs = |check: &str| named.is_empty() || named.iter().any(|name| name == check);
     let file = kmymoney::File::read(&config.kmymoney)?;
     let mapping = mapping_of(&config.mapping)?;
-    let accounts = convert::convert(&file, &mapping)?.history.accounts;
+    let history = convert::convert(&file, &mapping)?.history;
+    let accounts = history.accounts.clone();
     let runtime = tokio::runtime::Runtime::new()?;
     let mut failed = Vec::new();
 
@@ -188,6 +191,14 @@ fn check(config: &Config, named: &[String]) -> anyhow::Result<Done> {
             "{statements} statements read, {others} other PDFs left aside, {} pairs found.",
             check.pairs.pairs.len()
         );
+    }
+    if runs("vps") {
+        println!("== VPS's documents up to 2024 compared with KMyMoney (US-55)");
+        let pdfs = notebook::pdfs_in(&config.documents)?;
+        let (documents, not_read) = vps_check::read(&pdfs)?;
+        let mut check = vps_check::check(&history, &documents);
+        check.not_read = not_read;
+        print!("{}", vps_check::report(&check));
     }
 
     Ok(if failed.is_empty() {

@@ -11,12 +11,18 @@
 //! DNB's move of the units to its nominee account in March 2025 is no
 //! trade, and a redemption cancelled on its receipt is none.
 //!
-//! What the receipts and the ASK's reports say the depot holds is checked
-//! against it, and what the reports say its cash is against the cash
-//! account ([`mismatches`]): what differs is listed among the things to do.
+//! The ASK's shares, Bouvet's of the employee share program, are booked
+//! from VPS's documents and DNB's dividend payslips (US-55, [`shares`]):
+//! each lot, buy and dividend from 2025 on.
+//!
+//! What the receipts, VPS's notices and year-end statements and the ASK's
+//! reports say the depot holds is checked against it, and what the reports
+//! say its cash is against the cash account ([`mismatches`]): what differs
+//! is listed among the things to do.
 //!
 //! All of it is worked out anew at each change, from the documents in the
-//! archive, which are read once.
+//! archive, which are read once; the shares' bookings stay as they are
+//! while their documents say the same, with what the owner set on them.
 
 use std::collections::{HashMap, HashSet};
 
@@ -180,6 +186,39 @@ async fn insert_fact(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sq
             None,
             None,
             Some(number),
+        ),
+        Fact::Shares {
+            kind,
+            name,
+            isin,
+            day,
+            units,
+            price,
+            amount,
+        } => (
+            kind.code(),
+            Some(name),
+            Some(isin),
+            Some(day),
+            Some(units),
+            price,
+            Some(amount),
+            None,
+        ),
+        Fact::Price {
+            fund,
+            isin,
+            day,
+            price,
+        } => (
+            "price",
+            Some(fund),
+            Some(isin),
+            Some(day),
+            None,
+            Some(price),
+            None,
+            None,
         ),
     };
     sqlx::query(
@@ -363,10 +402,11 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
         return Ok(());
     };
     let facts = facts(tx, documents).await?;
+    let cash = cash_account(tx, &facts, depot).await?;
+    shares::book(tx, &facts, depot, &currency, cash).await?;
     if facts.is_empty() {
         return Ok(());
     }
-    let cash = cash_account(tx, &facts, depot).await?;
     let isin_of: HashMap<String, String> = facts
         .iter()
         .filter_map(|fact| Some((fact.fund.clone()?, fact.isin.clone()?)))
@@ -870,6 +910,8 @@ pub async fn mismatches(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
     found.sort_by(|a, b| a.document.cmp(&b.document).then(a.day.cmp(&b.day)));
     Ok(found)
 }
+
+mod shares;
 
 #[cfg(test)]
 // Amounts in cents, written as whole units and hundredths: 1_234_50.

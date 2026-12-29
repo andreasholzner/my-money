@@ -48,4 +48,5 @@ pub mod totp;
 pub mod transfer;
 pub mod unpack;
 pub mod versions;
+pub mod vps_check;
 pub mod without_statements;

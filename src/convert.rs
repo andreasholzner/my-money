@@ -462,7 +462,7 @@ pub(crate) fn money_text(cents: i64) -> String {
     format!("{sign}{}.{:02}", cents.abs() / 100, cents.abs() % 100)
 }
 
-fn units_text(millionths: i64) -> String {
+pub(crate) fn units_text(millionths: i64) -> String {
     let sign = if millionths < 0 { "-" } else { "" };
     let fraction = format!("{:06}", millionths.abs() % 1_000_000);
     let fraction = fraction.trim_end_matches('0');

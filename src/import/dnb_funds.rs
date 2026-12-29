@@ -17,7 +17,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 /// The reader and its version, as recorded with each document read.
-pub const READER: &str = "dnb-fund-1";
+/// Version 2 reads VPS's documents of the ASK's shares too, and the
+/// dividend of DNB's payslip (US-55).
+pub const READER: &str = "dnb-fund-2";
 
 /// What a document says of the ASK's funds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +51,62 @@ pub enum Fact {
     Cash { day: String, amount: i64 },
     /// The number of the account the ASK's money is in.
     CashAccount { number: String },
+    /// Shares of a company that came into the depot or paid out (US-55):
+    /// a lot of the employee share program, shares bought, a dividend.
+    Shares {
+        kind: Shares,
+        /// The company, as printed.
+        name: String,
+        isin: String,
+        /// The day of the change, or the dividend's day of payment.
+        day: String,
+        /// Millionths of a share: those that came in, or for a dividend
+        /// those it was paid on.
+        units: i64,
+        /// One share's price, for a lot or a buy.
+        price: Option<(i64, i64)>,
+        /// In cents: a lot's or a buy's cost, the bank's charges in it; a
+        /// dividend's money paid out.
+        amount: i64,
+    },
+    /// A security's price on a day, as a year-end statement prints it.
+    Price {
+        fund: String,
+        isin: String,
+        day: String,
+        price: (i64, i64),
+    },
+}
+
+/// What came into the depot or was paid out of it, for shares (US-55).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shares {
+    /// A lot of the employee share program, moved into the VPS account
+    /// ("Overført"): paid for out of the salary.
+    Lot,
+    /// Shares bought ("Kjøpt"), paid from the ASK's cash.
+    Buy,
+    /// A dividend paid onto the ASK's cash.
+    Dividend,
+}
+
+impl Shares {
+    pub fn code(self) -> &'static str {
+        match self {
+            Shares::Lot => "lot",
+            Shares::Buy => "share_buy",
+            Shares::Dividend => "dividend",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Shares> {
+        match code {
+            "lot" => Some(Shares::Lot),
+            "share_buy" => Some(Shares::Buy),
+            "dividend" => Some(Shares::Dividend),
+            _ => None,
+        }
+    }
 }
 
 /// What a trade is to the depot.
@@ -89,7 +147,10 @@ pub fn read(rows: &[&str], date: Option<&str>) -> Option<Vec<Fact>> {
         return ask_report(rows, date);
     }
     if rows.contains(&"Bekreftelse på utbetaling av utbytte") {
-        return Some(payslip(rows));
+        return payslip(rows);
+    }
+    if let Some(facts) = super::dnb_vps::read(rows) {
+        return facts;
     }
     if let Some(year) = rows
         .iter()
@@ -364,19 +425,51 @@ fn ask_report(rows: &[&str], date: Option<&str>) -> Option<Vec<Fact>> {
     Some(facts)
 }
 
-/// A dividend payslip of the ASK names the account its money is paid to.
-/// The dividend itself is US-55's.
-fn payslip(rows: &[&str]) -> Vec<Fact> {
+/// A dividend payslip of the ASK: the account its money is paid to, and
+/// the dividend (US-55), paid on its "Betalingsdato", in numbers printed
+/// with a decimal point and commas between the thousands. Of one with tax
+/// withheld only the account is read, and logged: what was withheld has no
+/// booking yet, and VPS's notice of it prints only what is paid before tax.
+fn payslip(rows: &[&str]) -> Option<Vec<Fact>> {
     if !rows.contains(&"Kontonavn Aksjesparekonto") {
-        return Vec::new();
+        return Some(Vec::new());
     }
-    rows.iter()
-        .find_map(|row| row.strip_prefix("Bankkonto for oppgjør "))
-        .map(|number| Fact::CashAccount {
-            number: number.trim().to_string(),
-        })
-        .into_iter()
-        .collect()
+    let value = |label: &str| {
+        rows.iter()
+            .find_map(|row| row.strip_prefix(label))
+            .map(str::trim)
+    };
+    let mut facts = Vec::new();
+    if let Some(number) = value("Bankkonto for oppgjør ") {
+        facts.push(Fact::CashAccount {
+            number: number.to_string(),
+        });
+    }
+    let english = |text: &str| decimal(&text.replace(',', ""));
+    let tax = rows.iter().find_map(|row| {
+        row.strip_prefix("Skatt ")
+            .filter(|tax| !tax.starts_with('('))
+    })?;
+    if english(tax)?.0 != 0 {
+        tracing::warn!("a dividend payslip of DNB's has tax withheld, which is not booked");
+        return Some(facts);
+    }
+    let paid = value("Netto utbetalt ")?;
+    let amount = match english(paid.strip_prefix("NOK ")?)? {
+        (cents, 100) => cents,
+        _ => return None,
+    };
+    let (shares, denominator) = english(value("Antall aksjer ")?)?;
+    facts.push(Fact::Shares {
+        kind: Shares::Dividend,
+        name: value("Verdipapirnavn ")?.to_string(),
+        isin: value("ISIN ")?.to_string(),
+        day: value("Betalingsdato ")?.to_string(),
+        units: shares * (1_000_000 / denominator),
+        price: None,
+        amount,
+    });
+    Some(facts)
 }
 
 /// The tax summary of a year: the ASK's cash at its end.
@@ -404,7 +497,7 @@ fn tax_summary(rows: &[&str], year: &str) -> Option<Vec<Fact>> {
 /// A number as DNB prints it, as an exact fraction: "5.448,1711" with a
 /// decimal comma and dots between the thousands, or "5448.1711" and
 /// "-0.0018" with a decimal point and none.
-fn decimal(text: &str) -> Option<(i64, i64)> {
+pub(super) fn decimal(text: &str) -> Option<(i64, i64)> {
     let (negative, text) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),
@@ -431,13 +524,13 @@ fn decimal(text: &str) -> Option<(i64, i64)> {
 }
 
 /// A number of units, in millionths; `None` for more than six decimals.
-fn units(text: &str) -> Option<i64> {
+pub(super) fn units(text: &str) -> Option<i64> {
     let (numerator, denominator) = decimal(text)?;
     (denominator <= 1_000_000).then(|| numerator * (1_000_000 / denominator))
 }
 
 /// An amount with two decimals, in cents.
-fn amount(text: &str) -> Option<i64> {
+pub(super) fn amount(text: &str) -> Option<i64> {
     match decimal(text)? {
         (numerator, 100) => Some(numerator),
         _ => None,
@@ -729,10 +822,134 @@ mod tests {
     #[test]
     fn the_dividend_payslip_names_the_account_of_the_ask() {
         assert_eq!(
-            read_sample("dnb-dividend-payslip", None),
+            read_sample("dnb-dividend-payslip", None).unwrap()[0],
+            Fact::CashAccount {
+                number: "1234567".into()
+            }
+        );
+    }
+
+    fn shares(kind: Shares, day: &str, units: i64, price: Option<(i64, i64)>, amount: i64) -> Fact {
+        Fact::Shares {
+            kind,
+            name: "EKSEMPEL ASA".into(),
+            isin: "NO0000000001".into(),
+            day: day.into(),
+            units,
+            price,
+            amount,
+        }
+    }
+
+    fn shares_held(day: &str, units: i64) -> Fact {
+        Fact::Held {
+            fund: "EKSEMPEL ASA".into(),
+            isin: Some("NO0000000001".into()),
+            day: day.into(),
+            units,
+        }
+    }
+
+    #[test]
+    fn the_dividend_payslip_gives_the_dividend_too() {
+        let facts = read_sample("dnb-dividend-payslip", None).unwrap();
+        assert_eq!(
+            facts[1],
+            Fact::Shares {
+                kind: Shares::Dividend,
+                name: "Eksempel ASA".into(),
+                isin: "NO0000000001".into(),
+                day: "2025-05-20".into(),
+                units: 700_000_000,
+                price: None,
+                amount: 1_400_00,
+            }
+        );
+        assert_eq!(facts.len(), 2);
+    }
+
+    #[test]
+    fn a_payslip_with_tax_withheld_still_names_the_account_but_gives_no_dividend() {
+        let text = std::fs::read_to_string("testdata/documents/dnb-dividend-payslip.txt").unwrap();
+        let text = text.replace("Skatt 0.00", "Skatt 350.00");
+        let rows: Vec<&str> = text.lines().map(str::trim).collect();
+        assert_eq!(
+            read(&rows, None),
             Some(vec![Fact::CashAccount {
                 number: "1234567".into()
             }])
+        );
+    }
+
+    #[test]
+    fn a_notice_of_change_gives_the_lot_moved_in_and_the_shares_held_after() {
+        assert_eq!(
+            read_sample("dnb-vps-lot", None),
+            Some(vec![
+                shares(
+                    Shares::Lot,
+                    "2025-11-25",
+                    500_000_000,
+                    Some((5_000, 100)),
+                    25_000_00
+                ),
+                shares_held("2025-11-25", 1_200_000_000),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_notice_of_change_gives_shares_bought_with_the_charges_in_their_cost() {
+        assert_eq!(
+            read_sample("dnb-vps-buy", None),
+            Some(vec![
+                shares(
+                    Shares::Buy,
+                    "2026-07-06",
+                    100_000_000,
+                    Some((4_000, 100)),
+                    4_079_00
+                ),
+                shares_held("2026-07-08", 1_300_000_000),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_change_of_another_kind_cannot_be_read_in_full() {
+        let text = std::fs::read_to_string("testdata/documents/dnb-vps-lot.txt").unwrap();
+        let text = text.replace("Overført 25.11.2025", "Solgt 25.11.2025");
+        let rows: Vec<&str> = text.lines().map(str::trim).collect();
+        assert_eq!(read(&rows, None), None);
+    }
+
+    #[test]
+    fn a_notice_of_payment_gives_the_dividend() {
+        assert_eq!(
+            read_sample("dnb-vps-dividend", None),
+            Some(vec![shares(
+                Shares::Dividend,
+                "2025-05-20",
+                700_000_000,
+                None,
+                1_400_00
+            )])
+        );
+    }
+
+    #[test]
+    fn the_year_end_statement_gives_the_shares_held_and_their_price() {
+        assert_eq!(
+            read_sample("dnb-vps-year-end", None),
+            Some(vec![
+                shares_held("2025-12-31", 1_200_000_000),
+                Fact::Price {
+                    fund: "EKSEMPEL ASA".into(),
+                    isin: "NO0000000001".into(),
+                    day: "2025-12-31".into(),
+                    price: (5_500, 100),
+                },
+            ])
         );
     }
 

@@ -1,0 +1,28 @@
+Returadresse:
+DNB Bank ASA
+VERDIPAPIRSERVICE
+POSTBOKS 1600 SENTRUM 0021 OSLO
+KARI NORDMANN
+EKSEMPELVEGEN 1 Tlf: +47 915 04800
+9000 TROMSØ
+BEHOLDNINGSOPPGAVE 2025
+VPS-konto 01234.5678901
+Spørsmål vedrørende beholdningsoppgaven rettes til kontofører:
+DNB Bank ASA Tlf: +47 915 04800
+Kunde- / Kontoopplysninger
+Kunde-ID: 010100 00000 Skatteland pr. 31.12.2025: NORGE
+Endringsmelding og årsoppgave: Sendes elektronisk Norsk bankkonto for utbytte: 9999.99.99999
+Melding om utbetaling: Sendes elektronisk Norsk bankkonto for uttrekninger: 1234.56.78901
+Norsk bankkonto for renter/avkastning: 1234.56.78901
+Norsk bankkonto for kontoførers belastning: 1234.56.78901
+E-post: kari@example.no
+Informasjon om konto
+Denne kontoen inngår i en aksjesparekonto. En aksjesparekonto består av en eller flere verdipapirkonti, og kan også bestå av en bankkonto.
+Du vil få en egen årsoppgave fra din tilbyder av aksjesparekonto.
+Verdipapirsentralen ASA er pålagt ved lov å sende opplysningene til likningsmyndighetene.
+Beholdningsoppgave 2025 for VPS-konto 01234.5678901 produsert 05.02.2026. Side 1 av 2
+Aksjer / Egenkapitalbevis utstedt av norske foretak
+EKSEMPEL ASA Beholdning NOK Antall 1.200
+ISIN NO0000000001 Markedskurs 55,00 Markedsverdi 66.000,00
+Utbytte NOK Utbytte 1.400,00
+Beholdningsoppgave 2025 for VPS-konto 01234.5678901 produsert 05.02.2026. Side 2 av 2

@@ -530,10 +530,12 @@ pub(crate) const MATCHED: &str = "leg.status = 'matched'";
 pub(crate) const DERIVED: &str = derived!();
 
 /// A leg, a row `leg` of the transaction `txn`, the app reviews and guesses
-/// a category for (ADR-0010): read from a statement, income or spending,
-/// not of a trade, but for a distribution.
+/// a category for (ADR-0010): read from a statement, or from a bank's
+/// notice, as the salary of a lot of shares and a dividend on the ASK's
+/// cash account are (US-55); income or spending, not of a trade, but for a
+/// distribution.
 pub(crate) const TO_CATEGORIZE: &str = concat!(
-    "leg.source = 'statement' AND leg.status IN ",
+    "leg.source IN ('statement', 'notice') AND leg.status IN ",
     income_or_spending!(),
     " AND NOT ",
     traded!("txn.id")

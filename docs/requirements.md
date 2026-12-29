@@ -29,7 +29,7 @@ Tracks progress on work that spans several dependent stories: each step names th
 
 | Step | Stories | Why here |
 |------|---------|----------|
-| 4    | US-55–US-62, US-69, US-93        | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-55, which shares the ASK's cash account with US-94, whose balances check out only with both; US-93; US-56, which gives the history's UniGlobal its ISIN; US-58, collecting the prices all the imported documents print; US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
+| 4    | US-56–US-62, US-69, US-93        | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). In this order: US-93; US-56, which gives the history's UniGlobal its ISIN; US-58, collecting the prices all the imported documents print; US-57, once every trade is in; US-59, once every security has an ISIN; US-61, the first view of securities; US-60, which needs a security's page; US-62, on the daily prices of US-59; US-69, on the lots and prices. |
 
 ## Story index
 
@@ -93,7 +93,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-52](#us-52--category-trends)                              | ✅    | Category trends                              | [Looking back](#looking-back)     |
 | [US-53](#us-53--switch-the-reporting-currency)                | ✅    | Switch the reporting currency                | [Looking back](#looking-back)     |
 | [US-54](#us-54--convert-kmymoney-securities)                  | 🚫    | Convert KMyMoney securities                  | [Securities](#securities)         |
-| [US-55](#us-55--import-vps-statements)                        | 📋    | Import VPS statements                        | [Securities](#securities)         |
+| [US-55](#us-55--import-vps-statements)                        | ✅    | Import VPS statements                        | [Securities](#securities)         |
 | [US-56](#us-56--import-union-investment-statements)           | 📋    | Import Union Investment statements           | [Securities](#securities)         |
 | [US-57](#us-57--holdings-with-fifo-cost-basis)                | 📋    | Holdings with FIFO cost basis                | [Securities](#securities)         |
 | [US-58](#us-58--prices-from-statements)                       | 📋    | Prices from statements                       | [Securities](#securities)         |
@@ -1123,7 +1123,7 @@ De-scoped (owner, 2026-12-18): merged into US-13, because the conversion runs on
 
 ### US-55 — Import VPS statements
 
-**Planned 📋** — As the owner, I want my employer shares' lots and dividends imported from the VPS documents from 2025 on, and those of 2022–2024 checked against the history, so they need no typing and the history is known to be right.
+**Done ✅** — As the owner, I want my employer shares' lots and dividends imported from the VPS documents from 2025 on, and those of 2022–2024 checked against the history, so they need no typing and the history is known to be right.
 
 **Acceptance criteria:** checked by automated tests on samples made from the owner's real documents, with names, account numbers and amounts replaced, at least an Endringsmelding, a Melding om utbetaling, a DNB dividend payslip and an årsoppgave; and by a run over the owner's folder.
 - A lot on an Endringsmelding of 2025 or later ("Overført") is booked on its day as salary from Bouvet of its amount on the ASK's cash account and a buy of its shares for that amount on the ASK's depot. The salary is categorized as income like any booking; the buy is a trade.

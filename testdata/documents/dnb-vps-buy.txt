@@ -1,0 +1,25 @@
+Returadresse:
+DNB Bank ASA
+VERDIPAPIRSERVICE
+POSTBOKS 1600 SENTRUM 0021 OSLO
+TLF +4791504800
+KARI NORDMANN
+EKSEMPELVEGEN 1
+9000 TROMSØ
+ENDRINGSMELDING NR. 1-2026
+Verdipapirkonto: 01234 5678901
+Dato: 08.07.2026
+Forrige endringsmelding: 25.11.2025
+Aksjer:
+Org.nr: 999 999 999
+EKSEMPEL ASA ISIN: NO0000000001
+Beløp Antall
+Beholdning før endring 1.200
+Kjøpt 06.07.2026 NOK 4.079,00 100 Kurs NOK 40,00
+Kurtasje NOK 79,00
+Sluttseddelnr. 1234567801-1
+Refnr. 20260706I0000001
+Ny beholdning 1.300
+Ovenstående opplysninger er registrert hos Verdipapirsentralen ASA (VPS).
+VPS er pålagt ved lov å sende opplysningene til ligningsmyndighetene.
+Side 1 av 1

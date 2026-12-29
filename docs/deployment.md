@@ -49,7 +49,7 @@ What is done with them runs there, as `my-money-convert`, built with the app
 ```text
 my-money-convert [--config <file>] draft
 my-money-convert [--config <file>] convert
-my-money-convert [--config <file>] check [statements] [documents] [kmymoney]
+my-money-convert [--config <file>] check [statements] [documents] [kmymoney] [vps]
 my-money-convert [--config <file>] take-over
 my-money-convert help
 ```
@@ -58,7 +58,7 @@ my-money-convert help
 |-------------|----------------------------------------------------------------------------------------------|------------------|
 | `draft`     | Writes a first category mapping to edit (US-14, US-15).                                      | nothing          |
 | `convert`   | Converts the history from KMyMoney and replaces all of the app's data with it (US-13).       | the history      |
-| `check`     | The local checks below, all three unless some are named.                                     | nothing          |
+| `check`     | The local checks below, all four unless some are named.                                      | nothing          |
 | `take-over` | Compares the statements with KMyMoney and sends the pairs it finds (US-29).                  | the pairs        |
 
 Each ends with an error status on any failure. `check` also does if the check of the statements
@@ -160,6 +160,17 @@ A difference where KMyMoney is wrong is fixed in KMyMoney, then `convert` again;
 importer is wrong is fixed in the importer. The check is done when every difference is
 explained: for January–March 2025 by a fix, before that also as "KMyMoney is known to differ
 here, left as is".
+
+**`check vps`** (US-55) reads VPS's documents of the ASK's shares among the documents' folders:
+the notices of change ("Endringsmelding"), the notices of payment ("Melding om utbetaling") and the
+year-end statements ("Årsoppgave", "Beholdningsoppgave"). The app imports those of 2025 on; those
+up to 2024, whose lots, buys and dividends the history from KMyMoney holds, are compared with
+KMyMoney's trades of the security they name ("BOUVET ASA" is KMyMoney's "Bouvet"): each lot or buy
+with a buy of its day, shares and amount, each dividend with a dividend of its day and amount,
+printed on several documents or not, and the shares each document says are held with KMyMoney's
+on its day. It lists what is on a document only, KMyMoney's buys and dividends of those years on
+no document, the shares held that differ and the documents not read in full, and counts what
+agrees. A difference is only listed; how one is handled is decided once the check has run.
 
 A change to what the recognizer or an importer reads raises its version, one per bank (`dnb-1`,
 `n26-1`, …, in the recognizer and in each importer). After the deploy, the things to do on the

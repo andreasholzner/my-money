@@ -315,7 +315,9 @@ async fn a_sales_money_is_on_the_cash_account_the_payslip_names_made_without_sta
     .await
     .unwrap();
     assert_eq!((number.as_str(), without, linked), ("1234567", true, true));
+    // The payslip's dividend (US-55), and the sale.
     let rows = rows(&app, cash).await;
+    let rows: Vec<&TransactionRow> = rows.iter().filter(|row| row.amount != 1_400_00).collect();
     assert_eq!(rows.len(), 1);
     assert_eq!(
         (rows[0].date.as_str(), rows[0].amount),
@@ -512,5 +514,268 @@ async fn the_cash_the_reports_state_is_checked_against_the_cash_account() {
         cash(&flagged(&app).await.depots),
         [("2025-12-31".into(), 400_00, 88_500_00)]
     );
+    app.ledger.close().await.unwrap();
+}
+
+/// KMyMoney's history as above, with Eksempel's salary of two lots up to
+/// 2024 from the payee "Eksempel", categorized as salary, and a category
+/// for dividends.
+fn with_salary() -> History {
+    let mut history = kmymoney(20 * UNIT);
+    history.categories = vec![
+        crate::history::Category {
+            name_de: "Gehalt".into(),
+            name_no: "Lønn".into(),
+            parent: None,
+        },
+        crate::history::Category {
+            name_de: "Dividende".into(),
+            name_no: "Utbytte".into(),
+            parent: None,
+        },
+    ];
+    for date in ["2023-12-05", "2024-12-03"] {
+        history.transactions.push(Transaction {
+            date: date.into(),
+            payee: Some("Eksempel".into()),
+            legs: vec![Leg {
+                account: PLAN,
+                amount: 15_000_00,
+                statement_text: None,
+            }],
+            splits: vec![crate::history::Split {
+                category: 0,
+                amount: 15_000_00,
+                currency: "NOK".into(),
+            }],
+            trades: vec![],
+            opening: false,
+        });
+    }
+    history
+}
+
+/// A transaction on the ASK's cash account: its day, payee, amount, and
+/// its trade's kind, units and amount, if any.
+type OnCash = (String, Option<String>, i64, Option<(String, i64, i64)>);
+
+/// The transactions on the ASK's cash account, by day.
+async fn on_cash_account(app: &App) -> Vec<OnCash> {
+    type Row = (
+        String,
+        Option<String>,
+        i64,
+        Option<String>,
+        Option<i64>,
+        Option<i64>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT txn.date, payee.name, leg.amount, trade.kind, trade.units, trade.amount \
+             FROM leg JOIN txn ON txn.id = leg.txn_id \
+             JOIN account ON account.id = leg.account_id \
+             LEFT JOIN payee ON payee.id = txn.payee_id \
+             LEFT JOIN trade ON trade.txn_id = txn.id \
+             WHERE account.name = 'DNB Aksjesparekonto' ORDER BY txn.date, leg.id",
+    )
+    .fetch_all(app.ledger.pool())
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(day, payee, amount, kind, units, traded)| {
+            (
+                day,
+                payee,
+                amount,
+                kind.map(|kind| (kind, units.unwrap(), traded.unwrap())),
+            )
+        })
+        .collect()
+}
+
+fn on_cash(day: &str, payee: Option<&str>, amount: i64, trade: Option<(&str, i64, i64)>) -> OnCash {
+    (
+        day.into(),
+        payee.map(Into::into),
+        amount,
+        trade.map(|(kind, units, amount)| (kind.into(), units, amount)),
+    )
+}
+
+#[tokio::test]
+async fn a_lot_is_salary_from_the_employer_on_the_cash_account_and_a_buy_of_its_shares() {
+    let app = app(&with_salary()).await;
+    documents(&app, &["dnb-dividend-payslip", "dnb-vps-lot"]).await;
+
+    let lot = on_cash_account(&app).await;
+    assert_eq!(
+        lot[1..],
+        [
+            on_cash("2025-11-25", Some("Eksempel"), 25_000_00, None),
+            on_cash(
+                "2025-11-25",
+                None,
+                -25_000_00,
+                Some(("buy", 500 * UNIT, 25_000_00))
+            ),
+        ]
+    );
+    // The salary is categorized as the payee's always was; the buy is a
+    // trade, in no category.
+    let rows = rows(&app, "DNB Aksjesparekonto").await;
+    let salary = rows
+        .iter()
+        .find(|row| row.amount == 25_000_00)
+        .expect("the salary");
+    assert_eq!(
+        salary.category,
+        my_money_types::Categorized::One {
+            name: "Gehalt".into()
+        }
+    );
+    let buy = rows.iter().find(|row| row.amount == -25_000_00).unwrap();
+    assert!(buy.trade.is_some());
+    assert_eq!(buy.category, my_money_types::Categorized::None);
+    // The notice's shares held after it are the depot's: 700 and 500.
+    assert_eq!(flagged(&app).await.depots, []);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_dividend_on_the_notice_and_the_payslip_is_booked_once_as_a_distribution() {
+    let app = app(&with_salary()).await;
+    documents(&app, &["dnb-vps-dividend", "dnb-dividend-payslip"]).await;
+
+    assert_eq!(
+        on_cash_account(&app).await,
+        [on_cash(
+            "2025-05-20",
+            Some("Eksempel ASA"),
+            1_400_00,
+            Some(("dividend", 0, 1_400_00))
+        )]
+    );
+    // Income, categorized as any booking: the owner's category stays
+    // through the changes after.
+    let dividend = rows(&app, "DNB Aksjesparekonto").await[0].clone();
+    assert_eq!(dividend.category, my_money_types::Categorized::None);
+    set_category(&app, dividend.id, "Dividende").await;
+    documents(&app, &["dnb-vps-lot"]).await;
+    let after = rows(&app, "DNB Aksjesparekonto").await;
+    let still = after.iter().find(|row| row.amount == 1_400_00).unwrap();
+    assert_eq!(still.id, dividend.id);
+    assert_eq!(
+        still.category,
+        my_money_types::Categorized::One {
+            name: "Dividende".into()
+        }
+    );
+    // The next dividend is proposed the category the owner gave the first.
+    let mut next = document_sample("dnb-vps-dividend");
+    let (from, to) = (b"20.05.2025", b"20.11.2025");
+    while let Some(at) = next.windows(from.len()).position(|window| window == from) {
+        next[at..at + from.len()].copy_from_slice(to);
+    }
+    upload(&app, &[("2025-11-20 Melding om utbetaling.pdf", &next)]).await;
+    let rows = rows(&app, "DNB Aksjesparekonto").await;
+    let second = rows
+        .iter()
+        .find(|row| row.date == "2025-11-20")
+        .expect("the second dividend");
+    assert_eq!(
+        (second.category.clone(), second.category_guess),
+        (
+            my_money_types::Categorized::One {
+                name: "Dividende".into()
+            },
+            Some(my_money_types::Guess::Proposed)
+        )
+    );
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn shares_bought_are_a_buy_paid_from_the_cash_account_with_the_charges_in_their_cost() {
+    let app = ask_app().await;
+    documents(
+        &app,
+        &["dnb-dividend-payslip", "dnb-vps-lot", "dnb-vps-buy"],
+    )
+    .await;
+
+    assert_eq!(
+        on_cash_account(&app).await.last(),
+        Some(&on_cash(
+            "2026-07-06",
+            None,
+            -4_079_00,
+            Some(("buy", 100 * UNIT, 4_079_00))
+        ))
+    );
+    assert_eq!(flagged(&app).await.depots, []);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_year_end_holding_is_checked_against_the_depot_and_its_price_kept() {
+    let app = ask_app().await;
+    // Without the lot, the depot holds 700 shares, not 1.200.
+    documents(&app, &["dnb-vps-year-end"]).await;
+    let units: Vec<(String, String, i64, i64)> = flagged(&app)
+        .await
+        .depots
+        .iter()
+        .filter_map(|mismatch| match &mismatch.what {
+            Mismatched::Units {
+                security,
+                printed,
+                held,
+                ..
+            } => Some((mismatch.day.clone(), security.clone(), *printed, *held)),
+            Mismatched::Cash { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        units,
+        [(
+            "2025-12-31".into(),
+            "Eksempel".into(),
+            1_200 * UNIT,
+            700 * UNIT
+        )]
+    );
+
+    documents(&app, &["dnb-vps-lot"]).await;
+    assert_eq!(flagged(&app).await.depots, []);
+    let price: (i64, i64) = sqlx::query_as(
+        "SELECT numerator, denominator FROM price JOIN security ON security.id = price.security_id \
+         WHERE security.name = 'Eksempel' AND price.date = '2025-12-31'",
+    )
+    .fetch_one(app.ledger.pool())
+    .await
+    .unwrap();
+    assert_eq!(price, (5_500, 100));
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn documents_of_the_history_are_not_booked() {
+    let app = ask_app().await;
+    // The lot of the sample, as of 2024, which the history holds.
+    let mut pdf = document_sample("dnb-vps-lot");
+    let (from, to) = (b"25.11.2025", b"25.11.2024");
+    while let Some(at) = pdf.windows(from.len()).position(|window| window == from) {
+        pdf[at..at + from.len()].copy_from_slice(to);
+    }
+    upload(&app, &[("2024-11-25 Endringsmelding.pdf", &pdf)]).await;
+    let booked: i64 = sqlx::query_scalar("SELECT count(*) FROM share_booking")
+        .fetch_one(app.ledger.pool())
+        .await
+        .unwrap();
+    assert_eq!(booked, 0);
+    let read: Vec<String> = sqlx::query_scalar("SELECT day FROM fund_fact WHERE kind = 'lot'")
+        .fetch_all(app.ledger.pool())
+        .await
+        .unwrap();
+    assert_eq!(read, ["2024-11-25"]);
     app.ledger.close().await.unwrap();
 }
