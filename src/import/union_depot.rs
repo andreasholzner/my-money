@@ -282,8 +282,10 @@ async fn book(
             security,
             kind,
             units,
-            amount: traded,
-            currency: currency.clone(),
+            money: Money {
+                amount: traded,
+                currency: currency.clone(),
+            },
             units_from: UnitsFrom::Printed,
         };
         match booking {

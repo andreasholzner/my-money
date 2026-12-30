@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use my_money_types::DocumentType;
+use my_money_types::{DocumentType, Money};
 use regex::Regex;
 use sqlx::SqliteConnection;
 
@@ -467,8 +467,10 @@ async fn book(
                 security,
                 kind,
                 units,
-                amount,
-                currency: depot.currency.to_string(),
+                money: Money {
+                    amount,
+                    currency: depot.currency.to_string(),
+                },
                 units_from: from,
             },
         }));
@@ -502,8 +504,10 @@ async fn book(
                         "remove"
                     },
                     units: unexplained.difference,
-                    amount: 0,
-                    currency: depot.currency.to_string(),
+                    money: Money {
+                        amount: 0,
+                        currency: depot.currency.to_string(),
+                    },
                     units_from: UnitsFrom::Adjustment,
                 }),
             }));

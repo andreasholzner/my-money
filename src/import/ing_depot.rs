@@ -397,8 +397,10 @@ async fn book(
                 security,
                 kind,
                 units,
-                amount: traded,
-                currency: depot.currency.clone(),
+                money: Money {
+                    amount: traded,
+                    currency: depot.currency.clone(),
+                },
                 units_from,
             }),
         }));

@@ -9,13 +9,14 @@
 -- - KMyMoney's (`history`): nothing, as no import booked it.
 -- - Those of VPS, DNB's payslips, ING DiBa and Union Investment: nothing,
 --   as they are depot bookings already (0047).
--- - DNB's (`receipt`): a booking of `dnb_funds`.
--- - Every other one is Minveo's: a booking of `minveo`.
--- Of those two, a trade on a transaction with a leg a statement booked
--- (anything but a `notice`) was added to it: its booking names the trade.
--- Else its transaction is the import's own (a correction of Minveo's, a
--- sale DNB's documents print that nothing paid, with its `notice` leg):
--- its booking made it.
+-- - DNB's (`receipt`): a depot booking of `dnb_funds`.
+-- - Every other one is Minveo's: a depot booking of `minveo`.
+-- Of those two, a trade on a transaction with a leg the import did not
+-- book itself (any leg but a `notice`, a statement's above all) was added
+-- to that transaction: its depot booking names the trade. Else the
+-- transaction is the import's own (a correction of Minveo's, a sale DNB's
+-- documents print that nothing paid, with its `notice` leg): its depot
+-- booking made it.
 INSERT INTO depot_booking (importer, key, txn_id, trade_id)
 SELECT CASE WHEN trade.units_from = 'receipt' THEN 'dnb_funds' ELSE 'minveo' END,
        'migrated ' || trade.id,

@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 
+use my_money_types::Money;
 use sqlx::SqliteConnection;
 
 use super::super::depot_booking::{self, DepotBooking, Importer, Made, Trade, UnitsFrom};
@@ -76,8 +77,10 @@ pub(super) async fn book(
                     security,
                     kind: "buy",
                     units: printed.units,
-                    amount: printed.amount,
-                    currency: currency.to_string(),
+                    money: Money {
+                        amount: printed.amount,
+                        currency: currency.to_string(),
+                    },
                     units_from: UnitsFrom::Printed,
                 }),
             })
@@ -104,8 +107,10 @@ pub(super) async fn book(
                     security,
                     kind: "dividend",
                     units: 0,
-                    amount: printed.amount,
-                    currency: currency.to_string(),
+                    money: Money {
+                        amount: printed.amount,
+                        currency: currency.to_string(),
+                    },
                     units_from: UnitsFrom::None,
                 }),
             })),

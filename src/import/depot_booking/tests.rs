@@ -1,17 +1,18 @@
 //! What a depot import books, kept through the depot booking module's
-//! interface: a booking stays while it is wanted unchanged, with what the
-//! owner set on it, and goes once it is not; an import's bookings are its
-//! own.
+//! interface: a depot booking stays while it is wanted unchanged, with
+//! what the owner set on it, and goes once it is not; an import's depot
+//! bookings are its own.
 #![allow(clippy::inconsistent_digit_grouping)] // amounts as units and hundredths, units in millionths
 
 use super::*;
 use crate::history::{Account, Category, History, Leg, Security, Transaction};
 use crate::ledger::Ledger;
 use crate::test_app::{self, App};
+use my_money_types::Money;
 
 const UNIT: i64 = 1_000_000;
 
-/// A booking as the tests read it back: by its day, its payee's name, the
+/// A depot booking as the tests read it back: by its day, its payee's name, the
 /// legs of its transaction, by their account's name, and its trade.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Booked {
@@ -23,7 +24,7 @@ pub(crate) struct Booked {
     pub added: bool,
 }
 
-/// A booking's trade, by its depot's and its security's names, with the
+/// A depot booking's trade, by its depot's and its security's names, with the
 /// security's ISIN and symbol.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BookedTrade {
@@ -55,7 +56,7 @@ pub(crate) async fn booked(ledger: &Ledger, importer: Importer) -> Vec<Booked> {
         Option<String>,
         Option<String>,
     );
-    // A made booking's trade is the one on its transaction.
+    // A made depot booking's trade is the one on its transaction.
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT txn.date, payee.name, txn.id, depot_booking.trade_id, \
                 depot.name, security.name, security.isin, security.symbol, \
@@ -157,7 +158,7 @@ fn history() -> History {
     }
 }
 
-/// The ledger's ids the bookings need.
+/// The ledger's ids the depot bookings need.
 struct Ids {
     giro: i64,
     depot: i64,
@@ -194,8 +195,10 @@ fn trade(ids: &Ids, kind: &'static str, units: i64, amount: i64) -> Trade {
         security: ids.fund,
         kind,
         units,
-        amount,
-        currency: "EUR".into(),
+        money: Money {
+            amount,
+            currency: "EUR".into(),
+        },
         units_from: UnitsFrom::Printed,
     }
 }
@@ -301,7 +304,7 @@ async fn owner_categorizes(app: &App, amount: i64) {
 }
 
 #[tokio::test]
-async fn a_booking_wanted_unchanged_stays_with_what_the_owner_set_on_it() {
+async fn a_depot_booking_wanted_unchanged_stays_with_what_the_owner_set_on_it() {
     let app = test_app::app(&history()).await;
     let ids = ids(&app).await;
     keep_as(&app, Importer::Ing, &[dividend(&ids, 12_34)]).await;
@@ -318,7 +321,7 @@ async fn a_booking_wanted_unchanged_stays_with_what_the_owner_set_on_it() {
 }
 
 #[tokio::test]
-async fn a_booking_changed_in_anything_it_books_is_booked_anew() {
+async fn a_depot_booking_changed_in_anything_it_books_is_booked_anew() {
     let app = test_app::app(&history()).await;
     let ids = ids(&app).await;
     keep_as(&app, Importer::Ing, &[dividend(&ids, 12_34)]).await;
@@ -336,7 +339,7 @@ async fn a_booking_changed_in_anything_it_books_is_booked_anew() {
 }
 
 #[tokio::test]
-async fn a_made_booking_no_longer_wanted_goes_with_its_transaction() {
+async fn a_made_depot_booking_no_longer_wanted_goes_with_its_transaction() {
     let app = test_app::app(&history()).await;
     let ids = ids(&app).await;
     keep_as(&app, Importer::Ing, &[dividend(&ids, 12_34)]).await;
@@ -377,7 +380,7 @@ async fn an_added_trade_no_longer_wanted_goes_leaving_the_statements_transaction
 }
 
 #[tokio::test]
-async fn two_equal_bookings_stay_two() {
+async fn two_equal_depot_bookings_stay_two() {
     let app = test_app::app(&history()).await;
     let ids = ids(&app).await;
     let twice = [dividend(&ids, 12_34), dividend(&ids, 12_34)];
@@ -399,7 +402,7 @@ async fn two_equal_bookings_stay_two() {
 }
 
 #[tokio::test]
-async fn an_imports_keep_leaves_anothers_bookings_alone() {
+async fn an_imports_keep_leaves_anothers_depot_bookings_alone() {
     let app = test_app::app(&history()).await;
     let ids = ids(&app).await;
     keep_as(&app, Importer::Ing, &[dividend(&ids, 12_34)]).await;

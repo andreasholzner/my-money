@@ -167,6 +167,25 @@ pub(crate) async fn by_key(tx: &mut SqliteConnection) -> sqlx::Result<HashMap<St
     leading(tx, "1").await
 }
 
+/// The payee the name `name` leads to among `payees`, as [`by_key`] gives
+/// them, else one made of that name, which `payees` then leads to.
+pub(crate) async fn find_or_make(
+    tx: &mut SqliteConnection,
+    payees: &mut HashMap<String, i64>,
+    name: &str,
+) -> sqlx::Result<i64> {
+    if let Some(&id) = payees.get(&key(name)) {
+        return Ok(id);
+    }
+    let id = sqlx::query("INSERT INTO payee (name) VALUES (?)")
+        .bind(name)
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid();
+    payees.insert(key(name), id);
+    Ok(id)
+}
+
 /// As [`by_key`], for deriving a payee: a generic payee (US-83) is led to
 /// by its own name alone, not by the names it had or that were merged into
 /// it.
@@ -258,18 +277,7 @@ pub(crate) async fn derive(tx: &mut SqliteConnection) -> sqlx::Result<()> {
             Party::Named(named) => (taught.get(&key(&named)).cloned().unwrap_or(named), false),
             Party::Intermediary(intermediary) => (intermediary.name().to_string(), true),
         };
-        let payee = match payees.get(&key(&name)) {
-            Some(&id) => id,
-            None => {
-                let id = sqlx::query("INSERT INTO payee (name) VALUES (?)")
-                    .bind(&name)
-                    .execute(&mut *tx)
-                    .await?
-                    .last_insert_rowid();
-                payees.insert(key(&name), id);
-                id
-            }
-        };
+        let payee = find_or_make(tx, &mut payees, &name).await?;
         if intermediary {
             sqlx::query("UPDATE payee SET intermediary = 1 WHERE id = ?")
                 .bind(payee)

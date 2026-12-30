@@ -410,8 +410,10 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
             security,
             kind,
             units,
-            amount,
-            currency: currency.clone(),
+            money: Money {
+                amount,
+                currency: currency.clone(),
+            },
             units_from: UnitsFrom::Printed,
         };
         // A trade nothing paid for is a transaction of its own, a sale's
@@ -498,8 +500,10 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
                     security,
                     kind: if difference > 0 { "add" } else { "remove" },
                     units: difference,
-                    amount: 0,
-                    currency: currency.clone(),
+                    money: Money {
+                        amount: 0,
+                        currency: currency.clone(),
+                    },
                     units_from: UnitsFrom::Printed, // As DNB's register prints them.
                 }),
             }));

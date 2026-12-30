@@ -20,47 +20,7 @@ use std::collections::BTreeMap;
 
 use crate::import::depot_booking::BOOKED;
 use crate::ledger::Ledger;
-
-/// How a trade's units are known.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
-#[sqlx(rename_all = "snake_case")]
-pub(crate) enum UnitsFrom {
-    /// As a document prints them, or KMyMoney's history has them.
-    Printed,
-    /// Worked out, of a month of Minveo's (US-82): the units its lot
-    /// report gives the sale,
-    Lot,
-    /// its credit for the sale,
-    TaxCredit,
-    /// the month's change in the security's units,
-    Change,
-    /// that change shared among the month's trades by their amounts,
-    Shared,
-    /// or none that adds up: no units.
-    Unknown,
-    /// The correction of a month of Minveo's that does not add up, with no
-    /// money of its own, so the depot holds what the month's statement
-    /// says at its end.
-    Adjustment,
-    /// A distribution: no units to have.
-    None,
-}
-
-impl UnitsFrom {
-    /// As the ledger records it.
-    pub(crate) fn code(self) -> &'static str {
-        match self {
-            UnitsFrom::Printed => "printed",
-            UnitsFrom::Lot => "lot",
-            UnitsFrom::TaxCredit => "tax_credit",
-            UnitsFrom::Change => "change",
-            UnitsFrom::Shared => "shared",
-            UnitsFrom::Unknown => "unknown",
-            UnitsFrom::Adjustment => "adjustment",
-            UnitsFrom::None => "none",
-        }
-    }
-}
+use crate::trade::UnitsFrom;
 
 /// The category KMyMoney books a sale's charges in, the bank's fees, apart
 /// from the taxes withheld.

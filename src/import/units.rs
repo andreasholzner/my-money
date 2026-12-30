@@ -18,7 +18,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::holdings::UnitsFrom;
+use crate::trade::UnitsFrom;
 
 /// A statement's month end: what the depot held then, units by ISIN.
 #[derive(Debug, Clone, Default)]

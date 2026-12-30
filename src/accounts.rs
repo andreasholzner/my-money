@@ -2,7 +2,7 @@
 //! account with its balance (US-70), and each account's transactions
 //! (US-16). Read only: nothing here changes the ledger.
 
-use crate::holdings::UnitsFrom;
+use crate::trade::UnitsFrom;
 use axum::{
     Json,
     extract::{Path, Query, State, rejection::QueryRejection},

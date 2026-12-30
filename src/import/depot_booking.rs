@@ -1,21 +1,22 @@
 //! Depot bookings (GLOSSARY.md): what the depot imports book from a bank's
 //! documents, each kept by the import that booked it under a key saying
-//! all it books. A booking either made its transaction, with its legs, its
-//! trade and its payee, or added a trade to a transaction a statement
-//! booked. An import hands over all it books at once; a booking it still
-//! books stays as it is, with what the owner set on it, one it no longer
-//! books goes, and one new is booked. No import touches another's.
+//! all it books. A depot booking either made its transaction, with its
+//! legs, its trade and its payee, or added a trade to a transaction a
+//! statement booked. An import hands over all its depot bookings at once:
+//! one it still books stays as it is, with what the owner set on it, one it
+//! no longer books goes, and one new is booked. No import touches another's.
 
 #[cfg(test)]
 pub(crate) mod tests;
 
 use std::collections::{HashMap, HashSet};
 
+use my_money_types::Money;
 use sqlx::SqliteConnection;
 
-pub(crate) use crate::holdings::UnitsFrom;
+pub(crate) use crate::trade::UnitsFrom;
 
-/// The depot imports, each booking its own.
+/// The depot imports, each keeping its own depot bookings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Importer {
     /// Minveo's statements of a depot's cash account and its documents
@@ -44,8 +45,8 @@ impl Importer {
     }
 }
 
-/// What an import books.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A depot booking, as an import hands it over.
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum DepotBooking {
     /// A transaction of its own.
     Made(Made),
@@ -55,7 +56,7 @@ pub(super) enum DepotBooking {
 
 /// A transaction an import makes: on its day, with its payee, its leg on
 /// a cash account, and its trade on a depot.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Made {
     pub day: String,
     pub payee: Option<String>,
@@ -65,21 +66,21 @@ pub(super) struct Made {
 }
 
 /// A trade an import adds to the transaction `txn` a statement booked.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Added {
     pub txn: i64,
     pub trade: Trade,
 }
 
 /// A trade booked on a depot.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Trade {
     pub depot: i64,
     pub security: i64,
     pub kind: &'static str,
     pub units: i64,
-    pub amount: i64,
-    pub currency: String,
+    /// Its money, in the depot's currency.
+    pub money: Money,
     pub units_from: UnitsFrom,
 }
 
@@ -91,15 +92,15 @@ impl Trade {
             self.security,
             self.kind,
             self.units,
-            self.amount,
-            self.currency,
+            self.money.amount,
+            self.money.currency,
             self.units_from.code()
         )
     }
 }
 
 impl DepotBooking {
-    /// All it books, so a booking saying the same books the same.
+    /// All it books, so a depot booking saying the same books the same.
     fn what(&self) -> String {
         match self {
             DepotBooking::Made(made) => format!(
@@ -119,8 +120,8 @@ impl DepotBooking {
     }
 }
 
-/// The keys of `wanted`, in its order: all a booking books, and, of
-/// bookings saying the same, which one it is.
+/// The keys of `wanted`, in its order: all a depot booking books, and, of
+/// those saying the same, which one it is.
 fn keys(wanted: &[DepotBooking]) -> Vec<String> {
     let mut times: HashMap<String, usize> = HashMap::new();
     wanted
@@ -134,8 +135,8 @@ fn keys(wanted: &[DepotBooking]) -> Vec<String> {
         .collect()
 }
 
-/// Books `wanted` as all `importer` books: its bookings before that are
-/// not wanted go, those wanted that are not booked yet are booked, and
+/// Books `wanted` as all `importer` books: its depot bookings before that
+/// are not wanted go, those wanted that are not booked yet are booked, and
 /// those booked already stay as they are.
 pub(super) async fn keep(
     tx: &mut SqliteConnection,
@@ -168,12 +169,8 @@ pub(super) async fn keep(
         .bind(&made_ids)
         .execute(&mut *tx)
         .await?;
-    crate::split::drop_parts(&mut *tx, &made).await?;
-    sqlx::query("DELETE FROM txn WHERE id IN (SELECT value FROM json_each(?))")
-        .bind(&made_ids)
-        .execute(&mut *tx)
-        .await?;
-    // An added trade goes with its booking; the transaction stays with
+    drop_transactions(tx, &made).await?;
+    // An added trade goes with its depot booking; the transaction stays with
     // what the statement booked, unless nothing is left of it.
     let added_to: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT txn_id FROM trade WHERE id IN (SELECT value FROM json_each(?))",
@@ -193,11 +190,7 @@ pub(super) async fn keep(
     .bind(serde_json::to_string(&added_to)?)
     .fetch_all(&mut *tx)
     .await?;
-    crate::split::drop_parts(&mut *tx, &emptied).await?;
-    sqlx::query("DELETE FROM txn WHERE id IN (SELECT value FROM json_each(?))")
-        .bind(serde_json::to_string(&emptied)?)
-        .execute(&mut *tx)
-        .await?;
+    drop_transactions(tx, &emptied).await?;
 
     let kept: HashSet<&str> = booked.iter().map(|(key, _, _)| key.as_str()).collect();
     let mut payees = crate::payee::by_key(&mut *tx).await?;
@@ -208,19 +201,7 @@ pub(super) async fn keep(
         let (txn, trade) = match booking {
             DepotBooking::Made(made) => {
                 let payee = match &made.payee {
-                    Some(name) => Some(match payees.get(&crate::payee::key(name)) {
-                        Some(&id) => id,
-                        None => {
-                            let id: i64 = sqlx::query_scalar(
-                                "INSERT INTO payee (name) VALUES (?) RETURNING id",
-                            )
-                            .bind(name)
-                            .fetch_one(&mut *tx)
-                            .await?;
-                            payees.insert(crate::payee::key(name), id);
-                            id
-                        }
-                    }),
+                    Some(name) => Some(crate::payee::find_or_make(tx, &mut payees, name).await?),
                     None => None,
                 };
                 let txn: i64 = sqlx::query_scalar(
@@ -265,6 +246,16 @@ pub(super) async fn keep(
     Ok(())
 }
 
+/// Drops the transactions `txns`, with their parts.
+async fn drop_transactions(tx: &mut SqliteConnection, txns: &[i64]) -> anyhow::Result<()> {
+    crate::split::drop_parts(&mut *tx, txns).await?;
+    sqlx::query("DELETE FROM txn WHERE id IN (SELECT value FROM json_each(?))")
+        .bind(serde_json::to_string(txns)?)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
 /// Books `trade` on the transaction `txn`, and gives its id.
 async fn insert_trade(tx: &mut SqliteConnection, txn: i64, trade: &Trade) -> sqlx::Result<i64> {
     sqlx::query_scalar(
@@ -277,24 +268,37 @@ async fn insert_trade(tx: &mut SqliteConnection, txn: i64, trade: &Trade) -> sql
     .bind(trade.security)
     .bind(trade.kind)
     .bind(trade.units)
-    .bind(trade.amount)
-    .bind(&trade.currency)
+    .bind(trade.money.amount)
+    .bind(&trade.money.currency)
     .bind(trade.units_from)
     .fetch_one(&mut *tx)
     .await
 }
 
+/// The SQL saying a depot booking, a row `depot_booking`, is of the trade,
+/// a row `trade`: it added the trade, or made the trade's transaction.
+macro_rules! of_the_trade {
+    () => {
+        "(depot_booking.trade_id = trade.id \
+          OR (depot_booking.trade_id IS NULL AND depot_booking.txn_id = trade.txn_id))"
+    };
+}
+
 /// The SQL saying a trade, a row `trade`, is one an import booked, the
-/// import's code bound in its place: made with its transaction, or added.
-pub(super) const BOOKED_BY: &str = "EXISTS (SELECT 1 FROM depot_booking \
-     WHERE depot_booking.importer = ? AND (depot_booking.trade_id = trade.id \
-         OR (depot_booking.trade_id IS NULL AND depot_booking.txn_id = trade.txn_id)))";
+/// import's code bound in its place.
+pub(super) const BOOKED_BY: &str = concat!(
+    "EXISTS (SELECT 1 FROM depot_booking WHERE depot_booking.importer = ? AND ",
+    of_the_trade!(),
+    ")"
+);
 
 /// The SQL saying a trade, a row `trade`, is one a depot import booked;
 /// one none booked is KMyMoney's.
-pub(crate) const BOOKED: &str = "EXISTS (SELECT 1 FROM depot_booking \
-     WHERE depot_booking.trade_id = trade.id \
-         OR (depot_booking.trade_id IS NULL AND depot_booking.txn_id = trade.txn_id))";
+pub(crate) const BOOKED: &str = concat!(
+    "EXISTS (SELECT 1 FROM depot_booking WHERE ",
+    of_the_trade!(),
+    ")"
+);
 
 /// A trade an import booked, as the ledger holds it.
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
@@ -314,14 +318,14 @@ pub(super) async fn trades(
     tx: &mut SqliteConnection,
     importer: Importer,
 ) -> sqlx::Result<Vec<BookedTrade>> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "SELECT trade.id, txn.date AS day, trade.depot_id AS depot, \
                 trade.security_id AS security, trade.kind, trade.units, trade.amount \
-         FROM depot_booking JOIN trade ON trade.id = depot_booking.trade_id \
-             OR (depot_booking.trade_id IS NULL AND trade.txn_id = depot_booking.txn_id) \
-         JOIN txn ON txn.id = trade.txn_id \
-         WHERE depot_booking.importer = ? ORDER BY txn.date, trade.id",
-    )
+         FROM depot_booking JOIN trade ON ",
+        of_the_trade!(),
+        " JOIN txn ON txn.id = trade.txn_id \
+         WHERE depot_booking.importer = ? ORDER BY txn.date, trade.id"
+    ))
     .bind(importer.code())
     .fetch_all(&mut *tx)
     .await
