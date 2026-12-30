@@ -159,9 +159,10 @@ struct Data {
     securities: Vec<SecurityRow>,
     /// Every price the app keeps, by security.
     prices: Vec<(i64, crate::price::Prices)>,
-    /// The exchange rates the app keeps (US-45): NOK for one unit of a
-    /// currency on a day, as a fraction, by currency and day.
-    rates: HashMap<(String, String), (i128, i128)>,
+    /// A price of a security in another currency than a depot holding it,
+    /// in the depot's currency at the day's rates (US-45), by security, day
+    /// and the price's currency: each depot currency with the price in it.
+    in_depot_currency: InDepotCurrency,
     /// Each security of each depot, day by day as the holdings count it
     /// (US-57).
     holdings: Vec<(holdings::Held, Vec<holdings::Day>)>,
@@ -216,19 +217,13 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
             .fetch_all(pool)
             .await?;
     let ids: Vec<i64> = securities.iter().map(|security| security.id).collect();
-    let prices = crate::price::of(ledger, &ids, crate::price::Need::Kept)
-        .await?
-        .into_iter()
-        .collect();
+    let prices: Vec<(i64, crate::price::Prices)> =
+        crate::price::of(ledger, &ids, crate::price::Need::Kept)
+            .await?
+            .into_iter()
+            .collect();
     let holdings = holdings::timeline(ledger).await?;
-    let kept: Vec<(String, String, String)> =
-        sqlx::query_as("SELECT currency, day, nok_per_unit FROM exchange_rate")
-            .fetch_all(pool)
-            .await?;
-    let rates = kept
-        .into_iter()
-        .filter_map(|(currency, day, rate)| Some(((currency, day), decimal_fraction(&rate)?)))
-        .collect();
+    let in_depot_currency = in_depot_currency(ledger, &prices, &holdings).await?;
 
     let filed = crate::archive::filed(ledger).await?;
     let imported: Vec<(i64, i64)> =
@@ -278,7 +273,7 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
         trades,
         securities,
         prices,
-        rates,
+        in_depot_currency,
         holdings,
         statements,
         documents,
@@ -286,26 +281,65 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
     })
 }
 
-impl Data {
-    /// NOK for one unit of `currency` on `day`, as a fraction, if the app
-    /// keeps the rate.
-    fn rate(&self, currency: &str, day: &str) -> Option<(i128, i128)> {
-        if currency == "NOK" {
-            return Some((1, 1));
-        }
-        self.rates
-            .get(&(currency.to_owned(), day.to_owned()))
-            .copied()
-    }
-}
+/// Prices of securities in their depots' currencies: by security, day and
+/// the price's own currency, each depot currency with the price in it.
+type InDepotCurrency = HashMap<(i64, String, String), Vec<(String, (i128, i128))>>;
 
-/// A positive decimal as Norges Bank writes a rate, `12.0205`, as a
-/// fraction.
-fn decimal_fraction(decimal: &str) -> Option<(i128, i128)> {
-    let (whole, part) = decimal.split_once('.').unwrap_or((decimal, ""));
-    let digits: i128 = format!("{whole}{part}").parse().ok()?;
-    let denominator = 10i128.checked_pow(u32::try_from(part.len()).ok()?)?;
-    (digits > 0).then_some((digits, denominator))
+/// Each of `prices` of a security in the currency of each depot holding it
+/// that is not the price's, unless the security has a price that day in it
+/// already: beancount values a security only in the currency of its cost.
+/// The rates come from the rates session, as the app values the depot with.
+async fn in_depot_currency(
+    ledger: &Ledger,
+    prices: &[(i64, crate::price::Prices)],
+    holdings: &[(holdings::Held, Vec<holdings::Day>)],
+) -> anyhow::Result<InDepotCurrency> {
+    let mut depot_currencies: HashMap<i64, BTreeSet<&str>> = HashMap::new();
+    for (held, _) in holdings {
+        depot_currencies
+            .entry(held.security_id)
+            .or_default()
+            .insert(held.currency.as_str());
+    }
+    let format = format_description!("[year]-[month]-[day]");
+    let mut by_currency: BTreeMap<&str, Vec<(i64, &crate::price::Price)>> = BTreeMap::new();
+    for (security, prices) in prices {
+        for currency in depot_currencies.get(security).into_iter().flatten() {
+            for price in prices.all() {
+                if price.currency != *currency && !prices.has(&price.day, currency) {
+                    by_currency
+                        .entry(currency)
+                        .or_default()
+                        .push((*security, price));
+                }
+            }
+        }
+    }
+    let mut rates = ledger.rates();
+    let mut converted: HashMap<_, Vec<_>> = HashMap::new();
+    for (currency, prices) in by_currency {
+        let asked = prices
+            .iter()
+            .map(|(_, price)| {
+                let fraction = (price.price.0.into(), price.price.1.into());
+                Ok((
+                    fraction,
+                    price.currency.clone(),
+                    Date::parse(&price.day, format)?,
+                ))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let answers = rates.convert_exact(&asked, currency).await;
+        for ((security, price), answer) in prices.into_iter().zip(answers) {
+            if let Some(fraction) = answer {
+                converted
+                    .entry((security, price.day.clone(), price.currency.clone()))
+                    .or_default()
+                    .push((currency.to_owned(), fraction));
+            }
+        }
+    }
+    Ok(converted)
 }
 
 /// One line of a transaction: `amount` minor units of `currency` on
@@ -1220,13 +1254,6 @@ fn securities(data: &Data, commodity: &HashMap<i64, String>, booked: &Booked, fi
         .iter()
         .map(|security| (security.id, security.name.as_str()))
         .collect();
-    let mut depot_currencies: HashMap<i64, BTreeSet<&str>> = HashMap::new();
-    for (held, _) in &data.holdings {
-        depot_currencies
-            .entry(held.security_id)
-            .or_default()
-            .insert(held.currency.as_str());
-    }
     for (security, prices) in &data.prices {
         let code = &commodity[security];
         let first = [
@@ -1258,28 +1285,17 @@ fn securities(data: &Data, commodity: &HashMap<i64, String>, booked: &Booked, fi
                     price.currency
                 ),
             );
-            // In the currency of a depot holding it, at the day's rates
-            // the app keeps, as it values the depot: beancount values a
-            // security only in the currency of its cost.
-            for currency in depot_currencies.get(security).into_iter().flatten() {
-                if price.currency == *currency || prices.has(&price.day, currency) {
-                    continue;
-                }
-                let (Some(from), Some(to)) = (
-                    data.rate(&price.currency, &price.day),
-                    data.rate(currency, &price.day),
-                ) else {
-                    continue;
-                };
-                let numerator = i128::from(price.price.0) * from.0 * to.1;
-                let denominator = i128::from(price.price.1) * from.1 * to.0;
+            // In the currency of a depot holding it, at the day's rates,
+            // as the app values the depot.
+            let key = (*security, price.day.clone(), price.currency.clone());
+            for (currency, converted) in data.in_depot_currency.get(&key).into_iter().flatten() {
                 file.add(
                     &price.day,
                     Directive::Price,
                     format!(
                         "{} price {code}  {} {currency}\n",
                         price.day,
-                        fraction((numerator, denominator))
+                        fraction(*converted)
                     ),
                 );
             }
@@ -1882,6 +1898,28 @@ for day in sys.argv[2:]:
             }
             lines.sort();
             lines
+        }
+
+        #[tokio::test]
+        async fn a_price_in_another_currency_than_its_depots_is_had_at_rates_fetched_and_kept() {
+            let bank = Arc::new(Bank::default());
+            let day = time::macros::date!(2022 - 06 - 30);
+            bank.publish("USD", day, "10.00");
+            bank.publish("EUR", day, "10.50");
+            let app =
+                test_app::app_with_rates(&securities(), ExchangeRates::new(bank.clone())).await;
+
+            let text = checked(&app).await;
+
+            // 70/3 USD at 10.00 NOK, in euros at 10.50 NOK: 200/9.
+            assert!(
+                text.contains("2022-06-30 price FONDS-B-THESAURIEREND  22.222222222222 EUR\n"),
+                "{text}"
+            );
+            let asked = bank.requests();
+            assert!(asked > 0);
+            assert_eq!(checked(&app).await, text);
+            assert_eq!(bank.requests(), asked, "the rates were kept");
         }
 
         #[tokio::test]

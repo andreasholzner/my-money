@@ -80,11 +80,20 @@ impl Rate {
     /// away from zero. Both have two decimals, as every currency the app
     /// shows.
     pub fn convert(amount: i64, from: Rate, to: Rate) -> i64 {
-        let numerator = i128::from(amount) * i128::from(from.digits) * 10i128.pow(to.scale);
-        let denominator = i128::from(to.digits) * 10i128.pow(from.scale);
+        let (numerator, denominator) = Rate::ratio(from, to);
+        let numerator = i128::from(amount) * numerator;
         let rounded = (2 * numerator.abs() + denominator) / (2 * denominator);
         let rounded = if numerator < 0 { -rounded } else { rounded };
         i64::try_from(rounded).unwrap_or(if rounded < 0 { i64::MIN } else { i64::MAX })
+    }
+
+    /// Units of a currency worth `to` NOK for one unit of a currency worth
+    /// `from`, as a fraction with a positive denominator.
+    fn ratio(from: Rate, to: Rate) -> (i128, i128) {
+        (
+            i128::from(from.digits) * 10i128.pow(to.scale),
+            i128::from(to.digits) * 10i128.pow(from.scale),
+        )
     }
 
     /// How many digits of the rate follow the decimal point.
@@ -146,6 +155,16 @@ pub struct LookedUp {
     pub unreachable: BTreeSet<(String, Date)>,
 }
 
+/// The rates a conversion of one amount needs.
+enum Rates {
+    /// Its amount is zero, or already in the currency converted to.
+    NoneNeeded,
+    /// NOK for one unit of its currency, and of the one converted to.
+    Had { from: Rate, to: Rate },
+    /// Norges Bank publishes none, or could not be reached.
+    Missing,
+}
+
 /// What a session found for a currency on a day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Found {
@@ -168,24 +187,76 @@ impl<'a> Session<'a> {
     /// through NOK; `None` where a rate is missing. An amount of zero, or one
     /// already in `to`, needs none.
     pub async fn convert(&mut self, amounts: &[(Money, Date)], to: &str) -> Vec<Option<i64>> {
-        let needs_rate = |money: &Money| money.amount != 0 && money.currency != to;
-        let needed = amounts
+        let wanted = amounts
             .iter()
-            .filter(|(money, _)| needs_rate(money))
-            .flat_map(|(money, day)| [(money.currency.clone(), *day), (to.to_string(), *day)]);
+            .map(|(money, day)| (money.amount != 0).then_some((money.currency.as_str(), *day)));
+        let rates = self.rates(wanted, to).await;
+        amounts
+            .iter()
+            .zip(rates)
+            .map(|((money, _), rates)| match rates {
+                Rates::NoneNeeded => Some(money.amount),
+                Rates::Had { from, to } => Some(Rate::convert(money.amount, from, to)),
+                Rates::Missing => None,
+            })
+            .collect()
+    }
+
+    /// Each of `prices`, a fraction of its currency on its day, in the
+    /// currency `to` at that day's rates, through NOK, exactly and in lowest
+    /// terms; `None` where a rate is missing. A price of zero, or one already
+    /// in `to`, needs none.
+    pub async fn convert_exact(
+        &mut self,
+        prices: &[((i128, i128), String, Date)],
+        to: &str,
+    ) -> Vec<Option<(i128, i128)>> {
+        let wanted = prices.iter().map(|((numerator, _), currency, day)| {
+            (*numerator != 0).then_some((currency.as_str(), *day))
+        });
+        let rates = self.rates(wanted, to).await;
+        prices
+            .iter()
+            .zip(rates)
+            .map(|(&(price, _, _), rates)| match rates {
+                Rates::NoneNeeded => Some(lowest_terms(price)),
+                Rates::Had { from, to } => {
+                    let (numerator, denominator) = Rate::ratio(from, to);
+                    Some(lowest_terms((price.0 * numerator, price.1 * denominator)))
+                }
+                Rates::Missing => None,
+            })
+            .collect()
+    }
+
+    /// For each of `wanted`, a currency on a day, its rate and that of `to`
+    /// on the day; none are needed where nothing is wanted or the currency is
+    /// `to`.
+    async fn rates<'w>(
+        &mut self,
+        wanted: impl Iterator<Item = Option<(&'w str, Date)>>,
+        to: &str,
+    ) -> Vec<Rates> {
+        let wanted: Vec<Option<(&str, Date)>> = wanted
+            .map(|wanted| wanted.filter(|(currency, _)| *currency != to))
+            .collect();
+        let needed = wanted
+            .iter()
+            .flatten()
+            .flat_map(|(currency, day)| [(currency.to_string(), *day), (to.to_string(), *day)]);
         let found = self.find(needed).await;
         let rate = |code: &str, day: Date| match found.get(&(code.to_string(), day)) {
             Some(Found::Rate(rate)) => Some(*rate),
             _ => None,
         };
-        amounts
-            .iter()
-            .map(|(money, day)| {
-                if !needs_rate(money) {
-                    return Some(money.amount);
-                }
-                let (from, to) = (rate(&money.currency, *day)?, rate(to, *day)?);
-                Some(Rate::convert(money.amount, from, to))
+        wanted
+            .into_iter()
+            .map(|wanted| match wanted {
+                None => Rates::NoneNeeded,
+                Some((currency, day)) => match (rate(currency, day), rate(to, day)) {
+                    (Some(from), Some(to)) => Rates::Had { from, to },
+                    _ => Rates::Missing,
+                },
             })
             .collect()
     }
@@ -265,6 +336,16 @@ impl<'a> Session<'a> {
         }
         found
     }
+}
+
+/// `numerator` / `denominator` in lowest terms, its denominator positive.
+fn lowest_terms((numerator, denominator): (i128, i128)) -> (i128, i128) {
+    let (mut a, mut b) = (numerator.unsigned_abs(), denominator.unsigned_abs());
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    let divisor = i128::try_from(a.max(1)).unwrap_or(1) * denominator.signum();
+    (numerator / divisor, denominator / divisor)
 }
 
 /// The rates of `currency` Norges Bank publishes from `from` through
@@ -578,6 +659,45 @@ pub(crate) mod tests {
         let asked = bank.requests();
         assert_eq!(ledger.rates().convert(&amounts, "EUR").await, [Some(9_09)]);
         assert_eq!(bank.requests(), asked, "the rates were kept");
+    }
+
+    #[tokio::test]
+    async fn a_price_is_converted_exactly_through_nok_at_its_days_rates() {
+        let (ledger, bank, _data) = ledger().await;
+        bank.publish("USD", date!(2022 - 06 - 30), "10.00");
+        bank.publish("EUR", date!(2022 - 06 - 30), "10.50");
+
+        // 70/3 USD are 700/3 NOK, which are 200/9 EUR.
+        let converted = ledger
+            .rates()
+            .convert_exact(&[((70, 3), "USD".into(), date!(2022 - 06 - 30))], "EUR")
+            .await;
+
+        assert_eq!(converted, [Some((200, 9))]);
+    }
+
+    #[tokio::test]
+    async fn a_price_already_in_the_currency_asks_for_nothing_and_one_without_a_rate_is_none() {
+        let (ledger, bank, _data) = ledger().await;
+        let day = date!(2022 - 06 - 30);
+
+        let converted = ledger
+            .rates()
+            .convert_exact(
+                &[((31, 2), "EUR".into(), day), ((0, 1), "USD".into(), day)],
+                "EUR",
+            )
+            .await;
+        assert_eq!(converted, [Some((31, 2)), Some((0, 1))]);
+        assert_eq!(bank.requests(), 0);
+
+        // Norges Bank publishes no rate of USD.
+        bank.publish("EUR", day, "10.50");
+        let converted = ledger
+            .rates()
+            .convert_exact(&[((31, 2), "USD".into(), day)], "EUR")
+            .await;
+        assert_eq!(converted, [None]);
     }
 
     #[tokio::test]
