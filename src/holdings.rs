@@ -192,7 +192,8 @@ pub struct Day {
     pub day: String,
     /// What the depot holds of it then, and the gains realized so far.
     pub position: Position,
-    /// The trades of the security on the depot that day, by id.
+    /// The trades of the security on the depot that day, by id, each
+    /// with its money as the holdings count it and its charges.
     pub trades: Vec<Counted>,
     /// Whether a month of Minveo's that does not add up (US-82) is under
     /// way at the end of the day, some of its trades still to come: its
@@ -1105,22 +1106,60 @@ mod from_the_ledger {
 
         assert_eq!(days.len(), 1);
         assert_eq!(days[0].0.security, "Fonds A");
-        let mut seen = Vec::new();
-        for day in &days[0].1 {
-            let on = on(&app.ledger, &day.day).await.unwrap();
-            assert_eq!(day.position, on[0].position, "{}", day.day);
-            seen.push((
-                day.day.as_str(),
-                day.trades.iter().map(|counted| counted.money).collect(),
-                day.month_open,
-            ));
-        }
+        let seen: Vec<_> = days[0]
+            .1
+            .iter()
+            .map(|day| {
+                (
+                    day.day.as_str(),
+                    day.trades
+                        .iter()
+                        .map(|counted| counted.money)
+                        .collect::<Vec<_>>(),
+                    day.month_open,
+                    day.position
+                        .lots
+                        .iter()
+                        .map(|lot| (lot.day.as_str(), lot.units, lot.cost))
+                        .collect::<Vec<_>>(),
+                    day.position.gains(),
+                )
+            })
+            .collect();
         assert_eq!(
             seen,
             vec![
-                ("2025-04-10", vec![100_00, 5_00], false),
-                ("2025-05-31", vec![0], true),
-                ("2025-06-10", vec![40_00], false),
+                // April's trade without units, a loss until its units come.
+                (
+                    "2025-04-10",
+                    vec![100_00, 5_00],
+                    false,
+                    vec![("2025-04-10", 10 * UNIT, 100_00)],
+                    -5_00
+                ),
+                // June's correction, made at the end of the missing May.
+                (
+                    "2025-05-31",
+                    vec![0],
+                    true,
+                    vec![
+                        ("2025-04-10", 10 * UNIT, 100_00),
+                        ("2025-05-31", 2 * UNIT, 0)
+                    ],
+                    -5_00
+                ),
+                // June's trade without units: the month's units cost its
+                // money, counted as one on its last day.
+                (
+                    "2025-06-10",
+                    vec![40_00],
+                    false,
+                    vec![
+                        ("2025-04-10", 10 * UNIT, 100_00),
+                        ("2025-06-10", 2 * UNIT, 40_00)
+                    ],
+                    -5_00
+                ),
             ]
         );
     }
