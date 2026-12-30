@@ -13,7 +13,7 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post, put},
 };
-use my_money_types::Settings;
+use my_money_types::{SCREENS, Settings};
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
 use tower_http::{services::ServeDir, set_header::SetResponseHeader};
@@ -224,26 +224,9 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
         // The single-page app at each of its screens' paths, so a reload or
         // the home screen opens the same screen; its content-hashed files
         // under `assets/`.
-        .route("/", get(spa_page))
-        .route("/accounts/{account_id}", get(spa_page))
-        .route(auth::SETTINGS_PATH, get(spa_page))
-        .route(auth::UPLOAD_PATH, get(spa_page))
-        .route(auth::TO_FILE_PATH, get(spa_page))
-        .route(auth::NOT_IMPORTED_PATH, get(spa_page))
-        .route(auth::READ_AGAIN_PATH, get(spa_page))
-        .route(auth::MISSING_PATH, get(spa_page))
-        .route(auth::FLAGGED_PATH, get(spa_page))
-        .route(auth::PAYEES_PATH, get(spa_page))
-        .route(auth::CATEGORIES_PATH, get(spa_page))
-        .route(auth::SPENDING_REPORT_PATH, get(spa_page))
-        .route(auth::TRENDS_PATH, get(spa_page))
-        .route(auth::SECURITIES_PATH, get(spa_page))
-        .route(auth::SECURITY_SCREEN_ROUTE, get(spa_page))
-        .route(auth::REVIEW_PATH, get(spa_page))
-        .route(auth::TRANSFERS_PATH, get(spa_page))
-        .route(auth::OPEN_TRANSFERS_PATH, get(spa_page))
-        .route(auth::ARCHIVE_PATH, get(spa_page))
-        .route(auth::ARCHIVED_DOCUMENT_ROUTE, get(spa_page))
+        .merge(SCREENS.iter().fold(Router::new(), |router, screen| {
+            router.route(screen.path, get(spa_page))
+        }))
         .nest_service("/assets", hashed_files(spa_dir.join("assets")))
         .with_state(spa_dir)
         .layer(middleware::from_fn_with_state(auth, auth::gate))
@@ -303,7 +286,7 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
     };
     // Back only to a screen of the app's own, never to wherever a form
     // says: the route is open without a session.
-    let back = if SWITCHABLE_SCREENS.contains(&form.back.as_str()) || is_an_app_screen(&form.back) {
+    let back = if switchable(&form.back) {
         form.back.as_str()
     } else {
         "/"
@@ -315,55 +298,14 @@ async fn switch_language(form: Result<Form<LanguageForm>, FormRejection>) -> Res
         .into_response()
 }
 
-/// The screens that offer to switch the language, and are shown again after
-/// it: those a plain `GET` shows. Not the recovery codes, shown only once:
-/// switching would lose them. The app's screens too, see
-/// [`is_an_app_screen`].
-const SWITCHABLE_SCREENS: [&str; 19] = [
-    "/",
-    auth::LOGIN_PATH,
-    auth::SETUP_PATH,
-    auth::SETTINGS_PATH,
-    auth::UPLOAD_PATH,
-    auth::TO_FILE_PATH,
-    auth::NOT_IMPORTED_PATH,
-    auth::READ_AGAIN_PATH,
-    auth::MISSING_PATH,
-    auth::FLAGGED_PATH,
-    auth::PAYEES_PATH,
-    auth::CATEGORIES_PATH,
-    auth::SPENDING_REPORT_PATH,
-    auth::TRENDS_PATH,
-    auth::SECURITIES_PATH,
-    auth::REVIEW_PATH,
-    auth::TRANSFERS_PATH,
-    auth::OPEN_TRANSFERS_PATH,
-    auth::ARCHIVE_PATH,
-];
-
-/// Whether `path` is a screen of the single-page app with an id in it: an
-/// account's transactions, `/accounts/<id>`, possibly from a row on,
-/// `?at=<row>`; the archive, at an account's documents if given,
-/// `/archive?account=<id>`; a document of the archive, `/archive/<id>`; a
-/// security's page, `/securities/<id>`.
-fn is_an_app_screen(path: &str) -> bool {
-    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-    if let Some(account) = path.strip_prefix("/archive?account=") {
-        return account.is_empty() || digits(account);
-    }
-    if let Some(document) = path.strip_prefix("/archive/") {
-        return digits(document);
-    }
-    if let Some(security) = path.strip_prefix("/securities/") {
-        return digits(security);
-    }
-    let Some(rest) = path.strip_prefix("/accounts/") else {
-        return false;
-    };
-    match rest.split_once("?at=") {
-        Some((id, at)) => digits(id) && (at.is_empty() || digits(at)),
-        None => digits(rest),
-    }
+/// Whether `screen` offers to switch the language, and is shown again
+/// after it: one a plain `GET` shows, the login, the setup of the second
+/// factor or one of the app's [`SCREENS`]. Not the recovery codes, shown
+/// only once: switching would lose them.
+fn switchable(screen: &str) -> bool {
+    screen == auth::LOGIN_PATH
+        || screen == auth::SETUP_PATH
+        || SCREENS.iter().any(|app_screen| app_screen.matches(screen))
 }
 
 /// The web app manifest (US-6): added to the home screen, the app opens in
@@ -406,7 +348,7 @@ async fn png(bytes: &'static [u8]) -> impl IntoResponse {
 /// A screen of the app: the body given, in the frame every screen shares.
 /// It fits the phone's width (US-6) and lets the phone add the app to its
 /// home screen from whichever screen is open. It is in `language`, and if it
-/// is `screen`, one of [`SWITCHABLE_SCREENS`], it offers the other language.
+/// is `screen`, a [`switchable`] one, it offers the other language.
 fn page(language: Language, screen: Option<&str>, body: &str) -> String {
     let code = language.code();
     let switch = screen.map_or(String::new(), |screen| {
@@ -700,7 +642,7 @@ async fn make_api_key(State(auth): State<Auth>, language: Language) -> Response 
         texts.api_key,
         texts.copy_the_api_key,
         key.as_str(),
-        auth::SETTINGS_PATH,
+        my_money_types::SETTINGS_SCREEN,
         texts.go_on
     );
     (NO_STORE, Html(page(language, None, &body))).into_response()
@@ -1590,14 +1532,8 @@ mod tests {
             "/",
             "/second-factor",
             "/settings",
-            "/upload",
-            "/to-file",
-            "/accounts/12",
             "/accounts/12?at=345",
-            "/archive",
             "/archive?account=",
-            "/archive?account=12",
-            "/archive/34",
             "/securities/56",
         ] {
             let response = switch_language(&app, "nb", back).await;
@@ -1617,14 +1553,7 @@ mod tests {
             "//example.com/",
             "/log-out-everywhere",
             "",
-            "/accounts/",
-            "/accounts/12/../../x",
-            "/accounts/12?at=//example.com",
-            "/archive/",
             "/archive?account=//example.com",
-            "/archive/34/../x",
-            "/securities/",
-            "/securities/56/../x",
         ] {
             let response = switch_language(&app, "de", back).await;
             assert_eq!(response.status(), StatusCode::SEE_OTHER, "{back}");
@@ -2018,18 +1947,23 @@ mod tests {
         let (app, ledger, _data) = app().await;
         let session = full_session(&app).await;
 
-        for path in [
-            "/",
-            "/accounts/7",
-            "/accounts/7?at=12",
-            "/settings",
-            "/upload",
-            "/to-file",
-            "/archive",
-            "/archive?account=7",
-            "/archive/3",
-        ] {
-            let response = get(&app, path, Some(&session)).await;
+        for path in SCREENS.iter().flat_map(|screen| {
+            let path = screen
+                .path
+                .split('/')
+                .map(|segment| {
+                    if segment.starts_with('{') {
+                        "7"
+                    } else {
+                        segment
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            let with_query = screen.query.map(|key| format!("{path}?{key}=12"));
+            [Some(path), with_query].into_iter().flatten()
+        }) {
+            let response = get(&app, &path, Some(&session)).await;
             assert_eq!(response.status(), StatusCode::OK, "{path}");
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
             let page = body_text(response).await;

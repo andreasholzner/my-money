@@ -61,50 +61,6 @@ pub const SETUP_PATH: &str = "/second-factor";
 /// Where every session on every device is ended at once (US-5).
 pub const LOG_OUT_EVERYWHERE_PATH: &str = "/log-out-everywhere";
 
-/// The settings screen (US-8, US-12), a screen of the single-page app, where
-/// the API key is made.
-pub const SETTINGS_PATH: &str = "/settings";
-/// The upload screen (US-17), a screen of the single-page app.
-pub const UPLOAD_PATH: &str = "/upload";
-/// The list of documents to file (US-19), a screen of the single-page app.
-pub const TO_FILE_PATH: &str = "/to-file";
-/// The statements filed but not imported (US-23), a screen of the
-/// single-page app.
-pub const NOT_IMPORTED_PATH: &str = "/not-imported";
-/// The statements to read again (US-28), a screen of the single-page app.
-pub const READ_AGAIN_PATH: &str = "/read-again";
-/// The statements most likely missing (US-30), a screen of the single-page
-/// app.
-pub const MISSING_PATH: &str = "/missing";
-/// The statements flagged (US-34), a screen of the single-page app.
-pub const FLAGGED_PATH: &str = "/flagged";
-/// The payees (US-37), a screen of the single-page app.
-pub const PAYEES_PATH: &str = "/payees";
-/// The categories (US-43), a screen of the single-page app.
-pub const CATEGORIES_PATH: &str = "/categories";
-/// The report of income and spending per category (US-50), a screen of the
-/// single-page app.
-pub const SPENDING_REPORT_PATH: &str = "/reports/spending";
-/// Chosen categories over the years (US-52), a screen of the single-page
-/// app.
-pub const TRENDS_PATH: &str = "/reports/trends";
-/// Every security of every depot (US-61), a screen of the single-page app.
-pub const SECURITIES_PATH: &str = "/securities";
-/// A security's page (US-60), a screen of the single-page app: the route,
-/// as the server declares it.
-pub const SECURITY_SCREEN_ROUTE: &str = "/securities/{security_id}";
-/// The transactions to review (US-40), a screen of the single-page app.
-pub const REVIEW_PATH: &str = "/review";
-/// The proposed transfers (US-47), a screen of the single-page app.
-pub const TRANSFERS_PATH: &str = "/transfers";
-/// The open transfers (US-48), a screen of the single-page app.
-pub const OPEN_TRANSFERS_PATH: &str = "/transfers/open";
-/// The statement archive (US-20), a screen of the single-page app, also
-/// opened at an account's documents, `?account=<id>`.
-pub const ARCHIVE_PATH: &str = "/archive";
-/// A document of the archive (US-20), a screen of the single-page app: the
-/// route, as the server declares it.
-pub const ARCHIVED_DOCUMENT_ROUTE: &str = "/archive/{id}";
 /// Where a new API key is made, which ends the old one.
 pub const API_KEY_PATH: &str = "/settings/api-key";
 

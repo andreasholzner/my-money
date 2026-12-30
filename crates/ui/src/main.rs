@@ -406,3 +406,76 @@ fn where_done(kind: TaskKind) -> Option<Route> {
         TaskKind::Backup | TaskKind::Deploy => Some(Route::SettingsScreen {}),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::router::routable::SegmentType;
+    use my_money_types::SCREENS;
+    use std::str::FromStr;
+
+    /// The screen's path with `1` for each id and `2` for its query's value.
+    fn example(path: &str, query: Option<&str>) -> String {
+        let path = path
+            .split('/')
+            .map(|segment| {
+                if segment.starts_with('{') {
+                    "1"
+                } else {
+                    segment
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        match query {
+            Some(key) => format!("{path}?{key}=2"),
+            None => path,
+        }
+    }
+
+    #[test]
+    fn the_app_opens_each_screen_the_server_serves() {
+        for screen in SCREENS {
+            let path = example(screen.path, screen.query);
+            let route = Route::from_str(&path).unwrap_or_else(|_| panic!("{path}"));
+            assert_eq!(route.to_string(), path);
+        }
+    }
+
+    /// `path` with each id written `{}`, as the router's site map gives it.
+    fn ids_unnamed(path: &str) -> String {
+        path.split('/')
+            .map(|segment| {
+                if segment.starts_with('{') {
+                    "{}"
+                } else {
+                    segment
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    #[test]
+    fn the_server_serves_each_screen_the_app_has() {
+        for segments in Route::flatten_site_map() {
+            let path = segments
+                .iter()
+                .map(|segment| match segment {
+                    SegmentType::Static(name) => *name,
+                    SegmentType::Dynamic(_) => "{}",
+                    other => panic!("{other:?}"),
+                })
+                .fold(String::new(), |path, segment| path + "/" + segment);
+            let path = if path.is_empty() {
+                "/".to_string()
+            } else {
+                path
+            };
+            let screens = SCREENS
+                .iter()
+                .filter(|screen| ids_unnamed(screen.path) == path);
+            assert_eq!(screens.count(), 1, "{path}");
+        }
+    }
+}
