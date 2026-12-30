@@ -132,6 +132,12 @@ _German_: Anschaffungskosten
 _Norwegian_: inngangsverdi
 _Avoid_: Book value, purchase price, average cost
 
+**Charge**:
+A split beside a trade whose money the holdings count in the trade's: KMyMoney's load or fees on a buy, the bank's fees on a sale, or every split beside a trade in another currency than its depot's, whose money is what its account paid or received. Not spending as well. A trade read from a document has its charges in its money and no split for them.
+_German_: Nebenkosten
+_Norwegian_: kostnader
+_Avoid_: Fee (alone: the bank's fees), cost
+
 **Realized gain**:
 What a sale brought, less its charges, minus the cost of the lots it takes; negative for a loss. Units removed without a value bring nothing. Information only for the aksjesparekonto, where a sale is not taxed.
 _German_: realisierter Gewinn

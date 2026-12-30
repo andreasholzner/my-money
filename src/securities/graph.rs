@@ -14,7 +14,7 @@ use my_money_types::{GraphDay, Money, SecuritiesGraph, SecuritiesGraphQuery};
 use time::Date;
 
 use super::DAY_FORMAT;
-use crate::holdings::{self, Change, Position};
+use crate::holdings::{self, Day};
 use crate::ledger::Ledger;
 use crate::price::{self, Need, Prices};
 use crate::reporting_currency;
@@ -40,7 +40,8 @@ pub async fn graph(
 /// The graph `query` asks for, through today.
 async fn read(ledger: &Ledger, query: &SecuritiesGraphQuery) -> anyhow::Result<SecuritiesGraph> {
     let today = ledger.today();
-    let held: Vec<_> = holdings::changes(ledger, &today.format(DAY_FORMAT)?)
+    let until = today.format(DAY_FORMAT)?;
+    let held: Vec<_> = holdings::timeline(ledger)
         .await?
         .into_iter()
         .filter(|(held, _)| query.depot.is_none_or(|depot| held.depot_id == depot))
@@ -50,10 +51,12 @@ async fn read(ledger: &Ledger, query: &SecuritiesGraphQuery) -> anyhow::Result<S
                 .is_none_or(|security| held.security_id == security)
         })
         .collect();
+    // The first day units are held.
     let first = held
         .iter()
-        .filter_map(|(_, changes)| changes.first())
-        .map(|change| change.day.as_str())
+        .filter_map(|(_, days)| days.iter().find(|day| day.position.units() != 0))
+        .map(|first| first.day.as_str())
+        .filter(|first| *first <= until.as_str())
         .min()
         .map(|day| Date::parse(day, DAY_FORMAT))
         .transpose()?;
@@ -79,9 +82,9 @@ async fn read(ledger: &Ledger, query: &SecuritiesGraphQuery) -> anyhow::Result<S
 
     let no_prices = Prices::default();
     let mut held_on: Vec<HeldOn> = Vec::new();
-    for (held, changes) in &held {
+    for (held, of_held) in &held {
         let prices = prices.get(&held.security_id).unwrap_or(&no_prices);
-        held_on.extend(on_days(&held.currency, changes, prices, &days)?);
+        held_on.extend(on_days(&held.currency, of_held, prices, &days)?);
     }
 
     // Each day's own rate, or for today the latest kept.
@@ -140,30 +143,32 @@ struct HeldOn {
 }
 
 /// A security of a depot of `currency` on each of `days` it is held:
-/// `changes` booked through each day, first in, first out, and its units
-/// valued at the price that counts that day.
+/// as `of_held`, the holdings' days of its trades, have it at the end of
+/// the last of them on or before the day, and its units valued at the
+/// price that counts that day.
 fn on_days(
     currency: &str,
-    changes: &[Change],
+    of_held: &[Day],
     prices: &Prices,
     days: &[Date],
 ) -> anyhow::Result<Vec<HeldOn>> {
     let mut held_on = Vec::new();
-    let mut position = Position::default();
-    let mut booked = 0;
+    let mut next = 0;
     for (at, day) in days.iter().enumerate() {
         let day = day.format(DAY_FORMAT)?;
-        while booked < changes.len() && changes[booked].day <= day {
-            position.apply(&changes[booked]);
-            booked += 1;
+        while next < of_held.len() && of_held[next].day <= day {
+            next += 1;
         }
-        let units = position.units();
+        let Some(last) = next.checked_sub(1).map(|last| &of_held[last]) else {
+            continue;
+        };
+        let units = last.position.units();
         if units == 0 {
             continue;
         }
         let cost = Money {
             currency: currency.to_string(),
-            amount: position.cost(),
+            amount: last.position.cost(),
         };
         let value = match prices.on(&day, currency) {
             Some(price) => price.value(units),

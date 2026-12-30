@@ -219,7 +219,7 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
         .await?
         .into_iter()
         .collect();
-    let holdings = holdings::days(ledger).await?;
+    let holdings = holdings::timeline(ledger).await?;
     let kept: Vec<(String, String, String)> =
         sqlx::query_as("SELECT currency, day, nok_per_unit FROM exchange_rate")
             .fetch_all(pool)
@@ -1089,7 +1089,7 @@ struct Booked {
 }
 
 /// Each depot's lots of each security, day by day as the holdings have them
-/// ([`holdings::days`]). A lot is named by a label, so beancount takes
+/// ([`holdings::timeline`]). A lot is named by a label, so beancount takes
 /// exactly the lots the app does: one the app no longer has as it was is
 /// taken whole, and what is left of it, or a lot new that day, added; one
 /// added again keeps its label.
@@ -1181,18 +1181,19 @@ fn book(
             }
             // The day's money on the depot, each trade's but the last's,
             // which moves it into lots and gains, or leaves it there.
-            let Some(((last, money), others)) = day.trades.split_last() else {
+            let Some((last, others)) = day.trades.split_last() else {
                 continue;
             };
-            for &(trade, money) in others {
-                booked
-                    .trades
-                    .insert(trade, vec![Posting::new(depot, money, currency)]);
+            for counted in others {
+                booked.trades.insert(
+                    counted.trade,
+                    vec![Posting::new(depot, counted.money, currency)],
+                );
             }
-            if money - moved != 0 {
-                postings.push(Posting::new(depot, money - moved, currency));
+            if last.money - moved != 0 {
+                postings.push(Posting::new(depot, last.money - moved, currency));
             }
-            booked.trades.insert(*last, postings);
+            booked.trades.insert(last.trade, postings);
         }
     }
     booked
