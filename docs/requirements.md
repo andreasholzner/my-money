@@ -27,9 +27,7 @@ Related: [GLOSSARY.md](../GLOSSARY.md) for the terms used here, [adr/](adr/) for
 
 Tracks progress on work that spans several dependent stories: each step names the stories it covers and why it comes where it does. Only what is not yet done is listed: a step leaves this table when its stories ship. Each story's own state is recorded with the story and in the [story index](#story-index) below.
 
-| Step | Stories | Why here |
-|------|---------|----------|
-| 4    | US-69                            | Securities: trades are rare now, so they come after the everyday accounts. Minveo came first (US-82), as its documents were all there and settled the model of a depot (ADR-0013). US-69 builds on the lots and prices. |
+No work spanning several stories is pending.
 
 ## Story index
 
@@ -107,7 +105,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-66](#us-66--log-in-with-a-passkey)                        | ⏳    | Log in with a passkey                        | [Platform](#platform)             |
 | [US-67](#us-67--richer-visualizations)                        | ⏳    | Richer visualizations                        | [Looking back](#looking-back)     |
 | [US-68](#us-68--budgets)                                      | ⏳    | Budgets                                      | [Looking back](#looking-back)     |
-| [US-69](#us-69--holdings-in-the-beancount-export)             | 🚧    | Holdings in the beancount export             | [Securities](#securities)         |
+| [US-69](#us-69--holdings-in-the-beancount-export)             | ✅    | Holdings in the beancount export             | [Securities](#securities)         |
 | [US-70](#us-70--overview-of-my-finances)                      | ✅    | Overview of my finances                      | [Looking back](#looking-back)     |
 | [US-71](#us-71--search-all-transactions)                      | ⏳    | Search all transactions                      | [Looking back](#looking-back)     |
 | [US-72](#us-72--menu-in-the-header)                           | ✅    | Menu in the header                           | [Platform](#platform)             |
@@ -1238,7 +1236,7 @@ Decided while building it, confirmed by the owner (2026-12-29): the depot or sec
 
 ### US-69 — Holdings in the beancount export
 
-**In progress 🚧** — As the owner, I want my securities in the backup's beancount file with units, cost and prices, so fava shows holdings, value and gains without the app.
+**Done ✅** — As the owner, I want my securities in the backup's beancount file with units, cost and prices, so fava shows holdings, value and gains without the app.
 
 **Acceptance criteria:** checked by automated tests; the export opened in fava by the owner.
 - Each depot is an account of the beancount file booked first in, first out, holding its securities as commodities named by their ISIN, with the security's name as metadata.
