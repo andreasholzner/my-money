@@ -126,6 +126,17 @@ _German_: Depotbuchung
 _Norwegian_: depotføring
 _Avoid_: Booking (alone: a transaction), import, claim
 
+**Depot import**:
+One bank's documents of its depots, each read once from the archive, and what they say booked on the depots as depot bookings, with what they say the depots do not hold as depot mismatches. Worked out anew at the end of each change, once the statements are imported: Minveo's, DNB's, ING DiBa's and Union Investment's, in that order.
+_German_: Depotimport
+_Norwegian_: depotimport
+_Avoid_: Importer (alone: who booked a depot booking)
+
+**Depot mismatch**:
+What a bank's document says of a depot that the ledger does not hold: a security's units on a day, the cash account's balance, or a sale's gain. Listed among the things to do until the ledger holds what the document says.
+_German_: Depotabweichung
+_Norwegian_: depotavvik
+
 **Cost basis**:
 What the units a depot holds of a security cost: the money paid for their lots with the charges, in the currency of the depot's cash account; units added without a value cost nothing.
 _German_: Anschaffungskosten

@@ -21,65 +21,30 @@ use sqlx::SqliteConnection;
 
 use super::depot_booking::{self, Added, DepotBooking, Importer, Made, Trade, UnitsFrom};
 use super::depot_documents::{self, Fact, READER};
-use super::read_once::{self, DocumentReader};
+use super::depot_import::{Booked, DepotImport, Filed};
 use super::units::{self, Documents, MonthEnd, Notice, Sold};
-use crate::archive::{self, Placed};
-use crate::ledger::Ledger;
+use crate::archive::Placed;
 use crate::price::Printed;
 use crate::recognition::Bank;
 
-/// Brings the depots of cash accounts with statements of the whole history
-/// in line with them and the depot's documents, at the end of each change,
-/// once the statements are imported.
-pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
-    let placed = archive::filed(ledger).await?;
-    // Minveo's trade notices and reports.
-    let of_trades: Vec<&Placed> = placed
-        .iter()
-        .filter(|placed| {
-            matches!(
-                placed.document.document_type(),
-                Some(DocumentType::TransactionNotice | DocumentType::DepotReport)
-            ) && placed.document.bank.as_deref() == Some(Bank::Minveo.name())
-        })
-        .collect();
-    read_once::read::<Reader>(ledger, &of_trades).await?;
-    let depots: Vec<(i64, i64, String)> = sqlx::query_as(
-        "SELECT depot.id, cash.id, cash.currency FROM account AS depot \
-         JOIN account AS cash ON cash.id = depot.cash_account_id \
-         WHERE depot.depot ORDER BY depot.id",
-    )
-    .fetch_all(ledger.pool())
-    .await?;
-    let mut tx = ledger.pool().begin().await?;
-    let mut printed = Vec::new();
-    let mut wanted = Vec::new();
-    for (depot, cash, currency) in depots {
-        let documents: Vec<i64> = placed
-            .iter()
-            .filter(|placed| placed.account() == Some(depot))
-            .map(|placed| placed.document.id)
-            .collect();
-        let depot = Depot {
-            id: depot,
-            cash,
-            currency: &currency,
-        };
-        printed.extend(book(&mut tx, depot, &documents, &mut wanted).await?);
-    }
-    depot_booking::keep(&mut tx, Importer::Minveo, &wanted).await?;
-    tx.commit().await?;
-    Ok(printed)
-}
+/// Minveo's depot import: its trade notices and reports, read from their
+/// lines, and the trades of the depots beside cash accounts with
+/// statements of the whole history, booked from those statements and the
+/// documents filed under each depot.
+pub(super) struct Minveo;
 
-/// The reader of Minveo's trade notices and reports of a depot, read from
-/// their lines.
-struct Reader;
-
-impl DocumentReader for Reader {
+impl DepotImport for Minveo {
     type Fact = Fact;
     const NAME: &'static str = READER;
     const WHAT: &'static str = "a depot document of Minveo's";
+    const BANK: Bank = Bank::Minveo;
+
+    fn reads(placed: &Placed) -> bool {
+        matches!(
+            placed.document.document_type(),
+            Some(DocumentType::TransactionNotice | DocumentType::DepotReport)
+        ) && placed.document.bank.as_deref() == Some(Bank::Minveo.name())
+    }
 
     fn read(pdf: &[u8], _: Option<&str>) -> Option<Vec<Fact>> {
         let lines = crate::recognition::lines_of(pdf)?;
@@ -131,6 +96,36 @@ impl DocumentReader for Reader {
         .await?;
         Ok(())
     }
+
+    async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Booked> {
+        let depots: Vec<(i64, i64, String)> = sqlx::query_as(
+            "SELECT depot.id, cash.id, cash.currency FROM account AS depot \
+             JOIN account AS cash ON cash.id = depot.cash_account_id \
+             WHERE depot.depot ORDER BY depot.id",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut printed = Vec::new();
+        let mut wanted = Vec::new();
+        for (depot, cash, currency) in depots {
+            let documents: Vec<i64> = filed
+                .iter()
+                .filter(|filed| filed.account == Some(depot))
+                .map(|filed| filed.document)
+                .collect();
+            let depot = Depot {
+                id: depot,
+                cash,
+                currency: &currency,
+            };
+            printed.extend(book_depot(tx, depot, &documents, &mut wanted).await?);
+        }
+        depot_booking::keep(tx, Importer::Minveo, &wanted).await?;
+        Ok(Booked {
+            printed,
+            ..Booked::default()
+        })
+    }
 }
 
 /// A depot and its cash account, with the cash account's currency.
@@ -164,7 +159,7 @@ struct Holding {
 
 /// A leg a statement printed on the cash account, as far as trades go.
 #[derive(sqlx::FromRow)]
-struct Booked {
+struct CashLeg {
     id: i64,
     txn_id: i64,
     amount: i64,
@@ -193,7 +188,7 @@ enum Traded {
     Distribution,
 }
 
-impl Booked {
+impl CashLeg {
     fn traded(&self) -> Option<Traded> {
         self.wkn.as_ref()?;
         match self.kind.as_deref()? {
@@ -243,7 +238,7 @@ impl Booked {
 
 /// Adds to `wanted` the trades of the depot its cash account's statements
 /// and its `documents` book, and gives the prices they print.
-async fn book(
+async fn book_depot(
     tx: &mut SqliteConnection,
     depot: Depot<'_>,
     documents: &[i64],
@@ -281,7 +276,7 @@ async fn book(
     .bind(&ids)
     .fetch_all(&mut *tx)
     .await?;
-    let booked: Vec<Booked> = sqlx::query_as(
+    let booked: Vec<CashLeg> = sqlx::query_as(
         "SELECT leg.id, leg.txn_id, leg.amount, leg.value_date, \
                 coalesce(leg.date, txn.date) AS day, leg.kind, leg.wkn, leg.statement_text \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
@@ -332,7 +327,7 @@ async fn book(
             });
         }
     }
-    read.tax_credits = booked.iter().filter_map(Booked::tax_credit).collect();
+    read.tax_credits = booked.iter().filter_map(CashLeg::tax_credit).collect();
 
     // The ISIN of each WKN: as the statements hold it, else as its trade's
     // notice has it.

@@ -590,7 +590,9 @@ async fn the_trades_of_a_statement_taken_out_go_and_leave_no_empty_transaction()
     .execute(app.ledger.pool())
     .await
     .unwrap();
-    super::catch_up(&app.ledger).await.unwrap();
+    crate::import::depot_import::catch_up(&app.ledger)
+        .await
+        .unwrap();
 
     let empty: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM txn WHERE NOT EXISTS (SELECT 1 FROM leg WHERE leg.txn_id = txn.id) \

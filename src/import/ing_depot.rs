@@ -24,42 +24,26 @@ use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 
 use super::depot_booking::{self, DepotBooking, Importer, Made, Trade, UnitsFrom};
-use super::depot_mismatch::{self, Listed};
+use super::depot_import::{Booked, DepotImport, Filed};
+use super::depot_mismatch::{Listed, Statement};
 use super::ing_notices::{self, Fact, READER};
-use super::read_once::{self, DocumentReader};
 use super::securities;
-use crate::archive::{self, Placed};
+use crate::archive;
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
 use crate::price::Printed;
 use crate::recognition::Bank;
 
-/// Brings the ING DiBa depots in line with their documents in the archive,
-/// at the end of each change, once the statements are imported.
-pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
-    let placed = archive::filed(ledger).await?;
-    let documents: Vec<&Placed> = placed
-        .iter()
-        .filter(|placed| placed.document.bank.as_deref() == Some(Bank::IngDiba.name()))
-        .collect();
-    read_once::read::<Reader>(ledger, &documents).await?;
-    let filed: Vec<(i64, Option<i64>)> = documents
-        .iter()
-        .map(|placed| (placed.document.id, placed.account()))
-        .collect();
-    let mut tx = ledger.pool().begin().await?;
-    let printed = book(&mut tx, &filed).await?;
-    tx.commit().await?;
-    Ok(printed)
-}
+/// ING DiBa's depot import: its documents of a depot, read from their
+/// lines, and the trades and income they print booked on the depots they
+/// are filed under.
+pub(super) struct Ing;
 
-/// The reader of ING DiBa's documents of a depot, read from their lines.
-struct Reader;
-
-impl DocumentReader for Reader {
+impl DepotImport for Ing {
     type Fact = Fact;
     const NAME: &'static str = READER;
     const WHAT: &'static str = "a depot document of ING's";
+    const BANK: Bank = Bank::IngDiba;
 
     fn read(pdf: &[u8], _: Option<&str>) -> Option<Vec<Fact>> {
         let lines = crate::recognition::lines_of(pdf)?;
@@ -68,6 +52,10 @@ impl DocumentReader for Reader {
 
     async fn keep(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
         insert_fact(tx, document, fact).await
+    }
+
+    async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Booked> {
+        book(tx, filed).await
     }
 }
 
@@ -274,14 +262,10 @@ struct Depot {
 
 /// Books the trades and income the documents `filed` (each with the
 /// account it is filed under) print after the history on their depots, in
-/// place of those booked before that they no longer print, and lists what
-/// the depots do not hold as their statements say.
-async fn book(
-    tx: &mut SqliteConnection,
-    filed: &[(i64, Option<i64>)],
-) -> anyhow::Result<Vec<Printed>> {
-    let mut printed = Vec::new();
-    depot_mismatch::clear(tx, Bank::IngDiba).await?;
+/// place of those booked before that they no longer print, with what the
+/// depots do not hold as their statements say.
+async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Booked> {
+    let mut booked = Booked::default();
     let depots: HashMap<i64, Depot> = sqlx::query_as::<_, (i64, String, Option<i64>)>(
         "SELECT id, currency, cash_account_id FROM account WHERE depot",
     )
@@ -301,7 +285,7 @@ async fn book(
     // Each document's depot: the one it is filed under.
     let depot_of: HashMap<i64, i64> = filed
         .iter()
-        .filter_map(|&(document, account)| Some((document, account?)))
+        .filter_map(|filed| Some((filed.document, filed.account?)))
         .filter(|(_, account)| depots.contains_key(account))
         .collect();
     let ids: Vec<i64> = depot_of.keys().copied().collect();
@@ -446,7 +430,12 @@ async fn book(
                 security,
             });
         }
-        depot_mismatch::list_held(tx, document, depot, &day, &listed).await?;
+        booked.statements.push(Statement {
+            document,
+            depot,
+            day,
+            listed,
+        });
     }
 
     // The prices the trade notices and depot statements print, of the
@@ -481,7 +470,7 @@ async fn book(
                 }
             }
         };
-        printed.push(Printed {
+        booked.printed.push(Printed {
             security,
             day: day.to_string(),
             currency: currency.to_string(),
@@ -489,7 +478,7 @@ async fn book(
             document: fact.document_id,
         });
     }
-    Ok(printed)
+    Ok(booked)
 }
 
 #[cfg(test)]

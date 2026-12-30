@@ -8,12 +8,12 @@ use crate::recognition::Bank;
 
 /// A security's units a document says a depot holds on a day, and those
 /// the depot holds.
-pub(super) struct Difference<'a> {
+pub(super) struct Difference {
     pub document: i64,
     pub depot: i64,
     /// The security, as the ledger names it.
-    pub security: &'a str,
-    pub day: &'a str,
+    pub security: String,
+    pub day: String,
     pub printed: i64,
     pub held: i64,
 }
@@ -31,18 +31,15 @@ pub(super) async fn clear(tx: &mut SqliteConnection, bank: Bank) -> sqlx::Result
 }
 
 /// Lists `difference`, once.
-pub(super) async fn list(
-    tx: &mut SqliteConnection,
-    difference: Difference<'_>,
-) -> sqlx::Result<()> {
+pub(super) async fn list(tx: &mut SqliteConnection, difference: &Difference) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO depot_mismatch (document_id, depot_id, security, day, printed, held) \
          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
     )
     .bind(difference.document)
     .bind(difference.depot)
-    .bind(difference.security)
-    .bind(difference.day)
+    .bind(&difference.security)
+    .bind(&difference.day)
     .bind(difference.printed)
     .bind(difference.held)
     .execute(&mut *tx)
@@ -58,16 +55,28 @@ pub(super) struct Listed {
     pub security: Option<i64>,
 }
 
-/// Lists, once, what the depot `depot` does not hold on `day` as the
-/// document `document` lists it: each security it lists with other units,
-/// and each the depot holds that it does not list.
+/// What a statement lists as held by its depot on its day.
+pub(super) struct Statement {
+    pub document: i64,
+    pub depot: i64,
+    pub day: String,
+    pub listed: Vec<Listed>,
+}
+
+/// Lists, once, what the statement's depot does not hold on its day as the
+/// statement lists it: each security it lists with other units, and each
+/// the depot holds that it does not list.
 pub(super) async fn list_held(
     tx: &mut SqliteConnection,
-    document: i64,
-    depot: i64,
-    day: &str,
-    listed: &[Listed],
+    statement: &Statement,
 ) -> sqlx::Result<()> {
+    let Statement {
+        document,
+        depot,
+        day,
+        listed,
+    } = statement;
+    let (document, depot) = (*document, *depot);
     let held: Vec<(i64, String, i64)> = sqlx::query_as(
         "SELECT security.id, security.name, sum(trade.units) FROM trade \
          JOIN txn ON txn.id = trade.txn_id JOIN security ON security.id = trade.security_id \
@@ -99,11 +108,11 @@ pub(super) async fn list_held(
     for (security, printed, units) in differences {
         list(
             tx,
-            Difference {
+            &Difference {
                 document,
                 depot,
-                security,
-                day,
+                security: security.to_string(),
+                day: day.clone(),
                 printed,
                 held: units,
             },

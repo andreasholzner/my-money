@@ -31,11 +31,11 @@ use sqlx::SqliteConnection;
 use time::Duration;
 
 use super::depot_booking::{self, Added, DepotBooking, Importer, Made, UnitsFrom};
-use super::depot_mismatch::{self, Difference};
+use super::depot_import::{Booked, DepotImport, Filed};
+use super::depot_mismatch::Difference;
 use super::dnb_funds::{self, Fact, Kind, READER};
-use super::read_once::{self, DocumentReader};
 use super::securities;
-use crate::archive::{self, Placed};
+use crate::archive;
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
 use crate::price::Printed;
@@ -54,30 +54,15 @@ const ROUNDING: i64 = 100;
 /// fund prices the units.
 const DEBITED_BEFORE: i64 = 7;
 
-/// Brings the ASK's depot in line with DNB's fund documents in the archive,
-/// at the end of each change, once the statements are imported.
-pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
-    let placed = archive::filed(ledger).await?;
-    let documents: Vec<&Placed> = placed
-        .iter()
-        .filter(|placed| placed.document.bank.as_deref() == Some(Bank::Dnb.name()))
-        .collect();
-    read_once::read::<Reader>(ledger, &documents).await?;
-    let ids: Vec<i64> = documents.iter().map(|placed| placed.document.id).collect();
-    let mut tx = ledger.pool().begin().await?;
-    let printed = book(&mut tx, &ids).await?;
-    tx.commit().await?;
-    Ok(printed)
-}
+/// DNB's depot import: its documents of the ASK, read from the rows of
+/// their pages, and the ASK's funds and shares booked from them.
+pub(super) struct Dnb;
 
-/// The reader of DNB's documents of the ASK, read from the rows of their
-/// pages.
-struct Reader;
-
-impl DocumentReader for Reader {
+impl DepotImport for Dnb {
     type Fact = Fact;
     const NAME: &'static str = READER;
     const WHAT: &'static str = "a fund document of DNB's";
+    const BANK: Bank = Bank::Dnb;
 
     fn read(pdf: &[u8], date: Option<&str>) -> Option<Vec<Fact>> {
         let texts: Vec<String> = super::layout::rows(pdf)?
@@ -90,6 +75,11 @@ impl DocumentReader for Reader {
 
     async fn keep(tx: &mut SqliteConnection, document: i64, fact: Fact) -> sqlx::Result<()> {
         insert_fact(tx, document, fact).await
+    }
+
+    async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Booked> {
+        let documents: Vec<i64> = filed.iter().map(|filed| filed.document).collect();
+        book(tx, &documents).await
     }
 }
 
@@ -317,22 +307,21 @@ fn trades(facts: &[FactRow]) -> Vec<Trade> {
 }
 
 /// Books the ASK's trades from the facts of DNB's `documents`, in place of
-/// those booked before, and lists what the depot does not hold as they say.
-async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Vec<Printed>> {
-    let mut printed = Vec::new();
+/// those booked before, with what the depot does not hold as they say.
+async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Booked> {
+    let mut booked = Booked::default();
     let mut wanted: Vec<DepotBooking> = Vec::new();
-    depot_mismatch::clear(tx, Bank::Dnb).await?;
 
     let Some((depot, currency)) = the_depot(tx).await? else {
         depot_booking::keep(tx, Importer::DnbFunds, &wanted).await?;
-        return Ok(printed);
+        return Ok(booked);
     };
     let facts = facts(tx, documents).await?;
     let cash = cash_account(tx, &facts, depot).await?;
     shares::book(tx, &facts, depot, &currency, cash).await?;
     if facts.is_empty() {
         depot_booking::keep(tx, Importer::DnbFunds, &wanted).await?;
-        return Ok(printed);
+        return Ok(booked);
     }
     let isin_of: HashMap<String, String> = facts
         .iter()
@@ -519,18 +508,14 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
             }
             None => fund.clone(),
         };
-        depot_mismatch::list(
-            tx,
-            Difference {
-                document: fact.document_id,
-                depot,
-                security: &name,
-                day,
-                printed,
-                held,
-            },
-        )
-        .await?;
+        booked.differences.push(Difference {
+            document: fact.document_id,
+            depot,
+            security: name,
+            day: day.clone(),
+            printed,
+            held,
+        });
     }
 
     depot_booking::keep(tx, Importer::DnbFunds, &wanted).await?;
@@ -558,7 +543,7 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
                 None => continue,
             },
         };
-        printed.push(Printed {
+        booked.printed.push(Printed {
             security,
             day: day.to_string(),
             currency: currency.to_string(),
@@ -566,7 +551,7 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
             document: fact.document_id,
         });
     }
-    Ok(printed)
+    Ok(booked)
 }
 
 /// A debit on the account that paid for a buy, of its amount.
