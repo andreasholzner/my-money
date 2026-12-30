@@ -24,13 +24,13 @@ use sqlx::SqliteConnection;
 
 use super::depot_mismatch::{self, Listed};
 use super::keyed::{self, Booking as Keyed, Table, Trade};
-use super::prices::{self, Printed};
 use super::read_once::{self, DocumentReader};
 use super::securities;
 use super::union_statements::{self, Booking, Fact, READER};
 use crate::archive::{self, Placed};
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
+use crate::price::Printed;
 use crate::recognition::Bank;
 
 /// Who a depot fee is paid to.
@@ -43,7 +43,7 @@ const CASH_ACCOUNT_SUFFIX: &str = "Verrechnungskonto";
 
 /// Brings the UnionDepots in line with their statements in the archive, at
 /// the end of each change, once the statements are imported.
-pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
+pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
     let placed = archive::filed(ledger).await?;
     let documents: Vec<&Placed> = placed
         .iter()
@@ -55,9 +55,9 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
         .map(|placed| (placed.document.id, placed.account()))
         .collect();
     let mut tx = ledger.pool().begin().await?;
-    book(&mut tx, &filed).await?;
+    let printed = book(&mut tx, &filed).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(printed)
 }
 
 /// The reader of Union Investment's yearly statements, read from their
@@ -195,7 +195,11 @@ struct Depot {
 /// booked before that they no longer print; keeps the Depotauszug's
 /// prices; and lists the units the depots do not hold as the statements
 /// say.
-async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow::Result<()> {
+async fn book(
+    tx: &mut SqliteConnection,
+    filed: &[(i64, Option<i64>)],
+) -> anyhow::Result<Vec<Printed>> {
+    let mut printed = Vec::new();
     depot_mismatch::clear(tx, Bank::UnionInvestment).await?;
     let mut depots: HashMap<i64, Depot> = sqlx::query_as::<_, (i64, String, String, Option<i64>)>(
         "SELECT id, name, currency, cash_account_id FROM account WHERE depot",
@@ -335,17 +339,13 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
         let Some(security) = security_of(tx, &mut securities, depot_id, fund, fact).await? else {
             continue;
         };
-        prices::keep(
-            tx,
-            Printed {
-                security,
-                day: &fact.day,
-                currency: &depots[&depot_id].currency,
-                price: (numerator, denominator),
-                document: fact.document_id,
-            },
-        )
-        .await?;
+        printed.push(Printed {
+            security,
+            day: fact.day.to_string(),
+            currency: depots[&depot_id].currency.to_string(),
+            price: (numerator, denominator),
+            document: fact.document_id,
+        });
     }
 
     // The units each statement says the depot holds on a day, against what
@@ -373,7 +373,7 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
         }
         depot_mismatch::list_held(tx, document, depot, &day, &listed).await?;
     }
-    Ok(())
+    Ok(printed)
 }
 
 /// The security of the fund `fund` the fact `fact` names on the depot

@@ -24,7 +24,7 @@ use my_money_types::{Facts, ImportProblem, Money};
 use regex::Regex;
 
 use super::layout::{Row, Word};
-use super::prices::decimal;
+use super::printed_price::decimal;
 use super::{Holding, PrintedTransaction, Reading, StatementRead};
 use crate::recognition::amount;
 

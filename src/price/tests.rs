@@ -4,7 +4,7 @@
 #![allow(clippy::inconsistent_digit_grouping)] // amounts as units and hundredths, units in millionths
 use std::sync::{Arc, Mutex};
 
-use my_money_types::{NoPrice, NoPriceReason, PriceSource};
+use my_money_types::{NoPrice, NoPriceReason, PriceProblem, PriceSource};
 use time::Date;
 
 use super::*;
@@ -179,6 +179,62 @@ fn days(prices: &Prices) -> Vec<(&str, i64, PriceSource)> {
         .collect()
 }
 
+/// Keeps `prices` of the history of `security`: each (day, currency,
+/// hundredths).
+async fn history_prices(app: &App, security: i64, prices: &[(&str, &str, i64)]) {
+    let mut tx = app.ledger.pool().begin().await.unwrap();
+    for &(day, currency, cents) in prices {
+        keep_history(&mut tx, security, day, currency, (cents, 100))
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// A price of `security` in hundredths, as `document` prints it.
+fn printed(security: i64, day: &str, currency: &str, cents: i64, document: i64) -> Printed {
+    Printed {
+        security,
+        day: day.into(),
+        currency: currency.into(),
+        price: (cents, 100),
+        document,
+    }
+}
+
+/// Every price kept of `security` as (day, hundredths, source).
+async fn kept(app: &App, security: i64) -> Vec<(String, i64, PriceSource)> {
+    super::of(&app.ledger, &[security], Need::Kept)
+        .await
+        .unwrap()[&security]
+        .all()
+        .iter()
+        .map(|price| {
+            (
+                price.day.clone(),
+                price.price.0 * 100 / price.price.1,
+                price.source,
+            )
+        })
+        .collect()
+}
+
+/// Two bank documents, filed in order.
+async fn two_documents(app: &App) -> (i64, i64) {
+    let (first, second) = (
+        test_app::another_bank_document(1),
+        test_app::another_bank_document(2),
+    );
+    test_app::upload(app, &[("first.pdf", &first)]).await;
+    test_app::upload(app, &[("second.pdf", &second)]).await;
+    let (first, second) = (
+        test_app::id_of(app, &first).await,
+        test_app::id_of(app, &second).await,
+    );
+    assert!(first < second);
+    (first, second)
+}
+
 #[tokio::test]
 async fn a_sold_securitys_days_from_its_first_buy_through_its_sale_are_fetched_once() {
     let (app, yahoo, [sold, _]) = app().await;
@@ -278,14 +334,11 @@ async fn a_price_of_the_history_or_a_document_wins_over_one_fetched_for_the_same
     let document = test_app::another_bank_document(1);
     test_app::upload(&app, &[("document.pdf", &document)]).await;
     let document = test_app::id_of(&app, &document).await;
-    sqlx::query(
-        "INSERT INTO price (security_id, date, currency, numerator, denominator, document_id) \
-         VALUES (?1, '2025-01-06', 'EUR', 9_950, 100, NULL), \
-                (?1, '2025-01-08', 'EUR', 10_150, 100, ?2)",
+    history_prices(&app, sold, &[("2025-01-06", "EUR", 99_50)]).await;
+    replace_printed(
+        &app.ledger,
+        &[printed(sold, "2025-01-08", "EUR", 101_50, document)],
     )
-    .bind(sold)
-    .bind(document)
-    .execute(app.ledger.pool())
     .await
     .unwrap();
 
@@ -311,25 +364,21 @@ async fn a_price_entered_by_hand_counts_only_on_a_day_no_other_source_has_one() 
     let document = test_app::another_bank_document(1);
     test_app::upload(&app, &[("document.pdf", &document)]).await;
     let document = test_app::id_of(&app, &document).await;
-    sqlx::query(
-        "INSERT INTO price (security_id, date, currency, numerator, denominator, document_id) \
-         VALUES (?1, '2025-01-06', 'USD', 9_950, 100, NULL), \
-                (?1, '2025-01-08', 'EUR', 10_150, 100, ?2)",
+    history_prices(&app, sold, &[("2025-01-06", "USD", 99_50)]).await;
+    replace_printed(
+        &app.ledger,
+        &[printed(sold, "2025-01-08", "EUR", 101_50, document)],
     )
-    .bind(sold)
-    .bind(document)
-    .execute(app.ledger.pool())
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO entered_price (security_id, date, numerator, denominator) \
-         VALUES (?1, '2025-01-06', 1, 1), (?1, '2025-01-07', 2, 1), \
-                (?1, '2025-01-08', 3, 1), (?1, '2025-01-09', 10_250, 100)",
-    )
-    .bind(sold)
-    .execute(app.ledger.pool())
-    .await
-    .unwrap();
+    for (day, price) in [
+        ("2025-01-06", (1, 1)),
+        ("2025-01-07", (2, 1)),
+        ("2025-01-08", (3, 1)),
+        ("2025-01-09", (102_50, 100)),
+    ] {
+        assert_eq!(enter(&app.ledger, sold, day, price).await.unwrap(), Ok(()));
+    }
 
     let prices = super::of(&app.ledger, &[sold], Need::History)
         .await
@@ -427,14 +476,7 @@ async fn a_failing_fetch_is_listed_the_view_gets_the_prices_kept_and_the_next_lo
     yahoo.list("DE0000000029", "0P0000B.F");
     yahoo.price("0P0000A.F", date!(2025 - 01 - 07), 101_00);
     yahoo.price("0P0000B.F", date!(2025 - 02 - 03), 50_00);
-    sqlx::query(
-        "INSERT INTO price (security_id, date, currency, numerator, denominator) \
-         VALUES (?, '2025-01-06', 'EUR', 9_950, 100)",
-    )
-    .bind(sold)
-    .execute(app.ledger.pool())
-    .await
-    .unwrap();
+    history_prices(&app, sold, &[("2025-01-06", "EUR", 99_50)]).await;
     yahoo.reachable(false);
 
     let offline = super::of(&app.ledger, &[sold, held], Need::History)
@@ -564,15 +606,16 @@ async fn todays_value_fetches_only_a_security_still_held_and_the_kept_prices_fet
 async fn the_price_that_counts_on_a_day_is_the_last_on_or_before_it_in_the_currency_named_if_that_day_has_one()
  {
     let (app, _, [sold, _]) = app().await;
-    sqlx::query(
-        "INSERT INTO price (security_id, date, currency, numerator, denominator) \
-         VALUES (?1, '2025-01-06', 'EUR', 100, 1), (?1, '2025-01-08', 'EUR', 102, 1), \
-                (?1, '2025-01-08', 'USD', 106, 1)",
+    history_prices(
+        &app,
+        sold,
+        &[
+            ("2025-01-06", "EUR", 100_00),
+            ("2025-01-08", "EUR", 102_00),
+            ("2025-01-08", "USD", 106_00),
+        ],
     )
-    .bind(sold)
-    .execute(app.ledger.pool())
-    .await
-    .unwrap();
+    .await;
     let prices = super::of(&app.ledger, &[sold], Need::Kept)
         .await
         .unwrap()
@@ -581,7 +624,7 @@ async fn the_price_that_counts_on_a_day_is_the_last_on_or_before_it_in_the_curre
     let on = |day, currency| {
         prices
             .on(day, currency)
-            .map(|price| (price.currency.as_str(), price.price.0))
+            .map(|price| (price.currency.as_str(), price.price.0 / price.price.1))
     };
 
     assert_eq!(on("2025-01-05", "EUR"), None);
@@ -605,4 +648,168 @@ fn a_price_values_units_in_its_currency_rounded_half_away_from_zero() {
     assert_eq!(price.value(-UNIT / 2).amount, -50);
     assert_eq!(price.value(3 * UNIT).currency, "EUR");
     assert_eq!(price.value(3 * UNIT).amount, 3_02);
+}
+
+#[tokio::test]
+async fn a_printed_price_is_kept_with_its_document_and_the_historys_over_it() {
+    let (app, _, [sold, held]) = app().await;
+    let (document, _) = two_documents(&app).await;
+    history_prices(&app, held, &[("2025-03-31", "EUR", 179_50)]).await;
+
+    replace_printed(
+        &app.ledger,
+        &[
+            printed(sold, "2025-03-31", "EUR", 180_00, document),
+            printed(held, "2025-03-31", "EUR", 180_00, document),
+            printed(held, "2025-03-31", "USD", 0, document),
+        ],
+    )
+    .await
+    .unwrap();
+
+    let day = || "2025-03-31".to_string();
+    assert_eq!(
+        kept(&app, sold).await,
+        [(day(), 180_00, PriceSource::Document { id: document })]
+    );
+    assert_eq!(
+        kept(&app, held).await,
+        [(day(), 179_50, PriceSource::History)],
+        "a price of nothing is none"
+    );
+}
+
+#[tokio::test]
+async fn of_two_documents_the_one_filed_first_is_kept_whichever_comes_first() {
+    let (app, _, [sold, _]) = app().await;
+    let (first, second) = two_documents(&app).await;
+
+    replace_printed(
+        &app.ledger,
+        &[
+            printed(sold, "2025-03-31", "EUR", 181_00, second),
+            printed(sold, "2025-03-31", "EUR", 180_00, first),
+            printed(sold, "2025-03-31", "EUR", 181_00, second),
+        ],
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        kept(&app, sold).await,
+        [(
+            "2025-03-31".into(),
+            180_00,
+            PriceSource::Document { id: first }
+        )]
+    );
+}
+
+#[tokio::test]
+async fn the_documents_prices_are_replaced_and_the_historys_stay() {
+    let (app, _, [sold, _]) = app().await;
+    let (document, _) = two_documents(&app).await;
+    history_prices(&app, sold, &[("2025-03-31", "EUR", 179_50)]).await;
+    let april = printed(sold, "2025-04-30", "EUR", 180_00, document);
+    replace_printed(&app.ledger, &[april]).await.unwrap();
+
+    let may = printed(sold, "2025-05-30", "EUR", 182_00, document);
+    replace_printed(&app.ledger, &[may]).await.unwrap();
+
+    assert_eq!(
+        kept(&app, sold).await,
+        [
+            ("2025-03-31".into(), 179_50, PriceSource::History),
+            (
+                "2025-05-30".into(),
+                182_00,
+                PriceSource::Document { id: document }
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_price_is_entered_above_zero_for_a_day_up_to_today_of_a_security_there_is() {
+    let (app, _, [sold, _]) = app().await;
+    let today = app.ledger.today().to_string();
+    let tomorrow = app.ledger.today().next_day().unwrap().to_string();
+    let refused = |problem| Err(Refused::Problem(problem));
+
+    assert_eq!(
+        enter(&app.ledger, sold, &today, (5, 1)).await.unwrap(),
+        Ok(())
+    );
+    assert_eq!(
+        enter(&app.ledger, sold, &tomorrow, (5, 1)).await.unwrap(),
+        refused(PriceProblem::NoDay)
+    );
+    for (day, price, problem) in [
+        ("2025-03-31", (0, 100), PriceProblem::NotPositive),
+        ("2025-03-31", (5, 0), PriceProblem::NotPositive),
+        ("2025-02-30", (5, 1), PriceProblem::NoDay),
+        ("31.03.2025", (5, 1), PriceProblem::NoDay),
+    ] {
+        let entered = enter(&app.ledger, sold, day, price).await.unwrap();
+        assert_eq!(entered, refused(problem), "{day}");
+    }
+    let no_security = enter(&app.ledger, 999, &today, (5, 1)).await.unwrap();
+    assert_eq!(no_security, Err(Refused::NoSecurity));
+
+    app.ledger.set_today(app.ledger.today().next_day().unwrap());
+    assert_eq!(
+        enter(&app.ledger, sold, &tomorrow, (6, 1)).await.unwrap(),
+        Ok(())
+    );
+    let removed = remove_entered(&app.ledger, sold, &today).await.unwrap();
+    assert_eq!(removed, Ok(()));
+    let no_security = remove_entered(&app.ledger, 999, &today).await.unwrap();
+    assert_eq!(no_security, Err(Refused::NoSecurity));
+    assert_eq!(
+        kept(&app, sold).await,
+        [(tomorrow.clone(), 6_00, PriceSource::Entered)]
+    );
+}
+
+/// A price kept, as the importers' tests look at it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct KeptPrice {
+    /// Its security's name and ISIN.
+    pub name: String,
+    pub isin: Option<String>,
+    pub day: String,
+    pub currency: String,
+    pub price: (i64, i64),
+    /// The document that prints it; `None` for the history's.
+    pub document: Option<i64>,
+}
+
+/// Every price kept of every security, through the price module, by day,
+/// then by security's name and by currency.
+pub(crate) async fn every_price(ledger: &crate::ledger::Ledger) -> Vec<KeptPrice> {
+    let securities: Vec<(i64, String, Option<String>)> =
+        sqlx::query_as("SELECT id, name, isin FROM security")
+            .fetch_all(ledger.pool())
+            .await
+            .unwrap();
+    let ids: Vec<i64> = securities.iter().map(|(id, _, _)| *id).collect();
+    let prices = super::of(ledger, &ids, Need::Kept).await.unwrap();
+    let mut every: Vec<KeptPrice> = securities
+        .iter()
+        .flat_map(|(id, name, isin)| {
+            prices[id].all().iter().map(|price| KeptPrice {
+                name: name.clone(),
+                isin: isin.clone(),
+                day: price.day.clone(),
+                currency: price.currency.clone(),
+                price: price.price,
+                document: match price.source {
+                    PriceSource::Document { id } => Some(id),
+                    _ => None,
+                },
+            })
+        })
+        .collect();
+    every.sort_by(|a, b| (&a.day, &a.name, &a.currency).cmp(&(&b.day, &b.name, &b.currency)));
+    every
 }

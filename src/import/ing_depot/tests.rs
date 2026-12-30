@@ -4,6 +4,7 @@
 //! no imported statements.
 
 use crate::history::{Account, Category, History, Leg, Security, Trade, TradeKind, Transaction};
+use crate::price::tests::every_price;
 use crate::test_app::*;
 use my_money_types::{
     Categorized, DepotMismatch, FlaggedStatements, Mismatched, Money, TransactionPage,
@@ -237,24 +238,18 @@ async fn document_prices(app: &App, names: &[&str]) -> Vec<(String, String, Stri
     for name in names {
         of_document.insert(id_of(app, &document_sample(name)).await, name.to_string());
     }
-    let prices: Vec<(String, String, String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT security.name, price.date, price.currency, numerator, denominator, document_id \
-         FROM price JOIN security ON security.id = price.security_id \
-         WHERE document_id IS NOT NULL ORDER BY price.date, security.name",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
-    prices
+    every_price(&app.ledger)
+        .await
         .into_iter()
-        .map(|(name, day, currency, numerator, denominator, document)| {
-            (
-                name,
-                day,
-                currency,
+        .filter_map(|price| {
+            let (numerator, denominator) = price.price;
+            Some((
+                price.name,
+                price.day,
+                price.currency,
                 numerator * 100 / denominator,
-                of_document[&document].clone(),
-            )
+                of_document[&price.document?].clone(),
+            ))
         })
         .collect()
 }
@@ -337,12 +332,12 @@ async fn the_historys_price_is_kept_over_a_notices_of_the_same_day() {
     documents(&app, &["ing-buy-2025"]).await;
 
     assert_eq!(document_prices(&app, &["ing-buy-2025"]).await, []);
-    let kept: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
-        "SELECT numerator, denominator, document_id FROM price WHERE date = '2025-01-15'",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
+    let kept: Vec<(i64, i64, Option<i64>)> = every_price(&app.ledger)
+        .await
+        .into_iter()
+        .filter(|price| price.day == "2025-01-15")
+        .map(|price| (price.price.0, price.price.1, price.document))
+        .collect();
     assert_eq!(kept, [(6_500, 100, None)]);
     app.ledger.close().await.unwrap();
 }

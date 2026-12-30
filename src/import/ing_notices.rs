@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::depot_documents::{is_isin, units};
-use super::prices::{Price, decimal};
+use super::printed_price::{Price, decimal};
 use crate::recognition::{amount, date};
 
 /// The reader and its version, as recorded with each document read.

@@ -186,6 +186,7 @@ async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<i64> {
         .fetch_one(&mut *tx)
         .await?;
     crate::split::clear(tx).await?;
+    crate::price::clear(tx).await?;
     for table in [
         "kmymoney_pair",
         "statement_import",
@@ -196,7 +197,6 @@ async fn clear(tx: &mut SqliteConnection) -> sqlx::Result<i64> {
         "txn",
         "payee_former_name",
         "payee",
-        "price",
         "security",
         "category",
         "account",
@@ -262,16 +262,13 @@ async fn write(
         securities.push(id);
     }
     for price in &history.prices {
-        sqlx::query(
-            "INSERT INTO price (security_id, date, currency, numerator, denominator) \
-             VALUES (?, ?, ?, ?, ?)",
+        crate::price::keep_history(
+            tx,
+            securities[price.security],
+            &price.date,
+            &price.currency,
+            (price.numerator, price.denominator),
         )
-        .bind(securities[price.security])
-        .bind(&price.date)
-        .bind(&price.currency)
-        .bind(price.numerator)
-        .bind(price.denominator)
-        .execute(&mut *tx)
         .await?;
     }
     let mut payees: HashMap<&str, i64> = HashMap::new();

@@ -668,14 +668,20 @@ pub(super) mod tests {
         .fetch_one(pool)
         .await
         .unwrap();
-        sqlx::query(
-            "INSERT INTO price (security_id, date, currency, numerator, denominator, document_id) \
-             SELECT id, '2025-01-31', 'EUR', 1_310, 100, ? FROM security WHERE name = 'Fonds A'",
-        )
-        .bind(document)
-        .execute(pool)
-        .await
-        .unwrap();
+        let fonds_a: i64 = sqlx::query_scalar("SELECT id FROM security WHERE name = 'Fonds A'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let printed = crate::price::Printed {
+            security: fonds_a,
+            day: "2025-01-31".into(),
+            currency: "EUR".into(),
+            price: (1_310, 100),
+            document,
+        };
+        crate::price::replace_printed(&app.ledger, &[printed])
+            .await
+            .unwrap();
 
         let securities: Securities = get_json(&app, "/api/securities").await;
 

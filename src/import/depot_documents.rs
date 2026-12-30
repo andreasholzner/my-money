@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::prices::Price;
+use super::printed_price::Price;
 use crate::recognition::{amount, date};
 
 /// The reader and its version, as recorded with each document read.

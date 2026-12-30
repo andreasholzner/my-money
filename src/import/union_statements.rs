@@ -19,7 +19,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::depot_documents::units;
-use super::prices::decimal;
+use super::printed_price::decimal;
 use crate::recognition::{amount, date};
 
 /// The reader and its version, as recorded with each document read.

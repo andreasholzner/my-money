@@ -3,6 +3,7 @@
 //! account, from the reference account.
 
 use crate::history::{Account, History, Leg, Transaction};
+use crate::price::tests::every_price;
 use crate::test_app::*;
 use my_money_types::{
     ArchivedDocument, FlaggedStatements, Overview, StatementImport, TradeLine, TransactionPage,
@@ -298,14 +299,21 @@ async fn a_securitys_name_and_currency_are_the_latest_statements_with_its_price_
             security("LU0000000004", "BEISPIEL CHINA FONDS", "USD", "A0DDDD"),
         ]
     );
-    let prices: Vec<(String, String, String, i64, i64)> = sqlx::query_as(
-        "SELECT security.isin, price.date, price.currency, numerator, denominator \
-         FROM price JOIN security ON security.id = price.security_id \
-         WHERE security.isin = 'LU0000000004' ORDER BY price.date",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
+    let prices: Vec<(String, String, String, i64, i64)> = every_price(&app.ledger)
+        .await
+        .into_iter()
+        .filter(|price| price.isin.as_deref() == Some("LU0000000004"))
+        .map(|price| {
+            let (numerator, denominator) = price.price;
+            (
+                price.isin.unwrap(),
+                price.day,
+                price.currency,
+                numerator,
+                denominator,
+            )
+        })
+        .collect();
     let price = |date: &str, numerator: i64| {
         (
             "LU0000000004".to_string(),
@@ -339,14 +347,21 @@ async fn the_prices_of_the_statements_and_notices_are_kept_with_their_documents(
     .await;
     january_and_february(&app).await;
 
-    let prices: Vec<(String, String, i64, i64, Option<i64>)> = sqlx::query_as(
-        "SELECT price.date, price.currency, numerator, denominator, document_id \
-         FROM price JOIN security ON security.id = price.security_id \
-         WHERE security.isin = 'IE0000000001' ORDER BY price.date",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
+    let prices: Vec<(String, String, i64, i64, Option<i64>)> = every_price(&app.ledger)
+        .await
+        .into_iter()
+        .filter(|price| price.isin.as_deref() == Some("IE0000000001"))
+        .map(|price| {
+            let (numerator, denominator) = price.price;
+            (
+                price.day,
+                price.currency,
+                numerator,
+                denominator,
+                price.document,
+            )
+        })
+        .collect();
     let notice = id_of(&app, &notice).await;
     let february = id_of(&app, &sample("minveo")).await;
     assert_eq!(

@@ -32,12 +32,12 @@ use time::Duration;
 
 use super::depot_mismatch::{self, Difference};
 use super::dnb_funds::{self, Fact, Kind, READER};
-use super::prices::{self, Printed};
 use super::read_once::{self, DocumentReader};
 use super::securities;
 use crate::archive::{self, Placed};
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
+use crate::price::Printed;
 use crate::recognition::Bank;
 
 /// The name the ASK's cash account is made with.
@@ -55,7 +55,7 @@ const DEBITED_BEFORE: i64 = 7;
 
 /// Brings the ASK's depot in line with DNB's fund documents in the archive,
 /// at the end of each change, once the statements are imported.
-pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
+pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
     let placed = archive::filed(ledger).await?;
     let documents: Vec<&Placed> = placed
         .iter()
@@ -64,9 +64,9 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
     read_once::read::<Reader>(ledger, &documents).await?;
     let ids: Vec<i64> = documents.iter().map(|placed| placed.document.id).collect();
     let mut tx = ledger.pool().begin().await?;
-    book(&mut tx, &ids).await?;
+    let printed = book(&mut tx, &ids).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(printed)
 }
 
 /// The reader of DNB's documents of the ASK, read from the rows of their
@@ -317,7 +317,8 @@ fn trades(facts: &[FactRow]) -> Vec<Trade> {
 
 /// Books the ASK's trades from the facts of DNB's `documents`, in place of
 /// those booked before, and lists what the depot does not hold as they say.
-async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()> {
+async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Vec<Printed>> {
+    let mut printed = Vec::new();
     // The trades booked before, and the money of their sales.
     let traded: Vec<i64> =
         sqlx::query_scalar("SELECT txn_id FROM trade WHERE units_from = 'receipt'")
@@ -349,13 +350,13 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
     depot_mismatch::clear(tx, Bank::Dnb).await?;
 
     let Some((depot, currency)) = the_depot(tx).await? else {
-        return Ok(());
+        return Ok(printed);
     };
     let facts = facts(tx, documents).await?;
     let cash = cash_account(tx, &facts, depot).await?;
     shares::book(tx, &facts, depot, &currency, cash).await?;
     if facts.is_empty() {
-        return Ok(());
+        return Ok(printed);
     }
     let isin_of: HashMap<String, String> = facts
         .iter()
@@ -585,19 +586,15 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<()
                 None => continue,
             },
         };
-        prices::keep(
-            tx,
-            Printed {
-                security,
-                day,
-                currency: &currency,
-                price: (numerator, denominator),
-                document: fact.document_id,
-            },
-        )
-        .await?;
+        printed.push(Printed {
+            security,
+            day: day.to_string(),
+            currency: currency.to_string(),
+            price: (numerator, denominator),
+            document: fact.document_id,
+        });
     }
-    Ok(())
+    Ok(printed)
 }
 
 /// A debit on the account that paid for a buy, of its amount.

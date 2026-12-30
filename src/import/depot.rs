@@ -20,17 +20,17 @@ use regex::Regex;
 use sqlx::SqliteConnection;
 
 use super::depot_documents::{self, Fact, READER};
-use super::prices::{self, Printed};
 use super::read_once::{self, DocumentReader};
 use super::units::{self, Documents, MonthEnd, Notice, Sold};
 use crate::archive::{self, Placed};
 use crate::ledger::Ledger;
+use crate::price::Printed;
 use crate::recognition::Bank;
 
 /// Brings the depots of cash accounts with statements of the whole history
 /// in line with them and the depot's documents, at the end of each change,
 /// once the statements are imported.
-pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
+pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
     let placed = archive::filed(ledger).await?;
     // Minveo's trade notices and reports.
     let of_trades: Vec<&Placed> = placed
@@ -51,6 +51,7 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
     .fetch_all(ledger.pool())
     .await?;
     let mut tx = ledger.pool().begin().await?;
+    let mut printed = Vec::new();
     for (depot, cash, currency) in depots {
         let documents: Vec<i64> = placed
             .iter()
@@ -62,10 +63,10 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
             cash,
             currency: &currency,
         };
-        book(&mut tx, depot, &documents).await?;
+        printed.extend(book(&mut tx, depot, &documents).await?);
     }
     tx.commit().await?;
-    Ok(())
+    Ok(printed)
 }
 
 /// The reader of Minveo's trade notices and reports of a depot, read from
@@ -252,7 +253,8 @@ async fn book(
     tx: &mut SqliteConnection,
     depot: Depot<'_>,
     documents: &[i64],
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Printed>> {
+    let mut printed = Vec::new();
     // The transactions of the trades booked before: an adjustment's, and a
     // trade's whose legs went with their statement, are left with nothing.
     // KMyMoney's are not, nor those read from DNB's fund documents (US-94)
@@ -304,7 +306,7 @@ async fn book(
     .fetch_all(&mut *tx)
     .await?;
     if statements.is_empty() {
-        return Ok(());
+        return Ok(printed);
     }
     let ids = serde_json::to_string(&statements.iter().map(|s| s.document_id).collect::<Vec<_>>())?;
     let holdings: Vec<Holding> = sqlx::query_as(
@@ -579,17 +581,13 @@ async fn book(
             .find(|statement| statement.document_id == holding.document_id)
             .expect("among the statements")
             .period_end;
-        prices::keep(
-            tx,
-            Printed {
-                security,
-                day: end,
-                currency: &holding.currency,
-                price: (holding.numerator, holding.denominator),
-                document: holding.document_id,
-            },
-        )
-        .await?;
+        printed.push(Printed {
+            security,
+            day: end.to_string(),
+            currency: holding.currency.to_string(),
+            price: (holding.numerator, holding.denominator),
+            document: holding.document_id,
+        });
     }
     let quoted: Vec<(i64, String, String, i64, i64, String)> = sqlx::query_as(
         "SELECT document_id, isin, trade_date, numerator, denominator, currency FROM depot_fact \
@@ -603,19 +601,15 @@ async fn book(
         let Some(&security) = securities.get(isin) else {
             continue;
         };
-        prices::keep(
-            tx,
-            Printed {
-                security,
-                day,
-                currency,
-                price: (*numerator, *denominator),
-                document: *document,
-            },
-        )
-        .await?;
+        printed.push(Printed {
+            security,
+            day: day.to_string(),
+            currency: currency.to_string(),
+            price: (*numerator, *denominator),
+            document: *document,
+        });
     }
-    Ok(())
+    Ok(printed)
 }
 
 /// The security of `isin`, or else of the WKN `wkn` alone, named `name`

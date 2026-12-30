@@ -26,17 +26,17 @@ use sqlx::SqliteConnection;
 use super::depot_mismatch::{self, Listed};
 use super::ing_notices::{self, Fact, READER};
 use super::keyed::{self, Booking, Table, Trade};
-use super::prices::{self, Printed};
 use super::read_once::{self, DocumentReader};
 use super::securities;
 use crate::archive::{self, Placed};
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
+use crate::price::Printed;
 use crate::recognition::Bank;
 
 /// Brings the ING DiBa depots in line with their documents in the archive,
 /// at the end of each change, once the statements are imported.
-pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
+pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
     let placed = archive::filed(ledger).await?;
     let documents: Vec<&Placed> = placed
         .iter()
@@ -48,9 +48,9 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
         .map(|placed| (placed.document.id, placed.account()))
         .collect();
     let mut tx = ledger.pool().begin().await?;
-    book(&mut tx, &filed).await?;
+    let printed = book(&mut tx, &filed).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(printed)
 }
 
 /// The reader of ING DiBa's documents of a depot, read from their lines.
@@ -250,7 +250,11 @@ struct Depot {
 /// account it is filed under) print after the history on their depots, in
 /// place of those booked before that they no longer print, and lists what
 /// the depots do not hold as their statements say.
-async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow::Result<()> {
+async fn book(
+    tx: &mut SqliteConnection,
+    filed: &[(i64, Option<i64>)],
+) -> anyhow::Result<Vec<Printed>> {
+    let mut printed = Vec::new();
     depot_mismatch::clear(tx, Bank::IngDiba).await?;
     let depots: HashMap<i64, Depot> = sqlx::query_as::<_, (i64, String, Option<i64>)>(
         "SELECT id, currency, cash_account_id FROM account WHERE depot",
@@ -455,19 +459,15 @@ async fn book(tx: &mut SqliteConnection, filed: &[(i64, Option<i64>)]) -> anyhow
                 }
             }
         };
-        prices::keep(
-            tx,
-            Printed {
-                security,
-                day,
-                currency,
-                price: (numerator, denominator),
-                document: fact.document_id,
-            },
-        )
-        .await?;
+        printed.push(Printed {
+            security,
+            day: day.to_string(),
+            currency: currency.to_string(),
+            price: (numerator, denominator),
+            document: fact.document_id,
+        });
     }
-    Ok(())
+    Ok(printed)
 }
 
 #[cfg(test)]

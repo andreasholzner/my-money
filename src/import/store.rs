@@ -122,12 +122,13 @@ pub(crate) async fn catch_up(ledger: &Changing<'_>) -> anyhow::Result<()> {
         .map(|(document, _)| document)
         .collect();
     sync(ledger, None, &unchecked).await?;
-    // The prices the documents print are kept anew by the depots' steps.
-    super::prices::clear(ledger).await?;
-    super::depot::catch_up(ledger).await?;
-    super::dnb_ask::catch_up(ledger).await?;
-    super::ing_depot::catch_up(ledger).await?;
-    super::union_depot::catch_up(ledger).await?;
+    // The depots' steps, each giving the prices its documents print, kept
+    // anew in place of those before.
+    let mut printed = super::depot::catch_up(ledger).await?;
+    printed.extend(super::dnb_ask::catch_up(ledger).await?);
+    printed.extend(super::ing_depot::catch_up(ledger).await?);
+    printed.extend(super::union_depot::catch_up(ledger).await?);
+    crate::price::replace_printed(ledger, &printed).await?;
     Ok(())
 }
 

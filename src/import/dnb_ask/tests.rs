@@ -3,6 +3,7 @@
 //! savings plan's account and the depot.
 
 use crate::history::{Account, History, Leg, Security, Trade, TradeKind, Transaction};
+use crate::price::tests::every_price;
 use crate::test_app::*;
 use my_money_types::{
     DepotMismatch, FlaggedStatements, Mismatched, Money, ThingToDo, ThingsToDo, TransactionPage,
@@ -423,14 +424,21 @@ async fn the_prices_the_documents_print_are_kept_with_them_after_every_change() 
     documents(&app, &["dnb-dividend-payslip", "dnb-fund-receipt-sale"]).await;
     documents(&app, &["dnb-fund-statement"]).await;
 
-    let prices: Vec<(String, String, i64, i64, Option<i64>)> = sqlx::query_as(
-        "SELECT security.name, price.date, numerator, denominator, document_id FROM price \
-         JOIN security ON security.id = price.security_id \
-         WHERE price.date > '2024-12-31' ORDER BY price.date, security.name",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
+    let prices: Vec<(String, String, i64, i64, Option<i64>)> = every_price(&app.ledger)
+        .await
+        .into_iter()
+        .filter(|price| price.day.as_str() > "2024-12-31")
+        .map(|price| {
+            let (numerator, denominator) = price.price;
+            (
+                price.name,
+                price.day,
+                numerator,
+                denominator,
+                price.document,
+            )
+        })
+        .collect();
     let receipt = id_of(&app, &document_sample("dnb-fund-receipt-sale")).await;
     let statement = id_of(&app, &document_sample("dnb-fund-statement")).await;
     let price = |name: &str, day: &str, price: i64, document| {
@@ -775,14 +783,12 @@ async fn the_year_end_holding_is_checked_against_the_depot_and_its_price_kept() 
 
     documents(&app, &["dnb-vps-lot"]).await;
     assert_eq!(flagged(&app).await.depots, []);
-    let price: (i64, i64, Option<i64>) = sqlx::query_as(
-        "SELECT numerator, denominator, document_id FROM price \
-         JOIN security ON security.id = price.security_id \
-         WHERE security.name = 'Eksempel' AND price.date = '2025-12-31'",
-    )
-    .fetch_one(app.ledger.pool())
-    .await
-    .unwrap();
+    let price = every_price(&app.ledger)
+        .await
+        .into_iter()
+        .find(|price| price.name == "Eksempel" && price.day == "2025-12-31")
+        .map(|price| (price.price.0, price.price.1, price.document))
+        .unwrap();
     let statement = id_of(&app, &document_sample("dnb-vps-year-end")).await;
     assert_eq!(price, (5_500, 100, Some(statement)));
     app.ledger.close().await.unwrap();

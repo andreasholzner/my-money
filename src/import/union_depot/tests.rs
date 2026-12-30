@@ -4,6 +4,7 @@
 //! and no cash account beside it.
 
 use crate::history::{Account, Category, History, Leg, Security, Trade, TradeKind, Transaction};
+use crate::price::tests::every_price;
 use crate::test_app::*;
 use my_money_types::{
     Categorized, DepotMismatch, FlaggedStatements, Mismatched, Money, TransactionPage,
@@ -218,13 +219,20 @@ async fn the_historys_fund_gets_its_isin_and_the_prices_of_the_statement() {
         [("Beispiel Global".into(), Some("DE0000000011".into()))]
     );
     // The price of the sale on its day, and of the Depotauszug.
-    let prices: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT security.name, price.date, numerator, denominator, document_id FROM price \
-         JOIN security ON security.id = price.security_id ORDER BY price.date",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
+    let prices: Vec<(String, String, i64, i64, i64)> = every_price(&app.ledger)
+        .await
+        .into_iter()
+        .map(|price| {
+            let (numerator, denominator) = price.price;
+            (
+                price.name,
+                price.day,
+                numerator,
+                denominator,
+                price.document.unwrap(),
+            )
+        })
+        .collect();
     let statement = id_of(&app, &document_sample("union-year-end-fee")).await;
     assert_eq!(
         prices,

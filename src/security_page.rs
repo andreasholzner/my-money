@@ -9,11 +9,11 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{PriceEntry, PriceProblem, SecurityPage, SecurityPrice};
-use time::{Date, macros::format_description};
+use my_money_types::{PriceEntry, SecurityPage, SecurityPrice};
+use time::macros::format_description;
 
 use crate::ledger::Ledger;
-use crate::price::{self, Need};
+use crate::price::{self, Need, Refused};
 
 const DAY_FORMAT: &[time::format_description::FormatItem<'static>] =
     format_description!("[year]-[month]-[day]");
@@ -67,40 +67,11 @@ pub async fn enter(
     Path((security_id, day)): Path<(i64, String)>,
     Json(entry): Json<PriceEntry>,
 ) -> Response {
-    let problem = if entry.numerator <= 0 || entry.denominator <= 0 {
-        Some(PriceProblem::NotPositive)
-    } else if !is_a_day_up_to(&day, ledger.today()) {
-        Some(PriceProblem::NoDay)
-    } else {
-        None
-    };
-    let entered = async {
-        if !exists(&ledger, security_id).await? {
-            return Ok(false);
-        }
-        if problem.is_none() {
-            sqlx::query(
-                "INSERT INTO entered_price (security_id, date, numerator, denominator) \
-                 VALUES (?, ?, ?, ?) \
-                 ON CONFLICT (security_id, date) DO UPDATE SET \
-                     numerator = excluded.numerator, denominator = excluded.denominator",
-            )
-            .bind(security_id)
-            .bind(&day)
-            .bind(entry.numerator)
-            .bind(entry.denominator)
-            .execute(ledger.pool())
-            .await?;
-        }
-        anyhow::Ok(true)
-    };
-    match (entered.await, problem) {
-        (Ok(false), _) => StatusCode::NOT_FOUND.into_response(),
-        (Ok(true), Some(problem)) => {
-            (StatusCode::UNPROCESSABLE_ENTITY, Json(problem)).into_response()
-        }
-        (Ok(true), None) => StatusCode::NO_CONTENT.into_response(),
-        (Err(error), _) => {
+    let price = (entry.numerator, entry.denominator);
+    match price::enter(&ledger, security_id, &day, price).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(refused)) => refusal(refused),
+        Err(error) => {
             tracing::error!("Entering a price of the security {security_id} failed: {error:#}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
@@ -113,20 +84,9 @@ pub async fn remove(
     State(ledger): State<Ledger>,
     Path((security_id, day)): Path<(i64, String)>,
 ) -> Response {
-    let removed = async {
-        if !exists(&ledger, security_id).await? {
-            return Ok(false);
-        }
-        sqlx::query("DELETE FROM entered_price WHERE security_id = ? AND date = ?")
-            .bind(security_id)
-            .bind(&day)
-            .execute(ledger.pool())
-            .await?;
-        anyhow::Ok(true)
-    };
-    match removed.await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+    match price::remove_entered(&ledger, security_id, &day).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(refused)) => refusal(refused),
         Err(error) => {
             tracing::error!("Removing a price of the security {security_id} failed: {error:#}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -134,17 +94,15 @@ pub async fn remove(
     }
 }
 
-/// Whether the security `security_id` is one.
-async fn exists(ledger: &Ledger, security_id: i64) -> sqlx::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM security WHERE id = ?)")
-        .bind(security_id)
-        .fetch_one(ledger.pool())
-        .await
-}
-
-/// Whether `day` is a day written `YYYY-MM-DD`, `today` or before.
-fn is_a_day_up_to(day: &str, today: Date) -> bool {
-    Date::parse(day, DAY_FORMAT).is_ok_and(|day| day <= today)
+/// The answer to a price `refused`: 404 for no such security, else 422
+/// with why.
+fn refusal(refused: Refused) -> Response {
+    match refused {
+        Refused::NoSecurity => StatusCode::NOT_FOUND.into_response(),
+        Refused::Problem(problem) => {
+            (StatusCode::UNPROCESSABLE_ENTITY, Json(problem)).into_response()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -309,14 +267,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_price_is_kept_that_is_none_above_zero_or_not_of_a_day_up_to_today() {
+    async fn a_price_refused_is_answered_with_why() {
         let (app, id) = app().await;
 
         for (day, price, problem) in [
             ("2025-03-31", (0, 100), PriceProblem::NotPositive),
-            ("2025-03-31", (5, 0), PriceProblem::NotPositive),
-            ("2025-02-30", (5, 1), PriceProblem::NoDay),
-            ("31.03.2025", (5, 1), PriceProblem::NoDay),
             ("2026-12-31", (5, 1), PriceProblem::NoDay),
         ] {
             let entry = json!({ "numerator": price.0, "denominator": price.1 });
