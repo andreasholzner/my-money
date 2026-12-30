@@ -24,6 +24,12 @@ use crate::ledger::Ledger;
 /// from the taxes withheld.
 const FEES: &str = "Bankgebühren";
 
+/// Whether the category of German name `name` is that of the bank's fees,
+/// which a sale of KMyMoney's brings less of.
+pub(crate) fn is_fee(name: &str) -> bool {
+    name == FEES
+}
+
 /// One change to a security's units in a depot, in the order they
 /// happened.
 #[derive(Debug, Clone, PartialEq)]
@@ -181,6 +187,84 @@ pub struct Held {
 /// the order they are booked, by depot and security name; as [`on`] counts
 /// them.
 pub async fn changes(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<(Held, Vec<Change>)>> {
+    let (traded, statements) = read(ledger).await?;
+    Ok(of_each(&traded)
+        .filter_map(|of_one| {
+            let until: Vec<&Traded> = of_one.iter().filter(|trade| *trade.day <= *day).collect();
+            (!until.is_empty()).then(|| (held(of_one), merged(&until, &statements)))
+        })
+        .collect())
+}
+
+/// What a depot holds of a security at the end of a day one of its trades
+/// is on, as [`on`] gives it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Day {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// What the depot holds of it then, and the gains realized so far.
+    pub position: Position,
+    /// The trades of the security on the depot that day, in the order they
+    /// were booked, each with its money as the holdings count it
+    /// ([`Change::money`]).
+    pub trades: Vec<(i64, i64)>,
+    /// Whether a month of Minveo's that does not add up (US-82) is under
+    /// way at the end of the day, some of its trades still to come: its
+    /// trades so far count as one, and its money as gained or lost until
+    /// its units come.
+    pub month_open: bool,
+}
+
+/// Each security of each depot, by depot and security name, as it stands
+/// at the end of each day one of its trades is on, in order.
+pub async fn days(ledger: &Ledger) -> anyhow::Result<Vec<(Held, Vec<Day>)>> {
+    let (traded, statements) = read(ledger).await?;
+    Ok(of_each(&traded)
+        .map(|of_one| {
+            // Each month that does not add up, from its first trade's day to
+            // its last's.
+            let mut months: BTreeMap<String, (&str, &str)> = BTreeMap::new();
+            let of_depot: Vec<&Statement> = statements
+                .iter()
+                .filter(|statement| statement.depot == of_one[0].depot_id)
+                .collect();
+            for trade in of_one.iter().filter(|trade| trade.merged()) {
+                let day = trade.day.as_str();
+                let span = months.entry(trade.month(&of_depot)).or_insert((day, day));
+                span.0 = span.0.min(day);
+                span.1 = span.1.max(day);
+            }
+            let days: std::collections::BTreeSet<&str> =
+                of_one.iter().map(|trade| trade.day.as_str()).collect();
+            let days = days
+                .into_iter()
+                .map(|day| {
+                    let until: Vec<&Traded> =
+                        of_one.iter().filter(|trade| *trade.day <= *day).collect();
+                    let mut trades: Vec<(i64, i64)> = of_one
+                        .iter()
+                        .filter(|trade| trade.day == day)
+                        .map(|trade| (trade.id, trade.change().money))
+                        .collect();
+                    trades.sort();
+                    Day {
+                        day: day.to_owned(),
+                        position: fifo(&merged(&until, &statements)),
+                        trades,
+                        month_open: months
+                            .values()
+                            .any(|&(first, last)| first <= day && day < last),
+                    }
+                })
+                .collect();
+            (held(of_one), days)
+        })
+        .collect())
+}
+
+/// Every trade moving units, by depot and security name, and the
+/// statements of the depots' cash accounts.
+async fn read(ledger: &Ledger) -> anyhow::Result<(Vec<Traded>, Vec<Statement>)> {
     let traded: Vec<Traded> = sqlx::query_as(
         "SELECT trade.id, txn.date AS day, depot.id AS depot_id, depot.name AS depot, \
                 depot.currency AS depot_currency, \
@@ -201,11 +285,10 @@ pub async fn changes(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<(Held, Ve
          FROM trade JOIN txn ON txn.id = trade.txn_id \
          JOIN account AS depot ON depot.id = trade.depot_id \
          JOIN security ON security.id = trade.security_id \
-         WHERE trade.kind <> 'dividend' AND txn.date <= ? \
+         WHERE trade.kind <> 'dividend' \
          ORDER BY depot.name, depot.id, security.name, security.id",
     )
     .bind(FEES)
-    .bind(day)
     .fetch_all(ledger.pool())
     .await?;
     let statements: Vec<Statement> = sqlx::query_as(
@@ -217,59 +300,66 @@ pub async fn changes(ledger: &Ledger, day: &str) -> anyhow::Result<Vec<(Held, Ve
     )
     .fetch_all(ledger.pool())
     .await?;
-    let mut holdings: Vec<(Held, Vec<Change>)> = Vec::new();
-    for of_one in traded.chunk_by(|a, b| (a.depot_id, a.security_id) == (b.depot_id, b.security_id))
-    {
-        let mut changes: Vec<(i64, Change)> = Vec::new();
-        // A month of Minveo's that does not add up: its trades without
-        // units and its correction, by the statement of the cash account
-        // they are of.
-        let of_depot: Vec<&Statement> = statements
-            .iter()
-            .filter(|statement| statement.depot == of_one[0].depot_id)
-            .collect();
-        let mut months: BTreeMap<String, (i64, Change)> = BTreeMap::new();
-        for trade in of_one {
-            let change = trade.change();
-            if !matches!(trade.units_from.as_str(), "unknown" | "adjustment") {
-                changes.push((trade.id, change));
-                continue;
-            }
-            let (id, month) = months.entry(trade.month(&of_depot)).or_insert_with(|| {
-                (
-                    trade.id,
-                    Change {
-                        units: 0,
-                        money: 0,
-                        worked_out: true,
-                        trade: None,
-                        ..change.clone()
-                    },
-                )
-            });
-            *id = (*id).max(trade.id);
-            month.day = month.day.clone().max(change.day);
-            month.units += change.units;
-            month.money += change.money;
-        }
-        changes.extend(months.into_values());
-        changes.sort_by(|(a_id, a), (b_id, b)| {
-            (&a.day, a.units < 0, a_id).cmp(&(&b.day, b.units < 0, b_id))
-        });
-        let changes: Vec<Change> = changes.into_iter().map(|(_, change)| change).collect();
-        let first = &of_one[0];
-        holdings.push((
-            Held {
-                depot_id: first.depot_id,
-                depot: first.depot.clone(),
-                security_id: first.security_id,
-                security: first.security.clone(),
-                currency: first.depot_currency.clone(),
-            },
-            changes,
-        ));
+    Ok((traded, statements))
+}
+
+/// `traded`, of each security of each depot apart.
+fn of_each(traded: &[Traded]) -> impl Iterator<Item = &[Traded]> {
+    traded.chunk_by(|a, b| (a.depot_id, a.security_id) == (b.depot_id, b.security_id))
+}
+
+/// The security and depot of `of_one`, trades of one security in one
+/// depot.
+fn held(of_one: &[Traded]) -> Held {
+    let first = &of_one[0];
+    Held {
+        depot_id: first.depot_id,
+        depot: first.depot.clone(),
+        security_id: first.security_id,
+        security: first.security.clone(),
+        currency: first.depot_currency.clone(),
     }
-    Ok(holdings)
+}
+
+/// The changes `of_one`, trades of one security in one depot, make, in the
+/// order they are booked: in a month of Minveo's that does not add up, its
+/// trades without units and its correction, by the statement of the cash
+/// account they are of, as one.
+fn merged(of_one: &[&Traded], statements: &[Statement]) -> Vec<Change> {
+    let mut changes: Vec<(i64, Change)> = Vec::new();
+    let of_depot: Vec<&Statement> = statements
+        .iter()
+        .filter(|statement| statement.depot == of_one[0].depot_id)
+        .collect();
+    let mut months: BTreeMap<String, (i64, Change)> = BTreeMap::new();
+    for trade in of_one {
+        let change = trade.change();
+        if !trade.merged() {
+            changes.push((trade.id, change));
+            continue;
+        }
+        let (id, month) = months.entry(trade.month(&of_depot)).or_insert_with(|| {
+            (
+                trade.id,
+                Change {
+                    units: 0,
+                    money: 0,
+                    worked_out: true,
+                    trade: None,
+                    ..change.clone()
+                },
+            )
+        });
+        *id = (*id).max(trade.id);
+        month.day = month.day.clone().max(change.day);
+        month.units += change.units;
+        month.money += change.money;
+    }
+    changes.extend(months.into_values());
+    changes.sort_by(|(a_id, a), (b_id, b)| {
+        (&a.day, a.units < 0, a_id).cmp(&(&b.day, b.units < 0, b_id))
+    });
+    changes.into_iter().map(|(_, change)| change).collect()
 }
 
 /// A trade as the holdings need it: with the spending and the money on
@@ -305,6 +395,13 @@ struct Statement {
 }
 
 impl Traded {
+    /// Whether it counts as one with the other trades of its month, a
+    /// month of Minveo's that does not add up: a trade without units, or
+    /// the month's correction (US-82).
+    fn merged(&self) -> bool {
+        matches!(self.units_from.as_str(), "unknown" | "adjustment")
+    }
+
     /// The month of Minveo's that does not add up that it is of, if it is
     /// a trade without units or a correction (US-82), as Minveo's import
     /// counts it: the first statement ending on or after its value day,
@@ -814,6 +911,44 @@ mod from_the_ledger {
         let june = on(&app.ledger, "2025-06-30").await.unwrap();
 
         assert_eq!(figures(&june), vec![("Fonds A", 12 * UNIT, 140_00, 0)]);
+    }
+
+    #[tokio::test]
+    async fn day_by_day_each_security_is_as_it_stands_at_the_end_of_each_day_of_its_trades() {
+        let app = crate::test_app::app(&History {
+            transactions: vec![],
+            ..history()
+        })
+        .await;
+        statement(&app, "2025-04-01", "2025-04-30").await;
+        statement(&app, "2025-06-01", "2025-06-30").await;
+        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "notice").await;
+        minveo(&app, "2025-04-10", "buy", 0, 5_00, "unknown").await;
+        minveo(&app, "2025-05-31", "add", 2 * UNIT, 0, "adjustment").await;
+        minveo(&app, "2025-06-10", "buy", 0, 40_00, "unknown").await;
+
+        let days = days(&app.ledger).await.unwrap();
+
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].0.security, "Fonds A");
+        let mut seen = Vec::new();
+        for day in &days[0].1 {
+            let on = on(&app.ledger, &day.day).await.unwrap();
+            assert_eq!(day.position, on[0].position, "{}", day.day);
+            seen.push((
+                day.day.as_str(),
+                day.trades.iter().map(|(_, money)| *money).collect(),
+                day.month_open,
+            ));
+        }
+        assert_eq!(
+            seen,
+            vec![
+                ("2025-04-10", vec![100_00, 5_00], false),
+                ("2025-05-31", vec![0], true),
+                ("2025-06-10", vec![40_00], false),
+            ]
+        );
     }
 
     #[tokio::test]

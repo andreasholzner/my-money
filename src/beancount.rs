@@ -9,11 +9,15 @@
 //! day, through [`IN_TRANSIT`] and tied by a link; so is one whose other
 //! leg is not imported yet, waiting there. A transfer between currencies
 //! carries both amounts as the statements print them, the one as the
-//! other's total price: no amount is converted. Securities are only money
-//! paid and received, booked to the depot (US-69 adds holdings). The
-//! closing balance of every reconciled statement is a balance assertion,
-//! and each statement and bank document is attached to its account by its
-//! path under [`ARCHIVE_FOLDER`], beside the file.
+//! other's total price: no amount is converted. Each depot holds its
+//! securities (US-69), each a commodity by its ISIN with its name, in lots
+//! booked first in, first out exactly as the app's holdings are (US-57):
+//! the charges the holdings count in a trade's money are not spending
+//! here, and a sale's gain is income in [`GAINS`]. Every price the app
+//! keeps is a price of the file. The closing balance of every reconciled
+//! statement is a balance assertion, and each statement and bank document
+//! is attached to its account by its path under [`ARCHIVE_FOLDER`], beside
+//! the file.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -21,6 +25,7 @@ use my_money_types::{Kind, StatementImport};
 use time::{Date, macros::format_description};
 
 use crate::history::LAST_DAY;
+use crate::holdings;
 use crate::ledger::Ledger;
 
 /// Where the file looks for the documents, relative to itself: the backup
@@ -46,6 +51,8 @@ const OPENING: &str = "Eigenkapital:Anfangssalden";
 /// The other side of a difference between statements the owner accepted
 /// (US-34), and of the bookings of a statement missing (US-82).
 const ACCEPTED: &str = "Eigenkapital:Abweichungen";
+/// The gains realized by selling securities, less the losses (US-69).
+const GAINS: &str = "Einnahmen:Realisierte-Gewinne";
 
 /// The ledger as a beancount file, of one state of it.
 pub async fn export(ledger: &Ledger) -> anyhow::Result<String> {
@@ -100,9 +107,11 @@ struct SplitRow {
     currency: String,
 }
 
-/// Money paid for a security or received for it, in a depot.
+/// A security bought, sold, added or removed in a depot, with the money
+/// paid for it or received.
 #[derive(sqlx::FromRow)]
 struct TradeRow {
+    id: i64,
     txn_id: i64,
     depot_id: i64,
     amount: i64,
@@ -126,6 +135,15 @@ struct Attached {
     path: String,
 }
 
+/// A security, as far as the file goes.
+#[derive(sqlx::FromRow)]
+struct SecurityRow {
+    id: i64,
+    name: String,
+    isin: Option<String>,
+    symbol: Option<String>,
+}
+
 /// What the file is made of.
 struct Data {
     accounts: Vec<Account>,
@@ -134,6 +152,15 @@ struct Data {
     legs: Vec<LegRow>,
     splits: Vec<SplitRow>,
     trades: Vec<TradeRow>,
+    securities: Vec<SecurityRow>,
+    /// Every price the app keeps, by security.
+    prices: Vec<(i64, Vec<crate::online_price::Price>)>,
+    /// The exchange rates the app keeps (US-45): NOK for one unit of a
+    /// currency on a day, as a fraction, by currency and day.
+    rates: HashMap<(String, String), (i128, i128)>,
+    /// Each security of each depot, day by day as the holdings count it
+    /// (US-57).
+    holdings: Vec<(holdings::Held, Vec<holdings::Day>)>,
     statements: Vec<Statement>,
     documents: Vec<Attached>,
     /// The day the ledger was made: when an account nothing is booked on
@@ -175,11 +202,31 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
     .fetch_all(pool)
     .await?;
     let trades = sqlx::query_as(
-        "SELECT txn_id, depot_id, amount, currency FROM trade \
+        "SELECT id, txn_id, depot_id, amount, currency FROM trade \
          WHERE kind <> 'dividend' ORDER BY txn_id, id",
     )
     .fetch_all(pool)
     .await?;
+    let securities: Vec<SecurityRow> =
+        sqlx::query_as("SELECT id, name, isin, symbol FROM security ORDER BY id")
+            .fetch_all(pool)
+            .await?;
+    let mut prices = Vec::new();
+    for security in &securities {
+        prices.push((
+            security.id,
+            crate::online_price::kept(ledger, security.id).await?,
+        ));
+    }
+    let holdings = holdings::days(ledger).await?;
+    let kept: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT currency, day, nok_per_unit FROM exchange_rate")
+            .fetch_all(pool)
+            .await?;
+    let rates = kept
+        .into_iter()
+        .filter_map(|(currency, day, rate)| Some(((currency, day), decimal_fraction(&rate)?)))
+        .collect();
 
     let filed = crate::archive::filed(ledger).await?;
     let imported: Vec<(i64, i64)> =
@@ -227,20 +274,58 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
         legs,
         splits,
         trades,
+        securities,
+        prices,
+        rates,
+        holdings,
         statements,
         documents,
         created: ledger.created_at().date().to_string(),
     })
 }
 
+impl Data {
+    /// NOK for one unit of `currency` on `day`, as a fraction, if the app
+    /// keeps the rate.
+    fn rate(&self, currency: &str, day: &str) -> Option<(i128, i128)> {
+        if currency == "NOK" {
+            return Some((1, 1));
+        }
+        self.rates
+            .get(&(currency.to_owned(), day.to_owned()))
+            .copied()
+    }
+}
+
+/// A positive decimal as Norges Bank writes a rate, `12.0205`, as a
+/// fraction.
+fn decimal_fraction(decimal: &str) -> Option<(i128, i128)> {
+    let (whole, part) = decimal.split_once('.').unwrap_or((decimal, ""));
+    let digits: i128 = format!("{whole}{part}").parse().ok()?;
+    let denominator = 10i128.checked_pow(u32::try_from(part.len()).ok()?)?;
+    (digits > 0).then_some((digits, denominator))
+}
+
 /// One line of a transaction: `amount` minor units of `currency` on
-/// `account`, with its total `price` in another currency, if any.
+/// `account`, with its total `price` in another currency, if any; or units
+/// of a security held at cost, `amount` of `currency` being their cost.
 #[derive(Clone)]
 struct Posting {
     account: String,
     amount: i64,
     currency: String,
     price: Option<(i64, String)>,
+    held: Option<Held>,
+}
+
+/// Units of a security in a lot of a depot, added or taken out.
+#[derive(Clone)]
+struct Held {
+    /// Millionths of a unit.
+    units: i64,
+    commodity: String,
+    /// The lot, as beancount writes it between braces.
+    lot: String,
 }
 
 impl Posting {
@@ -251,6 +336,15 @@ impl Posting {
             amount,
             currency: currency.into(),
             price: None,
+            held: None,
+        }
+    }
+
+    /// The units `held` on `account`, at a `cost` of `currency`.
+    fn held(account: &str, held: Held, cost: i64, currency: &str) -> Posting {
+        Posting {
+            held: Some(held),
+            ..Posting::new(account, cost, currency)
         }
     }
 
@@ -269,9 +363,11 @@ impl Posting {
 /// transactions, as beancount checks it, an account closed last.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Directive {
+    Commodity,
     Open,
     Balance,
     Transaction,
+    Price,
     Document,
     Close,
 }
@@ -337,12 +433,21 @@ impl File {
         text.push('\n');
         for posting in postings {
             self.uses(&posting.account, date);
-            text += &format!(
-                "  {}  {} {}",
-                posting.account,
-                decimal(posting.amount),
-                posting.currency
-            );
+            text += &match &posting.held {
+                Some(held) => format!(
+                    "  {}  {} {} {}",
+                    posting.account,
+                    units(held.units),
+                    held.commodity,
+                    held.lot
+                ),
+                None => format!(
+                    "  {}  {} {}",
+                    posting.account,
+                    decimal(posting.amount),
+                    posting.currency
+                ),
+            };
             if let Some((total, currency)) = &posting.price {
                 text += &format!(" @@ {} {currency}", decimal(*total));
             }
@@ -368,6 +473,45 @@ fn decimal(minor: i64) -> String {
     format!("{sign}{}.{:02}", minor / 100, minor % 100)
 }
 
+/// `millionths` of a unit as a decimal, without the zeros at its end.
+fn units(millionths: i64) -> String {
+    let sign = if millionths < 0 { "-" } else { "" };
+    let millionths = millionths.unsigned_abs();
+    let whole = millionths / 1_000_000;
+    let part = format!("{:06}", millionths % 1_000_000);
+    let part = part.trim_end_matches('0');
+    if part.is_empty() {
+        format!("{sign}{whole}")
+    } else {
+        format!("{sign}{whole}.{part}")
+    }
+}
+
+/// The price `numerator` / `denominator`, both positive, as a decimal:
+/// exact where it ends within twelve places, else rounded to them.
+fn fraction((numerator, denominator): (i128, i128)) -> String {
+    const PLACES: usize = 12;
+    let mut scaled = numerator / denominator;
+    let mut rest = numerator % denominator;
+    for _ in 0..PLACES {
+        rest *= 10;
+        scaled = scaled * 10 + rest / denominator;
+        rest %= denominator;
+    }
+    if rest * 2 >= denominator {
+        scaled += 1;
+    }
+    let scale = 10u128.pow(PLACES as u32);
+    let scaled = scaled.unsigned_abs();
+    let part = format!("{:012}", scaled % scale);
+    let part = part.trim_end_matches('0');
+    if part.is_empty() {
+        format!("{}", scaled / scale)
+    } else {
+        format!("{}.{part}", scaled / scale)
+    }
+}
+
 /// The day after `date`, `YYYY-MM-DD`.
 fn next_day(date: &str) -> anyhow::Result<String> {
     let format = format_description!("[year]-[month]-[day]");
@@ -381,7 +525,7 @@ fn next_day(date: &str) -> anyhow::Result<String> {
 /// The file of `data`; fails only on a day the ledger holds unreadably.
 fn render(data: &Data) -> anyhow::Result<String> {
     let mut names = Names::default();
-    for fixed in [UNCATEGORIZED, IN_TRANSIT, OPENING, ACCEPTED] {
+    for fixed in [UNCATEGORIZED, IN_TRANSIT, OPENING, ACCEPTED, GAINS] {
         names.reserve(fixed);
     }
 
@@ -423,8 +567,12 @@ fn render(data: &Data) -> anyhow::Result<String> {
     }
     let category_name = category_names(data, &mut names);
 
+    let commodity = commodity_names(data);
+    let booked = book(data, &account_name, &commodity);
+
     let mut file = File::default();
-    transactions(data, &account_name, &category_name, &mut file)?;
+    transactions(data, &account_name, &category_name, &booked, &mut file)?;
+    securities(data, &commodity, &booked, &mut file);
     balances(data, &account_name, &mut file)?;
     for document in &data.documents {
         let account = match document.account_id {
@@ -448,13 +596,19 @@ fn render(data: &Data) -> anyhow::Result<String> {
         .map(|entry| entry.date.clone())
         .min()
         .unwrap_or_else(|| data.created.clone());
-    let mut opened: BTreeMap<String, Option<&str>> = BTreeMap::new();
+    // An account in its currency; a depot, holding securities, booked
+    // first in, first out.
+    let mut opened: BTreeMap<String, String> = BTreeMap::new();
     for account in &data.accounts {
-        let currency = (!account.depot).then_some(account.currency.as_str());
-        opened.insert(account_name[&account.id].clone(), currency);
+        let constraint = if account.depot {
+            " \"FIFO\"".to_owned()
+        } else {
+            format!(" {}", account.currency)
+        };
+        opened.insert(account_name[&account.id].clone(), constraint);
     }
     for name in category_name.values().chain(file.used.keys()) {
-        opened.entry(name.clone()).or_insert(None);
+        opened.entry(name.clone()).or_default();
     }
     let closed: BTreeSet<&str> = data
         .accounts
@@ -462,17 +616,16 @@ fn render(data: &Data) -> anyhow::Result<String> {
         .filter(|account| account.closed)
         .map(|account| account_name[&account.id].as_str())
         .collect();
-    for (name, currency) in &opened {
+    for (name, constraint) in &opened {
         let (open, last) = file
             .used
             .get(name)
             .cloned()
             .unwrap_or_else(|| (first_day.clone(), first_day.clone()));
-        let currency = currency.map(|c| format!(" {c}")).unwrap_or_default();
         file.add(
             &open,
             Directive::Open,
-            format!("{open} open {name}{currency}\n"),
+            format!("{open} open {name}{constraint}\n"),
         );
         if closed.contains(name.as_str()) {
             let close = next_day(&last)?;
@@ -548,8 +701,14 @@ fn transactions(
     data: &Data,
     account_name: &HashMap<i64, String>,
     category_name: &HashMap<i64, String>,
+    booked: &Booked,
     file: &mut File,
 ) -> anyhow::Result<()> {
+    let fee = |category: i64| {
+        data.categories
+            .get(category)
+            .is_some_and(|category| holdings::is_fee(&category.name_de))
+    };
     let mut legs = by_transaction(&data.legs, |leg| leg.txn_id);
     let mut splits = by_transaction(&data.splits, |split| split.txn_id);
     let mut trades = by_transaction(&data.trades, |trade| trade.txn_id);
@@ -616,21 +775,38 @@ fn transactions(
             .first()
             .map_or(txn.date.as_str(), |leg| leg.date.as_str());
         let mut postings: Vec<Posting> = legs.iter().map(|leg| leg_posting(leg)).collect();
+        let mut charges: Vec<Charge> = Vec::new();
         for split in &splits {
+            charges.push(Charge {
+                at: postings.len(),
+                currency: split.currency.clone(),
+                spending: split.amount < 0,
+                fee: fee(split.category_id),
+            });
             postings.push(Posting::new(
                 &category_name[&split.category_id],
                 -split.amount,
                 &split.currency,
             ));
         }
+        let mut units_booked = false;
         for trade in &trades {
-            postings.push(Posting::new(
-                &account_name[&trade.depot_id],
-                trade.amount,
-                &trade.currency,
-            ));
+            match booked.trades.get(&trade.id) {
+                Some(held) => {
+                    postings.extend(held.iter().cloned());
+                    units_booked = true;
+                }
+                None => postings.push(Posting::new(
+                    &account_name[&trade.depot_id],
+                    trade.amount,
+                    &trade.currency,
+                )),
+            }
         }
-        postings.retain(|posting| posting.amount != 0);
+        if units_booked {
+            counted_in_trades(&mut postings, &charges);
+        }
+        postings.retain(|posting| posting.amount != 0 || posting.held.is_some());
         if postings.is_empty() {
             continue;
         }
@@ -673,6 +849,60 @@ fn transactions(
     Ok(())
 }
 
+/// A split's posting in a transaction, and what the holdings may count of
+/// it in a trade's money.
+struct Charge {
+    /// Where among the transaction's postings.
+    at: usize,
+    currency: String,
+    /// Money spent, not received.
+    spending: bool,
+    /// In the category of the bank's fees.
+    fee: bool,
+}
+
+/// Leaves out of `postings` the `charges` the holdings count in the cost of
+/// a trade's units or in what a sale brought (US-57), so they are not
+/// spending as well: in each currency the transaction does not balance in,
+/// the fees, else all spending, else all splits, whichever is what it is
+/// off by. KMyMoney books a trade's charges beside its value; the holdings
+/// count them in its money, as German tax does.
+fn counted_in_trades(postings: &mut Vec<Posting>, charges: &[Charge]) {
+    let mut off: BTreeMap<String, i64> = BTreeMap::new();
+    for posting in postings.iter() {
+        let (amount, currency) = posting.weight();
+        *off.entry(currency.to_owned()).or_default() += amount;
+    }
+    let mut counted: BTreeSet<usize> = BTreeSet::new();
+    for (currency, amount) in off {
+        if amount == 0 {
+            continue;
+        }
+        let of_currency = || charges.iter().filter(|charge| charge.currency == currency);
+        let kinds: [Vec<usize>; 3] = [
+            of_currency()
+                .filter(|charge| charge.fee && charge.spending)
+                .map(|charge| charge.at)
+                .collect(),
+            of_currency()
+                .filter(|charge| charge.spending)
+                .map(|charge| charge.at)
+                .collect(),
+            of_currency().map(|charge| charge.at).collect(),
+        ];
+        if let Some(kind) = kinds.into_iter().find(|kind| {
+            !kind.is_empty() && kind.iter().map(|&at| postings[at].amount).sum::<i64>() == amount
+        }) {
+            counted.extend(kind);
+        }
+    }
+    let mut at = 0;
+    postings.retain(|_| {
+        at += 1;
+        !counted.contains(&(at - 1))
+    });
+}
+
 /// Balances `postings` that are in two currencies, the one's against the
 /// other's, by giving the one posting in one of them the other's amount as
 /// its total price: as a transfer between currencies carries the amount
@@ -686,6 +916,9 @@ fn price_between_currencies(postings: &mut [Posting]) {
         postings: usize,
     }
     let mut by_currency: BTreeMap<String, Off> = BTreeMap::new();
+    if postings.iter().any(|posting| posting.held.is_some()) {
+        return;
+    }
     for posting in postings.iter() {
         let off = by_currency.entry(posting.currency.clone()).or_default();
         off.amount += posting.amount;
@@ -803,6 +1036,277 @@ fn accepted_difference(
     );
 }
 
+/// The securities' units in the depots, as the app's holdings count them
+/// first in, first out (US-57): each day one of a security's trades is on,
+/// its lots in the depot become what the app holds at the end of the day,
+/// so beancount's units and cost are the app's on every day.
+#[derive(Default)]
+struct Booked {
+    /// Of each trade, the postings in place of its money: those of the
+    /// lots changed and the gain realized on the day of its security, by
+    /// its last trade of the day; its money, on the depot until then, by
+    /// any other.
+    trades: HashMap<i64, Vec<Posting>>,
+    /// The first day each security is in a depot, by commodity.
+    first: HashMap<String, String>,
+}
+
+/// Each depot's lots of each security, day by day as the holdings have them
+/// ([`holdings::days`]). A lot is named by a label, so beancount takes
+/// exactly the lots the app does: one the app no longer has as it was is
+/// taken whole, and what is left of it, or a lot new that day, added; one
+/// added again keeps its label.
+fn book(
+    data: &Data,
+    account_name: &HashMap<i64, String>,
+    commodity: &HashMap<i64, String>,
+) -> Booked {
+    let mut booked = Booked::default();
+    for (held, days) in &data.holdings {
+        let depot = &account_name[&held.depot_id];
+        let code = &commodity[&held.security_id];
+        let currency = held.currency.as_str();
+        let added = |lot: &holdings::Lot, label: &str| {
+            let held = Held {
+                units: lot.units,
+                commodity: code.clone(),
+                lot: format!(
+                    "{{{{{} {currency}, {}, \"{label}\"}}}}",
+                    decimal(lot.cost),
+                    lot.day
+                ),
+            };
+            Posting::held(depot, held, lot.cost, currency)
+        };
+        let taken = |lot: &holdings::Lot, label: &str| {
+            let held = Held {
+                units: -lot.units,
+                commodity: code.clone(),
+                lot: format!("{{\"{label}\"}}"),
+            };
+            Posting::held(depot, held, -lot.cost, currency)
+        };
+
+        let mut lots: Vec<(holdings::Lot, String)> = Vec::new();
+        let mut gains = 0;
+        let mut labels = 0;
+        for day in days {
+            // The lots kept as they were, in order; the others taken whole.
+            let mut kept: Vec<Option<String>> = Vec::new();
+            let mut from = 0;
+            for lot in &day.position.lots {
+                let found = (from..lots.len()).find(|&at| lots[at].0 == *lot);
+                if let Some(at) = found {
+                    from = at + 1;
+                }
+                kept.push(found.map(|at| lots[at].1.clone()));
+            }
+            let mut postings = Vec::new();
+            let mut freed: Vec<(String, String)> = Vec::new();
+            for (lot, label) in &lots {
+                if !kept.contains(&Some(label.clone())) {
+                    postings.push(taken(lot, label));
+                    freed.push((lot.day.clone(), label.clone()));
+                }
+            }
+            let mut now = Vec::new();
+            for (lot, kept) in day.position.lots.iter().zip(kept) {
+                let label = kept.unwrap_or_else(|| {
+                    let label = match freed.iter().position(|(day, _)| *day == lot.day) {
+                        Some(at) => freed.remove(at).1,
+                        None => {
+                            labels += 1;
+                            format!("Los {labels}")
+                        }
+                    };
+                    postings.push(added(lot, &label));
+                    label
+                });
+                now.push((lot.clone(), label));
+            }
+            lots = now;
+            // The gains realized, but while a month of Minveo's that does
+            // not add up is under way: its money waits on the depot for
+            // its units (US-82).
+            let mut moved: i64 = postings.iter().map(|posting| posting.amount).sum();
+            if !day.month_open {
+                let gain = day.position.gains() - gains;
+                gains += gain;
+                if gain != 0 {
+                    postings.push(Posting::new(GAINS, -gain, currency));
+                }
+                moved -= gain;
+            }
+
+            let first = booked.first.entry(code.clone()).or_insert(day.day.clone());
+            if day.day < *first {
+                first.clone_from(&day.day);
+            }
+            // The day's money on the depot, each trade's but the last's,
+            // which moves it into lots and gains, or leaves it there.
+            let Some(((last, money), others)) = day.trades.split_last() else {
+                continue;
+            };
+            for &(trade, money) in others {
+                booked
+                    .trades
+                    .insert(trade, vec![Posting::new(depot, money, currency)]);
+            }
+            if money - moved != 0 {
+                postings.push(Posting::new(depot, money - moved, currency));
+            }
+            booked.trades.insert(*last, postings);
+        }
+    }
+    booked
+}
+
+/// Each security's commodity: its ISIN; else its symbol, if beancount
+/// takes it as one; else its name made into one. No two the same, nor one
+/// a currency of the ledger.
+fn commodity_names(data: &Data) -> HashMap<i64, String> {
+    let mut taken: BTreeSet<String> = data
+        .accounts
+        .iter()
+        .map(|account| account.currency.clone())
+        .collect();
+    let mut names = HashMap::new();
+    for security in &data.securities {
+        let base = [&security.isin, &security.symbol]
+            .into_iter()
+            .flatten()
+            .find(|code| is_commodity(code))
+            .cloned()
+            .unwrap_or_else(|| commodity_of(&security.name));
+        let mut name = base.clone();
+        let mut n = 1;
+        while taken.contains(&name) {
+            n += 1;
+            let suffix = format!("-{n}");
+            let keep = base.len().min(MAX_COMMODITY - suffix.len());
+            name = format!("{}{suffix}", &base[..keep]);
+        }
+        taken.insert(name.clone());
+        names.insert(security.id, name);
+    }
+    names
+}
+
+/// The longest commodity beancount takes.
+const MAX_COMMODITY: usize = 24;
+
+/// Whether beancount takes `code` as a commodity: capital letters and
+/// digits, `'._-` between them, starting with a letter.
+fn is_commodity(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    (2..=MAX_COMMODITY).contains(&bytes.len())
+        && bytes[0].is_ascii_uppercase()
+        && bytes[bytes.len() - 1].is_ascii_alphanumeric()
+        && !bytes[bytes.len() - 1].is_ascii_lowercase()
+        && bytes.iter().all(|&byte| {
+            byte.is_ascii_uppercase() || byte.is_ascii_digit() || b"'._-".contains(&byte)
+        })
+}
+
+/// `name` made into a commodity: its letters and digits in capitals, `-`
+/// between the words, cut to fit.
+fn commodity_of(name: &str) -> String {
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| word.to_ascii_uppercase())
+        .collect();
+    let mut code = words.join("-");
+    if !code.starts_with(|c: char| c.is_ascii_uppercase()) {
+        code.insert(0, 'X');
+    }
+    code.truncate(MAX_COMMODITY - 3);
+    let code = code.trim_end_matches('-').to_owned();
+    if code.len() < 2 {
+        format!("{code}X")
+    } else {
+        code
+    }
+}
+
+/// Each security as a commodity, with its name, from its first day in a
+/// depot or its first price; and every price the app keeps of it.
+fn securities(data: &Data, commodity: &HashMap<i64, String>, booked: &Booked, file: &mut File) {
+    let names: HashMap<i64, &str> = data
+        .securities
+        .iter()
+        .map(|security| (security.id, security.name.as_str()))
+        .collect();
+    let mut depot_currencies: HashMap<i64, BTreeSet<&str>> = HashMap::new();
+    for (held, _) in &data.holdings {
+        depot_currencies
+            .entry(held.security_id)
+            .or_default()
+            .insert(held.currency.as_str());
+    }
+    for (security, prices) in &data.prices {
+        let code = &commodity[security];
+        let first = [
+            booked.first.get(code).map(String::as_str),
+            prices.first().map(|price| price.day.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        let Some(first) = first else {
+            continue;
+        };
+        file.add(
+            first,
+            Directive::Commodity,
+            format!(
+                "{first} commodity {code}\n  name: {}\n",
+                quoted(names[security])
+            ),
+        );
+        for price in prices {
+            file.add(
+                &price.day,
+                Directive::Price,
+                format!(
+                    "{} price {code}  {} {}\n",
+                    price.day,
+                    fraction((price.price.0.into(), price.price.1.into())),
+                    price.currency
+                ),
+            );
+            // In the currency of a depot holding it, at the day's rates
+            // the app keeps, as it values the depot: beancount values a
+            // security only in the currency of its cost.
+            for currency in depot_currencies.get(security).into_iter().flatten() {
+                let kept = |other: &crate::online_price::Price| {
+                    other.day == price.day && other.currency == *currency
+                };
+                if price.currency == *currency || prices.iter().any(kept) {
+                    continue;
+                }
+                let (Some(from), Some(to)) = (
+                    data.rate(&price.currency, &price.day),
+                    data.rate(currency, &price.day),
+                ) else {
+                    continue;
+                };
+                let numerator = i128::from(price.price.0) * from.0 * to.1;
+                let denominator = i128::from(price.price.1) * from.1 * to.0;
+                file.add(
+                    &price.day,
+                    Directive::Price,
+                    format!(
+                        "{} price {code}  {} {currency}\n",
+                        price.day,
+                        fraction((numerator, denominator))
+                    ),
+                );
+            }
+        }
+    }
+}
+
 /// `name` as one part of a beancount account name: what beancount does not
 /// accept in one turned into `-`, the first letter upper case.
 fn component(name: &str) -> String {
@@ -896,7 +1400,9 @@ mod tests {
         use std::sync::Arc;
 
         use crate::exchange_rate::{ExchangeRates, tests::Bank};
-        use crate::history::{Account, Category, History, Leg, Split, Transaction};
+        use crate::history::{
+            Account, Category, History, Leg, Price, Security, Split, Trade, TradeKind, Transaction,
+        };
         use crate::test_app::{self, App, document_sample, sample};
 
         /// What beancount's own check says of the file `text`, put in a
@@ -1131,6 +1637,425 @@ mod tests {
                 text.contains("2025-02-01 balance Aktiva:DNB:DNB-brukskonto  33952.25 NOK\n"),
                 "{text}"
             );
+            app.ledger.close().await.unwrap();
+        }
+
+        /// Millionths of a unit of a security.
+        const UNIT: i64 = 1_000_000;
+
+        /// A trade of KMyMoney's between the giro account, at 0, and the
+        /// depot, at 1, with the money on the giro account and the splits
+        /// beside the trade's value.
+        fn traded(
+            date: &str,
+            security: usize,
+            kind: TradeKind,
+            units: i64,
+            (amount, currency): (i64, &str),
+            giro: i64,
+            splits: &[(usize, i64)],
+        ) -> Transaction {
+            Transaction {
+                date: date.into(),
+                payee: None,
+                legs: vec![Leg {
+                    account: 0,
+                    amount: giro,
+                    statement_text: None,
+                }],
+                splits: splits
+                    .iter()
+                    .map(|&(category, amount)| Split {
+                        category,
+                        amount,
+                        currency: currency.into(),
+                    })
+                    .collect(),
+                trades: vec![Trade {
+                    depot: 1,
+                    security,
+                    kind,
+                    units,
+                    amount,
+                    currency: currency.into(),
+                }],
+                opening: false,
+            }
+        }
+
+        /// A giro account and a depot at ING, in euros; a fund known by
+        /// its ISIN, bought twice, the first time with a load, and sold in
+        /// part with taxes and fees; and a fund in dollars known by its
+        /// name, bought with euros.
+        fn securities() -> History {
+            let account = |name: &str, depot: bool| Account {
+                currency: "EUR".into(),
+                depot,
+                ..test_app::account(name, "ING", None)
+            };
+            let category = |name: &str| Category {
+                name_de: name.into(),
+                name_no: name.into(),
+                parent: None,
+            };
+            History {
+                accounts: vec![account("Diba Giro", false), account("DiBa Depot", true)],
+                categories: vec![
+                    category("Ausgabeaufschlag"),
+                    category("Abgeltungssteuer"),
+                    category("Bankgebühren"),
+                ],
+                securities: vec![
+                    Security {
+                        name: "Fonds A".into(),
+                        symbol: Some("DE0001234567".into()),
+                        currency: "EUR".into(),
+                    },
+                    Security {
+                        name: "Fonds B (thesaurierend)".into(),
+                        symbol: None,
+                        currency: "USD".into(),
+                    },
+                ],
+                prices: vec![
+                    Price {
+                        security: 0,
+                        date: "2022-06-30".into(),
+                        currency: "EUR".into(),
+                        numerator: 31,
+                        denominator: 1,
+                    },
+                    Price {
+                        security: 1,
+                        date: "2022-06-30".into(),
+                        currency: "USD".into(),
+                        numerator: 70,
+                        denominator: 3,
+                    },
+                ],
+                transactions: vec![
+                    traded(
+                        "2020-01-10",
+                        0,
+                        TradeKind::Buy,
+                        10 * UNIT,
+                        (100_00, "EUR"),
+                        -105_00,
+                        &[(0, -5_00)],
+                    ),
+                    traded(
+                        "2021-01-10",
+                        0,
+                        TradeKind::Buy,
+                        10 * UNIT,
+                        (200_00, "EUR"),
+                        -200_00,
+                        &[],
+                    ),
+                    traded(
+                        "2021-03-01",
+                        1,
+                        TradeKind::Buy,
+                        5_500_000,
+                        (120_00, "USD"),
+                        -100_00,
+                        &[(0, -3_00)],
+                    ),
+                    traded(
+                        "2021-03-01",
+                        1,
+                        TradeKind::Buy,
+                        UNIT,
+                        (20_00, "USD"),
+                        -18_00,
+                        &[],
+                    ),
+                    traded(
+                        "2022-01-10",
+                        0,
+                        TradeKind::Sell,
+                        -15 * UNIT,
+                        (-450_00, "EUR"),
+                        440_10,
+                        &[(1, -5_00), (2, -4_90)],
+                    ),
+                ],
+            }
+        }
+
+        /// What beancount itself holds of each security in each account
+        /// at the end of each of `days`: `day account commodity units
+        /// cost`, units in millionths and cost in hundredths.
+        fn lots(app: &App, text: &str, days: &[String]) -> Vec<String> {
+            const SCRIPT: &str = r#"
+import sys
+from beancount import loader
+from beancount.core import data, inventory
+entries, errors, _ = loader.load_file(sys.argv[1])
+assert not errors, errors
+for day in sys.argv[2:]:
+    held = {}
+    for entry in entries:
+        if isinstance(entry, data.Transaction) and str(entry.date) <= day:
+            for posting in entry.postings:
+                if posting.cost is not None:
+                    held.setdefault(posting.account, inventory.Inventory()).add_position(posting)
+    for account, positions in sorted(held.items()):
+        for currency in sorted(positions.currencies()):
+            units = sum(p.units.number for p in positions if p.units.currency == currency)
+            cost = sum(p.units.number * p.cost.number for p in positions if p.units.currency == currency)
+            print(day, account, currency, round(units * 1000000), round(cost * 100))
+"#;
+            let folder = tempfile::tempdir().unwrap();
+            copy(
+                app.ledger.archive_dir(),
+                &folder.path().join(super::super::ARCHIVE_FOLDER),
+            );
+            let file = folder.path().join("ledger.beancount");
+            std::fs::write(&file, text).unwrap();
+            // The Python beancount is installed in, as bean-check names it.
+            let bean_check = String::from_utf8(
+                std::process::Command::new("sh")
+                    .args(["-c", "command -v bean-check"])
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .unwrap();
+            let first_line = std::fs::read_to_string(bean_check.trim())
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap()
+                .to_owned();
+            let python = first_line.trim_start_matches("#!").trim();
+            let output = std::process::Command::new(python)
+                .arg("-I")
+                .arg("-c")
+                .arg(SCRIPT)
+                .arg(&file)
+                .args(days)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+
+        /// What the app holds at the end of each of `days`, as [`lots`]
+        /// gives beancount's, the commodities by `commodity` of the
+        /// security's name.
+        async fn holdings(app: &App, days: &[String], commodity: &[(&str, &str)]) -> Vec<String> {
+            let mut lines = Vec::new();
+            for day in days {
+                for holding in crate::holdings::on(&app.ledger, day).await.unwrap() {
+                    if holding.position.lots.is_empty() {
+                        continue;
+                    }
+                    assert_eq!(holding.held.depot, "DiBa Depot");
+                    let code = commodity
+                        .iter()
+                        .find(|(name, _)| *name == holding.held.security)
+                        .unwrap()
+                        .1;
+                    lines.push(format!(
+                        "{day} Aktiva:ING:DiBa-Depot {code} {} {}",
+                        holding.position.units(),
+                        holding.position.cost()
+                    ));
+                }
+            }
+            lines.sort();
+            lines
+        }
+
+        #[tokio::test]
+        async fn a_depot_holds_its_securities_in_lots_first_in_first_out_as_the_app_does() {
+            let app = app(&securities()).await;
+            // The dollar at 10.00 kroner and the euro at 10.50 the day of
+            // the prices.
+            sqlx::query(
+                "INSERT INTO exchange_rate (currency, day, nok_per_unit, banking_day) \
+                 VALUES ('USD', '2022-06-30', '10.00', '2022-06-30'), \
+                        ('EUR', '2022-06-30', '10.50', '2022-06-30')",
+            )
+            .execute(app.ledger.pool())
+            .await
+            .unwrap();
+
+            let text = checked(&app).await;
+
+            // Each security a commodity, by its ISIN, else by its name.
+            assert!(
+                text.contains("2020-01-10 commodity DE0001234567\n  name: \"Fonds A\"\n"),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "2021-03-01 commodity FONDS-B-THESAURIEREND\n  name: \"Fonds B (thesaurierend)\"\n"
+                ),
+                "{text}"
+            );
+            assert!(
+                text.contains(" open Aktiva:ING:DiBa-Depot \"FIFO\"\n"),
+                "{text}"
+            );
+            // A buy's load is in its cost, not spending.
+            assert!(
+                text.contains(
+                    "  Aktiva:ING:Diba-Giro  -105.00 EUR\n  \
+                     Aktiva:ING:DiBa-Depot  10 DE0001234567 {{105.00 EUR, 2020-01-10, \"Los 1\"}}\n"
+                ),
+                "{text}"
+            );
+            // Bought in dollars with euros: at the euros paid. Two buys
+            // the same day: the units come with the last, the money of the
+            // first on the depot until then.
+            assert!(
+                text.contains(
+                    "  Aktiva:ING:Diba-Giro  -100.00 EUR\n  \
+                     Aktiva:ING:DiBa-Depot  100.00 EUR\n"
+                ),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "  Aktiva:ING:Diba-Giro  -18.00 EUR\n  \
+                     Aktiva:ING:DiBa-Depot  5.5 FONDS-B-THESAURIEREND {{100.00 EUR, 2021-03-01, \"Los 1\"}}\n  \
+                     Aktiva:ING:DiBa-Depot  1 FONDS-B-THESAURIEREND {{18.00 EUR, 2021-03-01, \"Los 2\"}}\n  \
+                     Aktiva:ING:DiBa-Depot  -100.00 EUR\n"
+                ),
+                "{text}"
+            );
+            // The sale takes the first lot whole and half the second, its
+            // fees in what it brought, its taxes spending, its gain income:
+            // 450.00 - 4.90 - 105.00 - 100.00.
+            assert!(
+                text.contains(
+                    "  Aktiva:ING:Diba-Giro  440.10 EUR\n  \
+                     Ausgaben:Abgeltungssteuer  5.00 EUR\n  \
+                     Aktiva:ING:DiBa-Depot  -10 DE0001234567 {\"Los 1\"}\n  \
+                     Aktiva:ING:DiBa-Depot  -10 DE0001234567 {\"Los 2\"}\n  \
+                     Aktiva:ING:DiBa-Depot  5 DE0001234567 {{100.00 EUR, 2021-01-10, \"Los 2\"}}\n  \
+                     Einnahmen:Realisierte-Gewinne  -240.10 EUR\n"
+                ),
+                "{text}"
+            );
+            assert!(!text.contains("  Ausgaben:Ausgabeaufschlag  "), "{text}");
+            assert!(!text.contains("  Ausgaben:Bankgebühren  "), "{text}");
+            // Every trade balances by itself.
+            assert!(!text.contains("  Ausgaben:Unkategorisiert  "), "{text}");
+            // Every price, exact or to twelve places.
+            assert!(
+                text.contains("2022-06-30 price DE0001234567  31 EUR\n"),
+                "{text}"
+            );
+            assert!(
+                text.contains("2022-06-30 price FONDS-B-THESAURIEREND  23.333333333333 USD\n"),
+                "{text}"
+            );
+            // And in the depot's currency, at the day's rates, so its
+            // value is had.
+            assert!(
+                text.contains("2022-06-30 price FONDS-B-THESAURIEREND  22.222222222222 EUR\n"),
+                "{text}"
+            );
+            assert_eq!(text.matches("price DE0001234567").count(), 1, "{text}");
+
+            // Beancount holds what the app does, on every day of a change.
+            let days: Vec<String> = ["2020-01-10", "2021-01-10", "2021-03-01", "2022-01-10"]
+                .map(String::from)
+                .to_vec();
+            let commodity = [
+                ("Fonds A", "DE0001234567"),
+                ("Fonds B (thesaurierend)", "FONDS-B-THESAURIEREND"),
+            ];
+            let mut beancount = lots(&app, &text, &days);
+            beancount.sort();
+            assert_eq!(beancount, holdings(&app, &days, &commodity).await);
+            app.ledger.close().await.unwrap();
+        }
+
+        /// Books a trade of Minveo's import of Fonds A on the depot, its
+        /// units from `units_from`, as Minveo's import does.
+        async fn minveo(app: &App, day: &str, kind: &str, units: i64, amount: i64, from: &str) {
+            let pool = app.ledger.pool();
+            let txn: i64 = sqlx::query_scalar("INSERT INTO txn (date) VALUES (?) RETURNING id")
+                .bind(day)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, currency, \
+                                    units_from) \
+                 SELECT ?, account.id, security.id, ?, ?, ?, 'EUR', ? FROM account, security \
+                 WHERE account.name = 'DiBa Depot' AND security.name = 'Fonds A'",
+            )
+            .bind(txn)
+            .bind(kind)
+            .bind(units)
+            .bind(amount)
+            .bind(from)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test]
+        async fn the_money_of_a_month_of_minveos_that_does_not_add_up_waits_on_the_depot_for_its_units()
+         {
+            let app = app(&securities()).await;
+            // March: 3 units more, for 50.00 paid less 20.00 received.
+            minveo(&app, "2025-03-10", "buy", 0, 50_00, "unknown").await;
+            minveo(&app, "2025-03-20", "sell", 0, -20_00, "unknown").await;
+            minveo(&app, "2025-03-31", "add", 3 * UNIT, 0, "adjustment").await;
+            // April: 5 units fewer, the rest of the second lot, for 80.00.
+            minveo(&app, "2025-04-15", "sell", 0, -80_00, "unknown").await;
+            minveo(&app, "2025-04-30", "remove", -5 * UNIT, 0, "adjustment").await;
+
+            let text = checked(&app).await;
+
+            // The money is on the depot until the month's units come.
+            assert!(
+                text.contains("2025-03-10 * \"\"\n  Aktiva:ING:DiBa-Depot  50.00 EUR\n"),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "2025-03-31 * \"\"\n  \
+                     Aktiva:ING:DiBa-Depot  3 DE0001234567 {{30.00 EUR, 2025-03-31, \"Los 3\"}}\n  \
+                     Aktiva:ING:DiBa-Depot  -30.00 EUR\n"
+                ),
+                "{text}"
+            );
+            // 80.00 received for units that cost 100.00.
+            assert!(
+                text.contains(
+                    "2025-04-30 * \"\"\n  \
+                     Aktiva:ING:DiBa-Depot  -5 DE0001234567 {\"Los 2\"}\n  \
+                     Einnahmen:Realisierte-Gewinne  20.00 EUR\n  \
+                     Aktiva:ING:DiBa-Depot  80.00 EUR\n"
+                ),
+                "{text}"
+            );
+
+            let days: Vec<String> = ["2025-03-15", "2025-03-31", "2025-04-20", "2025-04-30"]
+                .map(String::from)
+                .to_vec();
+            let commodity = [
+                ("Fonds A", "DE0001234567"),
+                ("Fonds B (thesaurierend)", "FONDS-B-THESAURIEREND"),
+            ];
+            let mut beancount = lots(&app, &text, &days);
+            beancount.sort();
+            assert_eq!(beancount, holdings(&app, &days, &commodity).await);
             app.ledger.close().await.unwrap();
         }
 

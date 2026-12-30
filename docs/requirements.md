@@ -107,7 +107,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-66](#us-66--log-in-with-a-passkey)                        | ⏳    | Log in with a passkey                        | [Platform](#platform)             |
 | [US-67](#us-67--richer-visualizations)                        | ⏳    | Richer visualizations                        | [Looking back](#looking-back)     |
 | [US-68](#us-68--budgets)                                      | ⏳    | Budgets                                      | [Looking back](#looking-back)     |
-| [US-69](#us-69--holdings-in-the-beancount-export)             | 📋    | Holdings in the beancount export             | [Securities](#securities)         |
+| [US-69](#us-69--holdings-in-the-beancount-export)             | 🚧    | Holdings in the beancount export             | [Securities](#securities)         |
 | [US-70](#us-70--overview-of-my-finances)                      | ✅    | Overview of my finances                      | [Looking back](#looking-back)     |
 | [US-71](#us-71--search-all-transactions)                      | ⏳    | Search all transactions                      | [Looking back](#looking-back)     |
 | [US-72](#us-72--menu-in-the-header)                           | ✅    | Menu in the header                           | [Platform](#platform)             |
@@ -1238,7 +1238,7 @@ Decided while building it, confirmed by the owner (2026-12-29): the depot or sec
 
 ### US-69 — Holdings in the beancount export
 
-**Planned 📋** — As the owner, I want my securities in the backup's beancount file with units, cost and prices, so fava shows holdings, value and gains without the app.
+**In progress 🚧** — As the owner, I want my securities in the backup's beancount file with units, cost and prices, so fava shows holdings, value and gains without the app.
 
 **Acceptance criteria:** checked by automated tests; the export opened in fava by the owner.
 - Each depot is an account of the beancount file booked first in, first out, holding its securities as commodities named by their ISIN, with the security's name as metadata.
@@ -1246,7 +1246,7 @@ Decided while building it, confirmed by the owner (2026-12-29): the depot or sec
 - Every price the app holds is a price entry of the file.
 - fava shows each depot's holdings, value and gains, and the file passes bean-check.
 
-**Notes:** Split off from US-9, which exports securities only as money paid and received (owner, 2026-12-18). Lots are booked first in, first out as in US-57; prices come from US-58–US-60.
+**Notes:** Split off from US-9, which exports securities only as money paid and received (owner, 2026-12-18). Lots are booked first in, first out as in US-57; prices come from US-58–US-60. Decided while building it, for the owner to confirm (2026-12-30): the gains realized go to one income account, Einnahmen:Realisierte-Gewinne, for all depots; each lot is named, Los 1, Los 2 and so on, so a sale takes exactly the lots the app takes, and a lot sold in part is taken whole and added again with what is left of it; the charges KMyMoney booked beside a trade, as an Ausgabeaufschlag or a sale's bank fees, are in its cost or in what the sale brought, as the app counts them, and no longer spending as well; a security without an ISIN is named by its symbol, else by its name in capitals; a price that does not end within twelve decimal places is rounded to them; in a month of Minveo's that does not add up, the money of its trades without units waits on the depot until the month's units come, and its gain is booked then; several trades of one security on one day bring their units with the last of them, the others' money on the depot until then; while such a month of a security is under way, the gain of any sale of it is booked at its end, its money on the depot until then; a security priced in another currency than its depot's also has each price in the depot's currency, at the day's rates the app keeps, as beancount values a security only in the currency of its cost. Run over the owner's KMyMoney file and the depot documents of Minveo, ING DiBa and DNB (2026-12-30): bean-check accepts the file; each depot's units and cost are the app's on each of the 788 days with a trade; the gains realized add up to the app's to the cent; no money is left on a depot.
 
 ### US-82 — Import Minveo statements
 
