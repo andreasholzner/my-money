@@ -5,12 +5,13 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
-use my_money_types::{DepotMismatch, Mismatched};
+use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 
 use super::{Booked, DepotImport, Filed};
 use crate::history::Account;
 use crate::import::depot_mismatch::Difference;
+use crate::ledger::Ledger;
 use crate::recognition::Bank;
 use crate::test_app::*;
 
@@ -78,6 +79,35 @@ impl<const VERSION: u8> DepotImport for Letters<VERSION> {
             }
         }
         Ok(booked)
+    }
+
+    /// The cash of each letter's account at two month ends, out of order.
+    async fn checks(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+        let letters: Vec<i64> = sqlx::query_scalar("SELECT id FROM document WHERE bank = 'DKB'")
+            .fetch_all(ledger.pool())
+            .await?;
+        Ok(letters
+            .into_iter()
+            .flat_map(|document| {
+                ["2025-03-31", "2025-02-28"].map(|day| DepotMismatch {
+                    document,
+                    day: day.into(),
+                    what: cash(),
+                })
+            })
+            .collect())
+    }
+}
+
+fn cash() -> Mismatched {
+    let nok = |amount| Money {
+        amount,
+        currency: "NOK".into(),
+    };
+    Mismatched::Cash {
+        account: "Kasse".into(),
+        printed: nok(1),
+        booked: nok(0),
     }
 }
 
@@ -175,4 +205,30 @@ async fn a_banks_mismatches_are_listed_anew_at_each_run_and_another_banks_run_le
     LISTING.set(false);
     super::run::<Letters<1>>(&app.ledger).await.unwrap();
     assert!(listed().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_banks_checks_are_listed_with_its_kept_mismatches_by_document_then_day() {
+    let app = with_letter(4).await;
+    let letter = id_of(&app, &another_bank_document(4)).await;
+    super::run::<Letters<1>>(&app.ledger).await.unwrap();
+
+    let listed = super::mismatches_of::<(Letters<1>,)>(&app.ledger)
+        .await
+        .unwrap();
+    let days: Vec<(i64, &str, bool)> = listed
+        .iter()
+        .map(|mismatch| {
+            let units = matches!(mismatch.what, Mismatched::Units { .. });
+            (mismatch.document, mismatch.day.as_str(), units)
+        })
+        .collect();
+    assert_eq!(
+        days,
+        [
+            (letter, "2025-01-31", true),
+            (letter, "2025-02-28", false),
+            (letter, "2025-03-31", false),
+        ]
+    );
 }

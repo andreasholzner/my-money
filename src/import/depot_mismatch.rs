@@ -1,9 +1,13 @@
 //! What a bank's documents of a depot say it holds that it does not (US-94,
-//! US-93, US-56): kept to be listed among the things to do, and worked out
-//! anew at each change by the import of that bank's documents.
+//! US-93, US-56): the units, kept to be listed among the things to do and
+//! worked out anew at each change by the import of that bank's documents;
+//! and the balance a document's cash is checked against when they are
+//! listed.
 
+use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 
+use crate::ledger::Ledger;
 use crate::recognition::Bank;
 
 /// A security's units a document says a depot holds on a day, and those
@@ -16,6 +20,50 @@ pub(super) struct Difference {
     pub day: String,
     pub printed: i64,
     pub held: i64,
+}
+
+/// The units listed from every bank's documents, as worked out at the last
+/// change.
+pub(super) async fn kept(ledger: &Ledger) -> sqlx::Result<Vec<DepotMismatch>> {
+    let units: Vec<(i64, String, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT document_id, account.name, security, day, printed, held \
+         FROM depot_mismatch JOIN account ON account.id = depot_id",
+    )
+    .fetch_all(ledger.pool())
+    .await?;
+    Ok(units
+        .into_iter()
+        .map(
+            |(document, depot, security, day, printed, held)| DepotMismatch {
+                document,
+                day,
+                what: Mismatched::Units {
+                    depot,
+                    security,
+                    printed,
+                    held,
+                },
+            },
+        )
+        .collect())
+}
+
+/// The balance of the account `account` at the end of `day`, in its
+/// currency: what a bank's document says its cash is checked against.
+pub(super) async fn balance(ledger: &Ledger, account: i64, day: &str) -> sqlx::Result<Money> {
+    let (currency, amount): (String, i64) = sqlx::query_as(
+        "SELECT account.currency, \
+                (SELECT coalesce(sum(leg.amount), 0) \
+                 FROM leg JOIN txn ON txn.id = leg.txn_id \
+                 WHERE leg.account_id = account.id \
+                   AND coalesce(leg.date, txn.date) <= ?) \
+         FROM account WHERE id = ?",
+    )
+    .bind(day)
+    .bind(account)
+    .fetch_one(ledger.pool())
+    .await?;
+    Ok(Money { amount, currency })
 }
 
 /// Takes out the differences listed from `bank`'s documents, before they

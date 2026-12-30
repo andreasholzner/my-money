@@ -10,7 +10,7 @@
 //! The units each statement carries over, holds at the end of its
 //! Abrechnung and in its Depotauszug are checked against the depot, and
 //! what differs is listed among the things to do, as is the cash account
-//! where it is not back at 0,00 ([`mismatches`]). The Depotauszug's prices
+//! where it is not back at 0,00. The Depotauszug's prices
 //! are kept as the funds' prices on its day.
 //!
 //! All of it is worked out anew at each change, from the statements in the
@@ -24,7 +24,7 @@ use sqlx::SqliteConnection;
 
 use super::depot_booking::{self, DepotBooking, Importer, Made, Trade, UnitsFrom};
 use super::depot_import::{Booked, DepotImport, Filed};
-use super::depot_mismatch::{Listed, Statement};
+use super::depot_mismatch::{self, Listed, Statement};
 use super::securities;
 use super::union_statements::{self, Booking, Fact, READER};
 use crate::archive;
@@ -125,6 +125,10 @@ impl DepotImport for Union {
 
     async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Booked> {
         book(tx, filed).await
+    }
+
+    async fn checks(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+        unsettled(ledger).await
     }
 }
 
@@ -416,7 +420,7 @@ async fn cash_account(
 
 /// The UnionDepots' cash accounts that are not back at 0,00 at the end of
 /// an Abrechnung from 2025 on, by statement.
-pub(super) async fn mismatches(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+async fn unsettled(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
     let placed = archive::filed(ledger).await?;
     let filed: HashMap<i64, i64> = placed
         .iter()
@@ -437,22 +441,19 @@ pub(super) async fn mismatches(ledger: &Ledger) -> anyhow::Result<Vec<DepotMisma
         let Some(&depot) = filed.get(&document) else {
             continue;
         };
-        let cash: Option<(String, String, i64)> = sqlx::query_as(
-            "SELECT cash.name, cash.currency, \
-                    (SELECT coalesce(sum(leg.amount), 0) \
-                     FROM leg JOIN txn ON txn.id = leg.txn_id \
-                     WHERE leg.account_id = cash.id AND coalesce(leg.date, txn.date) <= ?) \
+        let cash: Option<(i64, String)> = sqlx::query_as(
+            "SELECT cash.id, cash.name \
              FROM account AS depot JOIN account AS cash ON cash.id = depot.cash_account_id \
              WHERE depot.id = ?",
         )
-        .bind(&day)
         .bind(depot)
         .fetch_optional(ledger.pool())
         .await?;
-        let Some((account, currency, booked)) = cash else {
+        let Some((cash, account)) = cash else {
             continue;
         };
-        if booked != 0 {
+        let booked = depot_mismatch::balance(ledger, cash, &day).await?;
+        if booked.amount != 0 {
             found.push(DepotMismatch {
                 document,
                 day,
@@ -460,12 +461,9 @@ pub(super) async fn mismatches(ledger: &Ledger) -> anyhow::Result<Vec<DepotMisma
                     account,
                     printed: Money {
                         amount: 0,
-                        currency: currency.clone(),
+                        currency: booked.currency.clone(),
                     },
-                    booked: Money {
-                        amount: booked,
-                        currency,
-                    },
+                    booked,
                 },
             });
         }

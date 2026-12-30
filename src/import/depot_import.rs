@@ -14,6 +14,7 @@
 
 use std::collections::HashSet;
 
+use my_money_types::DepotMismatch;
 use sqlx::SqliteConnection;
 
 use super::depot::Minveo;
@@ -58,6 +59,14 @@ pub(super) trait DepotImport: 'static {
     /// what it booked before; and gives the prices they print and what
     /// they say the depots do not hold.
     async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Booked>;
+
+    /// The depot mismatches worked out when they are listed, of what is
+    /// booked after the import, as transfers and holdings are: none by
+    /// default.
+    async fn checks(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+        let _ = ledger;
+        Ok(Vec::new())
+    }
 }
 
 /// A document a depot import reads, and the account it is filed under.
@@ -82,6 +91,7 @@ pub(super) struct Booked {
 /// The depot imports, run one after the other.
 trait DepotImports {
     async fn run(ledger: &Ledger) -> anyhow::Result<Vec<Printed>>;
+    async fn checks(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>>;
 }
 
 macro_rules! depot_imports {
@@ -91,6 +101,12 @@ macro_rules! depot_imports {
                 let mut printed = Vec::new();
                 $(printed.extend(run::<$import>(ledger).await?);)+
                 Ok(printed)
+            }
+
+            async fn checks(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+                let mut found = Vec::new();
+                $(found.extend($import::checks(ledger).await?);)+
+                Ok(found)
             }
         }
     };
@@ -109,6 +125,27 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<()> {
     let printed = Every::run(ledger).await?;
     crate::price::replace_printed(ledger, &printed).await?;
     Ok(())
+}
+
+/// What the documents of the depots say that the ledger does not hold, by
+/// document, then day: the depot mismatches kept at the last change, and
+/// those each depot import works out now.
+pub(super) async fn mismatches(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+    mismatches_of::<Every>(ledger).await
+}
+
+/// [`mismatches`], of the depot imports `I`; of the documents filed only.
+async fn mismatches_of<I: DepotImports>(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+    let mut found = depot_mismatch::kept(ledger).await?;
+    found.extend(I::checks(ledger).await?);
+    let filed: HashSet<i64> = archive::filed(ledger)
+        .await?
+        .iter()
+        .map(|placed| placed.document.id)
+        .collect();
+    found.retain(|mismatch| filed.contains(&mismatch.document));
+    found.sort_by(|a, b| a.document.cmp(&b.document).then(a.day.cmp(&b.day)));
+    Ok(found)
 }
 
 /// Runs the depot import `I`: reads its documents not read yet, then, in

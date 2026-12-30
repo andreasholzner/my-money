@@ -17,7 +17,7 @@
 //!
 //! What the receipts, VPS's notices and year-end statements and the ASK's
 //! reports say the depot holds is checked against it, and what the reports
-//! say its cash is against the cash account ([`mismatches`]): what differs
+//! say its cash is against the cash account: what differs
 //! is listed among the things to do.
 //!
 //! All of it is worked out anew at each change, from the documents in the
@@ -32,10 +32,9 @@ use time::Duration;
 
 use super::depot_booking::{self, Added, DepotBooking, Importer, Made, UnitsFrom};
 use super::depot_import::{Booked, DepotImport, Filed};
-use super::depot_mismatch::Difference;
+use super::depot_mismatch::{self, Difference};
 use super::dnb_funds::{self, Fact, Kind, READER};
 use super::securities;
-use crate::archive;
 use crate::history::LAST_DAY;
 use crate::ledger::Ledger;
 use crate::price::Printed;
@@ -80,6 +79,10 @@ impl DepotImport for Dnb {
     async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Booked> {
         let documents: Vec<i64> = filed.iter().map(|filed| filed.document).collect();
         book(tx, &documents).await
+    }
+
+    async fn checks(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+        cash_mismatches(ledger).await
     }
 }
 
@@ -673,36 +676,11 @@ async fn cash_account(
     Ok(Some(account))
 }
 
-/// What DNB's documents of the ASK say that the ledger does not hold: a
-/// fund's units on a day the depot does not hold, as worked out at the last
-/// change; or a cash the ASK's cash account does not have at the end of
-/// the day, worked out now, as its transfers are derived after the
-/// import. By document, then day.
-pub async fn mismatches(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+/// The cash DNB's reports say the ASK's cash account has at the end of a
+/// day that it does not have, worked out now, as its transfers are derived
+/// after the import.
+async fn cash_mismatches(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
     let mut found: Vec<DepotMismatch> = Vec::new();
-    let units: Vec<(i64, String, String, String, i64, i64)> = sqlx::query_as(
-        "SELECT document_id, account.name, security, day, printed, held \
-         FROM depot_mismatch JOIN account ON account.id = depot_id",
-    )
-    .fetch_all(ledger.pool())
-    .await?;
-    for (document, depot, security, day, printed, held) in units {
-        found.push(DepotMismatch {
-            document,
-            day,
-            what: Mismatched::Units {
-                depot,
-                security,
-                printed,
-                held,
-            },
-        });
-    }
-    let filed: HashSet<i64> = archive::filed(ledger)
-        .await?
-        .iter()
-        .map(|placed| placed.document.id)
-        .collect();
     let cash: Vec<(i64, String, i64)> = sqlx::query_as(
         "SELECT fund_fact.document_id, day, amount FROM fund_fact \
          JOIN depot_document_read USING (document_id) \
@@ -712,61 +690,49 @@ pub async fn mismatches(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
     .bind(LAST_DAY)
     .fetch_all(ledger.pool())
     .await?;
-    if !cash.is_empty() {
-        let numbers: Vec<String> = sqlx::query_scalar(
-            "SELECT account FROM fund_fact JOIN depot_document_read USING (document_id) \
-             WHERE reader = ? AND kind = 'cash_account' ORDER BY document_id DESC",
-        )
-        .bind(READER)
-        .fetch_all(ledger.pool())
-        .await?;
-        let accounts = crate::account_number::accounts(ledger).await?;
-        let account = numbers
-            .first()
-            .and_then(|number| crate::account_number::account_of(&accounts, number, "", true));
-        for (document, day, printed) in cash {
-            if !filed.contains(&document) {
-                continue;
-            }
-            let (name, currency, booked) = match account {
-                Some(account) => {
-                    let (currency, booked): (String, i64) = sqlx::query_as(
-                        "SELECT account.currency, \
-                                (SELECT coalesce(sum(leg.amount), 0) \
-                                 FROM leg JOIN txn ON txn.id = leg.txn_id \
-                                 WHERE leg.account_id = account.id \
-                                   AND coalesce(leg.date, txn.date) <= ?) \
-                         FROM account WHERE id = ?",
-                    )
-                    .bind(&day)
-                    .bind(account.id)
-                    .fetch_one(ledger.pool())
-                    .await?;
-                    (account.name.clone(), currency, booked)
-                }
-                None => (String::new(), "NOK".to_string(), 0),
-            };
-            if booked != printed {
-                found.push(DepotMismatch {
-                    document,
-                    day,
-                    what: Mismatched::Cash {
-                        account: name,
-                        printed: Money {
-                            amount: printed,
-                            currency: currency.clone(),
-                        },
-                        booked: Money {
-                            amount: booked,
-                            currency,
-                        },
+    if cash.is_empty() {
+        return Ok(found);
+    }
+    let numbers: Vec<String> = sqlx::query_scalar(
+        "SELECT account FROM fund_fact JOIN depot_document_read USING (document_id) \
+         WHERE reader = ? AND kind = 'cash_account' ORDER BY document_id DESC",
+    )
+    .bind(READER)
+    .fetch_all(ledger.pool())
+    .await?;
+    let accounts = crate::account_number::accounts(ledger).await?;
+    let account = numbers
+        .first()
+        .and_then(|number| crate::account_number::account_of(&accounts, number, "", true));
+    for (document, day, printed) in cash {
+        let (name, booked) = match account {
+            Some(account) => (
+                account.name.clone(),
+                depot_mismatch::balance(ledger, account.id, &day).await?,
+            ),
+            None => (
+                String::new(),
+                Money {
+                    amount: 0,
+                    currency: "NOK".to_string(),
+                },
+            ),
+        };
+        if booked.amount != printed {
+            found.push(DepotMismatch {
+                document,
+                day,
+                what: Mismatched::Cash {
+                    account: name,
+                    printed: Money {
+                        amount: printed,
+                        currency: booked.currency.clone(),
                     },
-                });
-            }
+                    booked,
+                },
+            });
         }
     }
-    found.retain(|mismatch| filed.contains(&mismatch.document));
-    found.sort_by(|a, b| a.document.cmp(&b.document).then(a.day.cmp(&b.day)));
     Ok(found)
 }
 

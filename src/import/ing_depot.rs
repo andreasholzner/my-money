@@ -57,13 +57,17 @@ impl DepotImport for Ing {
     async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Booked> {
         book(tx, filed).await
     }
+
+    async fn checks(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+        gains(ledger).await
+    }
 }
 
 /// Each sale whose gain, worked out first in, first out (US-57), is not
 /// the one its notice prints, with both: to be listed among the things to
 /// do. A sale printed on two notices is listed once, by the one filed
 /// first.
-pub(super) async fn gains(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
+async fn gains(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
     type Sale = (i64, String, i64, i64, i64, i64);
     let sales: Vec<Sale> = sqlx::query_as(
         "SELECT ing_depot_fact.document_id, ing_depot_fact.day, ing_depot_fact.gain, \
