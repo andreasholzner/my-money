@@ -22,7 +22,7 @@
 //! is attached to its account by its path under [`ARCHIVE_FOLDER`], beside
 //! the file.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use my_money_types::{Kind, StatementImport};
 use time::{Date, macros::format_description};
@@ -104,6 +104,7 @@ struct LegRow {
 /// A part of a transaction in a category, decided: not only proposed.
 #[derive(sqlx::FromRow)]
 struct SplitRow {
+    id: i64,
     txn_id: i64,
     category_id: i64,
     amount: i64,
@@ -198,7 +199,7 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
     .await?;
     // A category the app only proposes is not decided yet.
     let splits = sqlx::query_as(&format!(
-        "SELECT txn_id, category_id, amount, currency FROM split \
+        "SELECT id, txn_id, category_id, amount, currency FROM split \
          WHERE NOT ifnull({}, 0) ORDER BY txn_id, id",
         crate::split::PROPOSED
     ))
@@ -710,11 +711,6 @@ fn transactions(
     booked: &Booked,
     file: &mut File,
 ) -> anyhow::Result<()> {
-    let fee = |category: i64| {
-        data.categories
-            .get(category)
-            .is_some_and(|category| holdings::is_fee(&category.name_de))
-    };
     let mut legs = by_transaction(&data.legs, |leg| leg.txn_id);
     let mut splits = by_transaction(&data.splits, |split| split.txn_id);
     let mut trades = by_transaction(&data.trades, |trade| trade.txn_id);
@@ -781,14 +777,12 @@ fn transactions(
             .first()
             .map_or(txn.date.as_str(), |leg| leg.date.as_str());
         let mut postings: Vec<Posting> = legs.iter().map(|leg| leg_posting(leg)).collect();
-        let mut charges: Vec<Charge> = Vec::new();
-        for split in &splits {
-            charges.push(Charge {
-                at: postings.len(),
-                currency: split.currency.clone(),
-                spending: split.amount < 0,
-                fee: fee(split.category_id),
-            });
+        // The charges the holdings count in a trade's cost or in what a
+        // sale brought (US-57) are in its postings, not spending as well.
+        for split in splits
+            .iter()
+            .filter(|split| !booked.charges.contains(&split.id))
+        {
             postings.push(Posting::new(
                 &category_name[&split.category_id],
                 -split.amount,
@@ -811,9 +805,6 @@ fn transactions(
                     &trade.currency,
                 )),
             }
-        }
-        if units_booked {
-            counted_in_trades(&mut postings, &charges);
         }
         postings.retain(|posting| posting.amount != 0 || posting.held.is_some());
         if postings.is_empty() {
@@ -883,60 +874,6 @@ fn transactions(
         file.transaction(date, flagged, payee, &narration, None, &postings);
     }
     Ok(())
-}
-
-/// A split's posting in a transaction, and what the holdings may count of
-/// it in a trade's money.
-struct Charge {
-    /// Where among the transaction's postings.
-    at: usize,
-    currency: String,
-    /// Money spent, not received.
-    spending: bool,
-    /// In the category of the bank's fees.
-    fee: bool,
-}
-
-/// Leaves out of `postings` the `charges` the holdings count in the cost of
-/// a trade's units or in what a sale brought (US-57), so they are not
-/// spending as well: in each currency the transaction does not balance in,
-/// the fees, else all spending, else all splits, whichever is what it is
-/// off by. KMyMoney books a trade's charges beside its value; the holdings
-/// count them in its money, as German tax does.
-fn counted_in_trades(postings: &mut Vec<Posting>, charges: &[Charge]) {
-    let mut off: BTreeMap<String, i64> = BTreeMap::new();
-    for posting in postings.iter() {
-        let (amount, currency) = posting.weight();
-        *off.entry(currency.to_owned()).or_default() += amount;
-    }
-    let mut counted: BTreeSet<usize> = BTreeSet::new();
-    for (currency, amount) in off {
-        if amount == 0 {
-            continue;
-        }
-        let of_currency = || charges.iter().filter(|charge| charge.currency == currency);
-        let kinds: [Vec<usize>; 3] = [
-            of_currency()
-                .filter(|charge| charge.fee && charge.spending)
-                .map(|charge| charge.at)
-                .collect(),
-            of_currency()
-                .filter(|charge| charge.spending)
-                .map(|charge| charge.at)
-                .collect(),
-            of_currency().map(|charge| charge.at).collect(),
-        ];
-        if let Some(kind) = kinds.into_iter().find(|kind| {
-            !kind.is_empty() && kind.iter().map(|&at| postings[at].amount).sum::<i64>() == amount
-        }) {
-            counted.extend(kind);
-        }
-    }
-    let mut at = 0;
-    postings.retain(|_| {
-        at += 1;
-        !counted.contains(&(at - 1))
-    });
 }
 
 /// Balances `postings` that are in two currencies, the one's against the
@@ -1084,6 +1021,9 @@ struct Booked {
     /// its last trade of the day; its money, on the depot until then, by
     /// any other.
     trades: HashMap<i64, Vec<Posting>>,
+    /// The splits the holdings count in a trade's money, its charges, so
+    /// they are not spending as well.
+    charges: HashSet<i64>,
     /// The first day each security is in a depot, by commodity.
     first: HashMap<String, String>,
 }
@@ -1181,6 +1121,11 @@ fn book(
             }
             // The day's money on the depot, each trade's but the last's,
             // which moves it into lots and gains, or leaves it there.
+            booked.charges.extend(
+                day.trades
+                    .iter()
+                    .flat_map(|counted| counted.charges.iter().copied()),
+            );
             let Some((last, others)) = day.trades.split_last() else {
                 continue;
             };

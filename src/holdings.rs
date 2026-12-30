@@ -26,12 +26,6 @@ use crate::trade::UnitsFrom;
 /// from the taxes withheld.
 const FEES: &str = "Bankgebühren";
 
-/// Whether the category of German name `name` is that of the bank's fees,
-/// which a sale of KMyMoney's brings less of.
-pub(crate) fn is_fee(name: &str) -> bool {
-    name == FEES
-}
-
 /// One change to a security's units in a depot, in the order they
 /// happened.
 #[derive(Debug, Clone, PartialEq)]
