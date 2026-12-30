@@ -13,7 +13,10 @@
 //! securities (US-69), each a commodity by its ISIN with its name, in lots
 //! booked first in, first out exactly as the app's holdings are (US-57):
 //! the charges the holdings count in a trade's money are not spending
-//! here, and a sale's gain is income in [`GAINS`]. Every price the app
+//! here, and a sale's gain is income in [`GAINS`]. A trade whose money a
+//! statement books on another day than the trade's is two entries too: its
+//! units and gain on the trade's day, as the holdings have them, its money
+//! on its own, through [`IN_TRANSIT`]. Every price the app
 //! keeps is a price of the file. The closing balance of every reconciled
 //! statement is a balance assertion, and each statement and bank document
 //! is attached to its account by its path under [`ARCHIVE_FOLDER`], beside
@@ -316,6 +319,10 @@ struct Posting {
     currency: String,
     price: Option<(i64, String)>,
     held: Option<Held>,
+    /// Of a trade's units, its gain or its money on the depot: booked on
+    /// the day of the trade, as the holdings have it, though the money paid
+    /// for it is booked on another.
+    of_trade: bool,
 }
 
 /// Units of a security in a lot of a depot, added or taken out.
@@ -337,6 +344,7 @@ impl Posting {
             currency: currency.into(),
             price: None,
             held: None,
+            of_trade: false,
         }
     }
 
@@ -793,7 +801,10 @@ fn transactions(
         for trade in &trades {
             match booked.trades.get(&trade.id) {
                 Some(held) => {
-                    postings.extend(held.iter().cloned());
+                    postings.extend(held.iter().map(|posting| Posting {
+                        of_trade: true,
+                        ..posting.clone()
+                    }));
                     units_booked = true;
                 }
                 None => postings.push(Posting::new(
@@ -844,7 +855,34 @@ fn transactions(
                 texts.push(text);
             }
         }
-        file.transaction(date, flagged, payee, &texts.join(" / "), None, &postings);
+        let narration = texts.join(" / ");
+        // A trade whose money is booked on another day than the trade, as
+        // a statement may: its units, gain and money on the depot on the
+        // trade's day, the money paid on its own, tied through the money in
+        // transit.
+        if units_booked && date != txn.date {
+            let (of_trade, paid): (Vec<Posting>, Vec<Posting>) =
+                postings.into_iter().partition(|posting| posting.of_trade);
+            let mut moved: BTreeMap<String, i64> = BTreeMap::new();
+            for posting in &of_trade {
+                let (amount, currency) = posting.weight();
+                *moved.entry(currency.to_owned()).or_default() += amount;
+            }
+            let in_transit = |sign: i64| -> Vec<Posting> {
+                moved
+                    .iter()
+                    .filter(|(_, amount)| **amount != 0)
+                    .map(|(currency, amount)| Posting::new(IN_TRANSIT, sign * amount, currency))
+                    .collect()
+            };
+            let link = format!("handel-{}", txn.id);
+            let paid: Vec<Posting> = paid.into_iter().chain(in_transit(1)).collect();
+            let of_trade: Vec<Posting> = of_trade.into_iter().chain(in_transit(-1)).collect();
+            file.transaction(date, flagged, payee, &narration, Some(&link), &paid);
+            file.transaction(&txn.date, false, payee, &narration, Some(&link), &of_trade);
+            continue;
+        }
+        file.transaction(date, flagged, payee, &narration, None, &postings);
     }
     Ok(())
 }
@@ -907,7 +945,10 @@ fn counted_in_trades(postings: &mut Vec<Posting>, charges: &[Charge]) {
 /// other's, by giving the one posting in one of them the other's amount as
 /// its total price: as a transfer between currencies carries the amount
 /// each statement printed, converting nothing. The posting of money
-/// coming in takes the price, if both are alone in their currency.
+/// coming in takes the price, if both are alone in their currency. Units
+/// held count at their cost, in its currency, and never take a price: a
+/// trade paid in another currency than its depot's has the money paid
+/// priced at the cost.
 fn price_between_currencies(postings: &mut [Posting]) {
     /// What a currency's postings add up to, and how many there are.
     #[derive(Default)]
@@ -916,9 +957,6 @@ fn price_between_currencies(postings: &mut [Posting]) {
         postings: usize,
     }
     let mut by_currency: BTreeMap<String, Off> = BTreeMap::new();
-    if postings.iter().any(|posting| posting.held.is_some()) {
-        return;
-    }
     for posting in postings.iter() {
         let off = by_currency.entry(posting.currency.clone()).or_default();
         off.amount += posting.amount;
@@ -939,7 +977,8 @@ fn price_between_currencies(postings: &mut [Posting]) {
         .filter_map(|(this, other)| {
             let at = postings
                 .iter()
-                .position(|posting| posting.currency == this.0)?;
+                .position(|posting| posting.currency == this.0)
+                .filter(|&at| postings[at].held.is_none())?;
             Some((at, other))
         })
         .collect();
@@ -1806,6 +1845,13 @@ for day in sys.argv[2:]:
             cost = sum(p.units.number * p.cost.number for p in positions if p.units.currency == currency)
             print(day, account, currency, round(units * 1000000), round(cost * 100))
 "#;
+            run_python(app, text, SCRIPT, days)
+        }
+
+        /// The lines `script` prints, run by the Python beancount is
+        /// installed in over the file `text`, put beside the app's archive,
+        /// and `days`.
+        fn run_python(app: &App, text: &str, script: &str, days: &[String]) -> Vec<String> {
             let folder = tempfile::tempdir().unwrap();
             copy(
                 app.ledger.archive_dir(),
@@ -1832,7 +1878,7 @@ for day in sys.argv[2:]:
             let output = std::process::Command::new(python)
                 .arg("-I")
                 .arg("-c")
-                .arg(SCRIPT)
+                .arg(script)
                 .arg(&file)
                 .args(days)
                 .output()
@@ -1847,6 +1893,27 @@ for day in sys.argv[2:]:
                 .lines()
                 .map(str::to_owned)
                 .collect()
+        }
+
+        /// The money, not units, on the depot in beancount at the end of
+        /// each of `days`, in hundredths of its currency.
+        fn depot_money(app: &App, text: &str, days: &[String]) -> Vec<String> {
+            const SCRIPT: &str = r#"
+import sys
+from beancount import loader
+from beancount.core import data
+entries, errors, _ = loader.load_file(sys.argv[1])
+assert not errors, errors
+for day in sys.argv[2:]:
+    money = 0
+    for entry in entries:
+        if isinstance(entry, data.Transaction) and str(entry.date) <= day:
+            for posting in entry.postings:
+                if posting.account == "Aktiva:ING:DiBa-Depot" and posting.cost is None:
+                    money += posting.units.number
+    print(round(money * 100))
+"#;
+            run_python(app, text, SCRIPT, days)
         }
 
         /// What the app holds at the end of each of `days`, as [`lots`]
@@ -2056,6 +2123,126 @@ for day in sys.argv[2:]:
             let mut beancount = lots(&app, &text, &days);
             beancount.sort();
             assert_eq!(beancount, holdings(&app, &days, &commodity).await);
+            app.ledger.close().await.unwrap();
+        }
+
+        /// Dates the giro account's leg of the trade of `txn_date` and
+        /// `giro` on `leg_date`, as a statement books it on another day.
+        async fn leg_on(app: &App, txn_date: &str, giro: i64, leg_date: &str) {
+            let moved = sqlx::query(
+                "UPDATE leg SET date = ? WHERE amount = ? \
+                 AND txn_id IN (SELECT id FROM txn WHERE date = ?)",
+            )
+            .bind(leg_date)
+            .bind(giro)
+            .bind(txn_date)
+            .execute(app.ledger.pool())
+            .await
+            .unwrap();
+            assert_eq!(moved.rows_affected(), 1);
+        }
+
+        #[tokio::test]
+        async fn a_trade_booked_on_the_giro_account_on_another_day_moves_its_units_on_the_trades_day()
+         {
+            let mut history = securities();
+            history.transactions = vec![
+                // Booked by the giro account three days later.
+                traded(
+                    "2020-01-10",
+                    0,
+                    TradeKind::Buy,
+                    10 * UNIT,
+                    (100_00, "EUR"),
+                    -100_00,
+                    &[],
+                ),
+                // Sold in part before that.
+                traded(
+                    "2020-01-11",
+                    0,
+                    TradeKind::Sell,
+                    -5 * UNIT,
+                    (-60_00, "EUR"),
+                    60_00,
+                    &[],
+                ),
+                // Two buys of one day, the second booked two days later.
+                traded(
+                    "2021-01-10",
+                    0,
+                    TradeKind::Buy,
+                    UNIT,
+                    (20_00, "EUR"),
+                    -20_00,
+                    &[],
+                ),
+                traded(
+                    "2021-01-10",
+                    0,
+                    TradeKind::Buy,
+                    UNIT,
+                    (30_00, "EUR"),
+                    -30_00,
+                    &[],
+                ),
+            ];
+            let app = app(&history).await;
+            leg_on(&app, "2020-01-10", -100_00, "2020-01-13").await;
+            leg_on(&app, "2021-01-10", -30_00, "2021-01-12").await;
+
+            let text = checked(&app).await;
+
+            // The money on the giro account on its day, the units on the
+            // trade's, tied through the money in transit.
+            assert!(text.contains("2020-01-13 * \"\" ^handel-"), "{text}");
+            assert!(text.contains("  Aktiva:Unterwegs  100.00 EUR\n"), "{text}");
+            assert!(!text.contains("  Ausgaben:Unkategorisiert  "), "{text}");
+            let days: Vec<String> = [
+                "2020-01-10",
+                "2020-01-11",
+                "2020-01-13",
+                "2021-01-10",
+                "2021-01-11",
+                "2021-01-12",
+            ]
+            .map(String::from)
+            .to_vec();
+            let commodity = [("Fonds A", "DE0001234567")];
+            let mut beancount = lots(&app, &text, &days);
+            beancount.sort();
+            assert_eq!(beancount, holdings(&app, &days, &commodity).await);
+            // And no money left on the depot at the end of any of them.
+            assert_eq!(depot_money(&app, &text, &days), vec!["0"; days.len()]);
+            app.ledger.close().await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_trade_paid_in_another_currency_than_the_depots_balances_at_the_price_paid() {
+            let mut history = securities();
+            history.accounts[0].currency = "NOK".into();
+            history.transactions = vec![traded(
+                "2020-01-10",
+                0,
+                TradeKind::Buy,
+                10 * UNIT,
+                (90_00, "EUR"),
+                -1_000_00,
+                &[],
+            )];
+            let app = app(&history).await;
+
+            let text = checked(&app).await;
+
+            assert!(
+                text.contains(
+                    "  Aktiva:ING:Diba-Giro  -1000.00 NOK @@ 90.00 EUR\n  \
+                     Aktiva:ING:DiBa-Depot  10 DE0001234567 {{90.00 EUR, 2020-01-10, \"Los 1\"}}\n"
+                ),
+                "{text}"
+            );
+            assert!(!text.contains("  Ausgaben:Unkategorisiert  "), "{text}");
+            assert!(!text.contains("2020-01-10 ! "), "{text}");
             app.ledger.close().await.unwrap();
         }
 
