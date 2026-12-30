@@ -16,14 +16,14 @@ use axum::{
 use std::collections::BTreeMap;
 
 use my_money_types::{
-    DepotSecurities, Money, PriceSource, ReportingCurrency, Securities, SecuritiesQuery,
-    SecurityPrice, SecurityRow, SecurityTotals,
+    DepotSecurities, Money, ReportingCurrency, Securities, SecuritiesQuery, SecurityPrice,
+    SecurityRow, SecurityTotals,
 };
 use time::{Date, macros::format_description};
 
 use crate::holdings;
 use crate::ledger::Ledger;
-use crate::online_price::{self, Origin, Price};
+use crate::price::{self, Need};
 use crate::reporting_currency;
 
 mod graph;
@@ -172,31 +172,23 @@ pub(crate) async fn of_depots(ledger: &Ledger) -> anyhow::Result<Vec<DepotSecuri
         row.distributions += money.unwrap_or(0);
     }
 
-    let held: Vec<i64> = rows
-        .values()
-        .filter(|(_, row)| !row.sold())
-        .map(|(_, row)| row.id)
-        .collect();
-    let prices = online_price::prices(ledger, &held).await?;
+    let securities: Vec<i64> = rows.values().map(|(_, row)| row.id).collect();
+    let prices = price::of(ledger, &securities, Need::Today).await?;
     for (currency, row) in rows.values_mut() {
         if row.sold() {
             continue;
         }
         let Some(price) = prices
             .get(&row.id)
-            .and_then(|prices| latest(prices, currency))
+            .and_then(|prices| prices.on(&today, currency))
         else {
             continue;
         };
-        let (numerator, denominator) = price.price;
-        let value = Money {
-            currency: price.currency.clone(),
-            amount: value_of(row.units, numerator, denominator),
-        };
+        let value = price.value(row.units);
         let day = Date::parse(&price.day, DAY_FORMAT)?;
         row.value = rates.convert(&[(value, day)], currency).await[0];
         row.unrealized = row.value.map(|value| value - row.cost);
-        row.price = Some(shown(price));
+        row.price = Some(SecurityPrice::from(price));
     }
 
     let mut depots: Vec<DepotSecurities> = Vec::new();
@@ -215,43 +207,6 @@ pub(crate) async fn of_depots(ledger: &Ledger) -> anyhow::Result<Vec<DepotSecuri
         last.securities.push(row);
     }
     Ok(depots)
-}
-
-/// A price kept, as a view shows it, with where it came from.
-pub(crate) fn shown(price: &Price) -> SecurityPrice {
-    let (numerator, denominator) = price.price;
-    SecurityPrice {
-        day: price.day.clone(),
-        currency: price.currency.clone(),
-        numerator,
-        denominator,
-        source: match price.origin {
-            Origin::History => PriceSource::History,
-            Origin::Document(id) => PriceSource::Document { id },
-            Origin::Fetched => PriceSource::Fetched,
-            Origin::Entered => PriceSource::Entered,
-        },
-    }
-}
-
-/// The latest of `prices`, ordered by day: of its day, the one in
-/// `currency` if there is one.
-pub(crate) fn latest<'a>(prices: &'a [Price], currency: &str) -> Option<&'a Price> {
-    let last = prices.last()?;
-    prices
-        .iter()
-        .filter(|price| price.day == last.day)
-        .find(|price| price.currency == currency)
-        .or(Some(last))
-}
-
-/// The value of `units` millionths of a unit at a price of `numerator` /
-/// `denominator`, in minor units, rounded half away from zero.
-fn value_of(units: i64, numerator: i64, denominator: i64) -> i64 {
-    let scaled = i128::from(units) * i128::from(numerator) * 100;
-    let divisor = i128::from(denominator) * 1_000_000;
-    let rounded = (scaled.abs() + divisor / 2) / divisor;
-    i64::try_from(rounded * scaled.signum()).unwrap_or(i64::MAX)
 }
 
 /// A distribution: its money as booked, and the money on the accounts in
@@ -296,9 +251,9 @@ pub(super) mod tests {
         Account, Category, History, Leg, Price as HistoryPrice, Security, Split, Trade, TradeKind,
         Transaction,
     };
-    use crate::online_price::{OnlinePrices, tests::Yahoo};
+    use crate::price::{OnlinePrices, tests::Yahoo};
     use crate::test_app::{self, get_json};
-    use my_money_types::Overview;
+    use my_money_types::{Overview, PriceSource};
     use std::sync::Arc;
     use time::macros::date;
 

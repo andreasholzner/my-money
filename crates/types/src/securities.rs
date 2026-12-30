@@ -101,7 +101,7 @@ pub struct SecurityPrice {
 }
 
 /// Where a price came from.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PriceSource {
     /// The history, KMyMoney's.

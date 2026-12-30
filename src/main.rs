@@ -4,7 +4,7 @@ use my_money::{
     exchange_rate::{ExchangeRates, NorgesBank},
     http,
     ledger::Ledger,
-    online_price::{OnlinePrices, YahooFinance},
+    price::{OnlinePrices, YahooFinance},
     versions::{GitHub, Versions},
 };
 use my_money_types::Version;

@@ -157,7 +157,7 @@ struct Data {
     trades: Vec<TradeRow>,
     securities: Vec<SecurityRow>,
     /// Every price the app keeps, by security.
-    prices: Vec<(i64, Vec<crate::online_price::Price>)>,
+    prices: Vec<(i64, crate::price::Prices)>,
     /// The exchange rates the app keeps (US-45): NOK for one unit of a
     /// currency on a day, as a fraction, by currency and day.
     rates: HashMap<(String, String), (i128, i128)>,
@@ -214,13 +214,11 @@ async fn read(ledger: &Ledger) -> anyhow::Result<Data> {
         sqlx::query_as("SELECT id, name, isin, symbol FROM security ORDER BY id")
             .fetch_all(pool)
             .await?;
-    let mut prices = Vec::new();
-    for security in &securities {
-        prices.push((
-            security.id,
-            crate::online_price::kept(ledger, security.id).await?,
-        ));
-    }
+    let ids: Vec<i64> = securities.iter().map(|security| security.id).collect();
+    let prices = crate::price::of(ledger, &ids, crate::price::Need::Kept)
+        .await?
+        .into_iter()
+        .collect();
     let holdings = holdings::days(ledger).await?;
     let kept: Vec<(String, String, String)> =
         sqlx::query_as("SELECT currency, day, nok_per_unit FROM exchange_rate")
@@ -1287,7 +1285,7 @@ fn securities(data: &Data, commodity: &HashMap<i64, String>, booked: &Booked, fi
         let code = &commodity[security];
         let first = [
             booked.first.get(code).map(String::as_str),
-            prices.first().map(|price| price.day.as_str()),
+            prices.all().first().map(|price| price.day.as_str()),
         ]
         .into_iter()
         .flatten()
@@ -1303,7 +1301,7 @@ fn securities(data: &Data, commodity: &HashMap<i64, String>, booked: &Booked, fi
                 quoted(names[security])
             ),
         );
-        for price in prices {
+        for price in prices.all() {
             file.add(
                 &price.day,
                 Directive::Price,
@@ -1318,10 +1316,7 @@ fn securities(data: &Data, commodity: &HashMap<i64, String>, booked: &Booked, fi
             // the app keeps, as it values the depot: beancount values a
             // security only in the currency of its cost.
             for currency in depot_currencies.get(security).into_iter().flatten() {
-                let kept = |other: &crate::online_price::Price| {
-                    other.day == price.day && other.currency == *currency
-                };
-                if price.currency == *currency || prices.iter().any(kept) {
+                if price.currency == *currency || prices.has(&price.day, currency) {
                     continue;
                 }
                 let (Some(from), Some(to)) = (

@@ -1,22 +1,20 @@
-//! Prices on demand (US-59): the daily prices of the securities, fetched
-//! from Yahoo Finance when a view needs them and kept for good. Nothing is
-//! scheduled (ADR-0007).
+//! Prices fetched online (US-59): the daily prices of the securities,
+//! from Yahoo Finance when a view needs them, kept for good. Nothing is
+//! scheduled (ADR-0007). Which price counts is the price module's.
 //!
 //! A security is found by its ISIN, or KMyMoney's symbol where that is one,
 //! and the symbol found is kept with it.
 //! Its days are fetched from its first unit bought through its sale, or
 //! through today while it is still held; the days settled are not fetched
-//! again. A price of the history or a document, kept apart, wins over one
-//! fetched for the same day, and one fetched over one entered by hand
-//! (US-60). A security that could not be fetched is listed among the
-//! things to do, with why.
+//! again. A security that could not be fetched is listed among the things
+//! to do, with why.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use my_money_types::{NoPrice, NoPriceReason};
 use time::{Date, OffsetDateTime, macros::format_description};
 
+use super::Need;
 use crate::ledger::Ledger;
 
 const DAY_FORMAT: &[time::format_description::FormatItem<'static>] =
@@ -61,46 +59,6 @@ impl OnlinePrices {
     pub fn without_source() -> OnlinePrices {
         OnlinePrices::new(NoSource)
     }
-}
-
-/// Where a price kept comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Origin {
-    /// The history, KMyMoney's.
-    History,
-    /// The bank document that prints it (US-58).
-    Document(i64),
-    /// Fetched online.
-    Fetched,
-    /// Entered by hand (US-60).
-    Entered,
-}
-
-/// A price of a security kept for a day.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Price {
-    /// `YYYY-MM-DD`.
-    pub day: String,
-    pub currency: String,
-    /// One unit's price, as an exact fraction: numerator and denominator.
-    pub price: (i64, i64),
-    pub origin: Origin,
-}
-
-/// The prices of each of `securities` a view needs, by day: those missing
-/// since its first unit was bought are fetched first and kept. What could
-/// not be fetched is recorded for the things to do; the prices had are
-/// given all the same.
-pub async fn prices(
-    ledger: &Ledger,
-    securities: &[i64],
-) -> anyhow::Result<BTreeMap<i64, Vec<Price>>> {
-    fetch_missing(ledger, securities).await?;
-    let mut prices = BTreeMap::new();
-    for &security in securities {
-        prices.insert(security, kept(ledger, security).await?);
-    }
-    Ok(prices)
 }
 
 /// The securities whose prices the last look could not fetch, by name,
@@ -160,9 +118,14 @@ struct Needed {
     fetched_through: Option<String>,
 }
 
-/// Fetches the days of `securities` not kept yet. Once the source fails,
-/// it is not asked again in this look.
-async fn fetch_missing(ledger: &Ledger, securities: &[i64]) -> anyhow::Result<()> {
+/// Fetches the days of `securities` not kept yet that `need` asks for:
+/// for [`Need::Today`] only those of a security still held. Once the
+/// source fails, it is not asked again in this look.
+pub(super) async fn fetch_missing(
+    ledger: &Ledger,
+    securities: &[i64],
+    need: Need,
+) -> anyhow::Result<()> {
     let needed: Vec<Needed> = sqlx::query_as(
         "SELECT security.id AS security_id, \
                 coalesce(security.isin, CASE WHEN security.symbol GLOB ? \
@@ -188,6 +151,9 @@ async fn fetch_missing(ledger: &Ledger, securities: &[i64]) -> anyhow::Result<()
         let Some(first) = &needed.first else {
             continue;
         };
+        if need == Need::Today && needed.held <= 0 {
+            continue;
+        }
         let from = Date::parse(first, DAY_FORMAT)?;
         let through = if needed.held > 0 {
             today
@@ -360,51 +326,6 @@ async fn keep(ledger: &Ledger, security: i64, closes: &[Close]) -> anyhow::Resul
     }
     tx.commit().await?;
     Ok(())
-}
-
-/// The prices kept of `security`, by day: those of the history and the
-/// documents; on the other days those fetched; on the days still without,
-/// those entered by hand (US-60), in the security's currency.
-pub async fn kept(ledger: &Ledger, security: i64) -> sqlx::Result<Vec<Price>> {
-    let rows: Vec<(String, String, i64, i64, Option<i64>, String)> = sqlx::query_as(
-        "SELECT date, currency, numerator, denominator, document_id, 'kept' FROM price \
-         WHERE security_id = ?1 \
-         UNION ALL \
-         SELECT date, currency, numerator, denominator, NULL, 'fetched' FROM fetched_price \
-         WHERE security_id = ?1 AND NOT EXISTS ( \
-             SELECT 1 FROM price \
-             WHERE price.security_id = ?1 AND price.date = fetched_price.date) \
-         UNION ALL \
-         SELECT date, security.currency, numerator, denominator, NULL, 'entered' \
-         FROM entered_price \
-         JOIN security ON security.id = entered_price.security_id \
-         WHERE security_id = ?1 \
-           AND NOT EXISTS (SELECT 1 FROM price \
-                           WHERE price.security_id = ?1 AND price.date = entered_price.date) \
-           AND NOT EXISTS (SELECT 1 FROM fetched_price \
-                           WHERE fetched_price.security_id = ?1 \
-                             AND fetched_price.date = entered_price.date) \
-         ORDER BY 1, 2",
-    )
-    .bind(security)
-    .fetch_all(ledger.pool())
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(day, currency, numerator, denominator, document, table)| Price {
-                day,
-                currency,
-                price: (numerator, denominator),
-                origin: match (table.as_str(), document) {
-                    ("fetched", _) => Origin::Fetched,
-                    ("entered", _) => Origin::Entered,
-                    (_, Some(document)) => Origin::Document(document),
-                    (_, None) => Origin::History,
-                },
-            },
-        )
-        .collect())
 }
 
 /// No source of prices: what [`OnlinePrices::without_source`] asks.
@@ -584,528 +505,21 @@ fn decimal(text: &str) -> Option<(i64, i64)> {
 }
 
 #[cfg(test)]
-#[allow(clippy::inconsistent_digit_grouping)] // amounts as units and hundredths, units in millionths
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use crate::history::{Account, History, Leg, Security, Trade, TradeKind, Transaction};
-    use crate::test_app::{self, App};
-    use std::sync::Mutex;
     use time::macros::date;
 
-    const UNIT: i64 = 1_000_000;
-
-    /// Yahoo Finance as the tests need it: the securities it knows, the
-    /// prices it gives, what it was asked, and whether it can be reached.
-    #[derive(Default)]
-    pub(crate) struct Yahoo {
-        symbols: Mutex<Vec<(&'static str, &'static str)>>,
-        prices: Mutex<Vec<(&'static str, Date, i64)>>,
-        asked: Mutex<Vec<String>>,
-        offline: Mutex<bool>,
-    }
-
-    impl Yahoo {
-        pub(crate) fn list(&self, isin: &'static str, symbol: &'static str) {
-            self.symbols.lock().unwrap().push((isin, symbol));
-        }
-        /// A price of `symbol` on `day` in hundredths of a euro.
-        pub(crate) fn price(&self, symbol: &'static str, day: Date, cents: i64) {
-            self.prices.lock().unwrap().push((symbol, day, cents));
-        }
-        fn asked(&self) -> Vec<String> {
-            self.asked.lock().unwrap().clone()
-        }
-        fn reachable(&self, reachable: bool) {
-            *self.offline.lock().unwrap() = !reachable;
-        }
-    }
-
-    impl Source for Arc<Yahoo> {
-        fn find(&self, isin: &str) -> anyhow::Result<Option<String>> {
-            self.asked.lock().unwrap().push(format!("find {isin}"));
-            if *self.offline.lock().unwrap() {
-                anyhow::bail!("no connection");
-            }
-            let symbols = self.symbols.lock().unwrap();
-            Ok(symbols
-                .iter()
-                .find(|(listed, _)| *listed == isin)
-                .map(|(_, symbol)| symbol.to_string()))
-        }
-        fn fetch(
-            &self,
-            symbol: &str,
-            from: Date,
-            through: Date,
-        ) -> anyhow::Result<Option<Vec<Close>>> {
-            self.asked
-                .lock()
-                .unwrap()
-                .push(format!("fetch {symbol} {from} {through}"));
-            if *self.offline.lock().unwrap() {
-                anyhow::bail!("no connection");
-            }
-            if !self
-                .symbols
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|(_, s)| *s == symbol)
-                || symbol == "DELISTED.F"
-            {
-                return Ok(None);
-            }
-            Ok(Some(
-                self.prices
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|(priced, day, _)| *priced == symbol && (from..=through).contains(day))
-                    .map(|(_, day, cents)| Close {
-                        day: *day,
-                        currency: "EUR".into(),
-                        price: (*cents, 100),
-                    })
-                    .collect(),
-            ))
-        }
-    }
-
-    fn trade(date: &str, security: usize, kind: TradeKind, units: i64) -> Transaction {
-        Transaction {
-            date: date.into(),
-            payee: None,
-            legs: vec![Leg {
-                account: 0,
-                amount: -units / 10_000,
-                statement_text: None,
-            }],
-            splits: vec![],
-            trades: vec![Trade {
-                depot: 1,
-                security,
-                kind,
-                units,
-                amount: units / 10_000,
-                currency: "EUR".into(),
-            }],
-            opening: false,
-        }
-    }
-
-    fn account(name: &str, depot: bool) -> Account {
-        Account {
-            name: name.into(),
-            currency: "EUR".into(),
-            bank: Some("ING".into()),
-            closed: false,
-            depot,
-            loan: false,
-            number: None,
-            iban: None,
-        }
-    }
-
-    // The positions in the history's list of securities.
-    const SOLD: usize = 0;
-    const HELD: usize = 1;
-
-    /// A history of a fund bought and sold, and one bought and held.
-    fn history() -> History {
-        let security = |name: &str| Security {
-            name: name.into(),
-            symbol: None,
-            currency: "EUR".into(),
-        };
-        History {
-            accounts: vec![account("Diba Giro", false), account("DiBa Depot", true)],
-            categories: vec![],
-            securities: vec![security("Fonds A"), security("Fonds B")],
-            prices: vec![],
-            transactions: vec![
-                trade("2025-01-06", SOLD, TradeKind::Buy, 10 * UNIT),
-                trade("2025-01-08", SOLD, TradeKind::Sell, -10 * UNIT),
-                trade("2025-02-03", HELD, TradeKind::Buy, 5 * UNIT),
-            ],
-        }
-    }
-
-    /// The app over a ledger holding `history()`, fetching its prices from
-    /// a fake Yahoo Finance, and the ids of its two securities, each with
-    /// an ISIN.
-    async fn app() -> (App, Arc<Yahoo>, [i64; 2]) {
-        let yahoo = Arc::new(Yahoo::default());
-        let app = test_app::app_with_prices(&history(), OnlinePrices::new(yahoo.clone())).await;
-        let mut ids = [0; 2];
-        for (id, (name, isin)) in ids
-            .iter_mut()
-            .zip([("Fonds A", "DE0000000011"), ("Fonds B", "DE0000000029")])
-        {
-            *id = sqlx::query_scalar("UPDATE security SET isin = ? WHERE name = ? RETURNING id")
-                .bind(isin)
-                .bind(name)
-                .fetch_one(app.ledger.pool())
-                .await
-                .unwrap();
-        }
-        (app, yahoo, ids)
-    }
-
-    /// Each price as (day, cents, origin).
-    fn days(prices: &[Price]) -> Vec<(&str, i64, Origin)> {
-        prices
-            .iter()
-            .map(|price| {
-                assert_eq!(price.currency, "EUR");
-                assert_eq!(price.price.1, 100);
-                (price.day.as_str(), price.price.0, price.origin)
-            })
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn a_sold_securitys_days_from_its_first_buy_through_its_sale_are_fetched_once() {
-        let (app, yahoo, [sold, _]) = app().await;
-        let ledger = &app.ledger;
-        yahoo.list("DE0000000011", "0P0000A.F");
-        yahoo.price("0P0000A.F", date!(2025 - 01 - 03), 99_00);
-        yahoo.price("0P0000A.F", date!(2025 - 01 - 06), 100_00);
-        yahoo.price("0P0000A.F", date!(2025 - 01 - 07), 101_00);
-        yahoo.price("0P0000A.F", date!(2025 - 01 - 08), 102_00);
-        yahoo.price("0P0000A.F", date!(2025 - 01 - 09), 103_00);
-
-        let prices = super::prices(ledger, &[sold]).await.unwrap();
-
-        assert_eq!(
-            days(&prices[&sold]),
-            [
-                ("2025-01-06", 100_00, Origin::Fetched),
-                ("2025-01-07", 101_00, Origin::Fetched),
-                ("2025-01-08", 102_00, Origin::Fetched),
-            ]
-        );
-        assert_eq!(
-            yahoo.asked(),
-            ["find DE0000000011", "fetch 0P0000A.F 2025-01-06 2025-01-08"]
-        );
-        let again = super::prices(ledger, &[sold]).await.unwrap();
-        assert_eq!(again, prices);
-        assert_eq!(
-            yahoo.asked().len(),
-            2,
-            "the days kept are not fetched again"
-        );
-        let symbol: Option<String> =
-            sqlx::query_scalar("SELECT yahoo_symbol FROM security WHERE id = ?")
-                .bind(sold)
-                .fetch_one(ledger.pool())
-                .await
-                .unwrap();
-        assert_eq!(symbol.as_deref(), Some("0P0000A.F"));
-        assert_eq!(not_fetched(ledger).await.unwrap(), []);
-    }
-
-    #[tokio::test]
-    async fn a_held_securitys_days_are_fetched_through_today_and_its_last_week_again_as_prices_come_late()
-     {
-        let (app, yahoo, [_, held]) = app().await;
-        let today = app.ledger.today();
-        let yesterday = today.previous_day().unwrap();
-        yahoo.list("DE0000000029", "0P0000B.F");
-        yahoo.price("0P0000B.F", date!(2025 - 02 - 03), 50_00);
-        yahoo.price("0P0000B.F", yesterday, 60_00);
-
-        let prices = super::prices(&app.ledger, &[held]).await.unwrap();
-        assert_eq!(
-            days(&prices[&held]),
-            [
-                ("2025-02-03", 50_00, Origin::Fetched),
-                (
-                    yesterday.format(DAY_FORMAT).unwrap().as_str(),
-                    60_00,
-                    Origin::Fetched
-                ),
-            ]
-        );
-        yahoo.price("0P0000B.F", today, 61_00);
-        let week_ago = today - time::Duration::days(7);
-        yahoo.price("0P0000B.F", week_ago, 55_00);
-        let prices = super::prices(&app.ledger, &[held]).await.unwrap();
-
-        assert_eq!(prices[&held].last().unwrap().price, (61_00, 100));
-        assert!(
-            prices[&held]
-                .iter()
-                .any(|price| price.price == (55_00, 100))
-        );
-        assert_eq!(
-            yahoo.asked()[1..],
-            [
-                format!("fetch 0P0000B.F 2025-02-03 {today}"),
-                format!("fetch 0P0000B.F {week_ago} {today}"),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_price_of_the_history_or_a_document_wins_over_one_fetched_for_the_same_day() {
-        let (app, yahoo, [sold, _]) = app().await;
-        yahoo.list("DE0000000011", "0P0000A.F");
-        for (day, cents) in [
-            (date!(2025 - 01 - 06), 100_00),
-            (date!(2025 - 01 - 07), 101_00),
-            (date!(2025 - 01 - 08), 102_00),
-        ] {
-            yahoo.price("0P0000A.F", day, cents);
-        }
-        let document = test_app::another_bank_document(1);
-        test_app::upload(&app, &[("document.pdf", &document)]).await;
-        let document = test_app::id_of(&app, &document).await;
-        sqlx::query(
-            "INSERT INTO price (security_id, date, currency, numerator, denominator, document_id) \
-             VALUES (?1, '2025-01-06', 'EUR', 9_950, 100, NULL), \
-                    (?1, '2025-01-08', 'EUR', 10_150, 100, ?2)",
-        )
-        .bind(sold)
-        .bind(document)
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-
-        let prices = super::prices(&app.ledger, &[sold]).await.unwrap();
-
-        assert_eq!(
-            days(&prices[&sold]),
-            [
-                ("2025-01-06", 99_50, Origin::History),
-                ("2025-01-07", 101_00, Origin::Fetched),
-                ("2025-01-08", 101_50, Origin::Document(document)),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_price_entered_by_hand_counts_only_on_a_day_no_other_source_has_one() {
-        let (app, yahoo, [sold, _]) = app().await;
-        yahoo.list("DE0000000011", "0P0000A.F");
-        yahoo.price("0P0000A.F", date!(2025 - 01 - 07), 101_00);
-        let document = test_app::another_bank_document(1);
-        test_app::upload(&app, &[("document.pdf", &document)]).await;
-        let document = test_app::id_of(&app, &document).await;
-        sqlx::query(
-            "INSERT INTO price (security_id, date, currency, numerator, denominator, document_id) \
-             VALUES (?1, '2025-01-06', 'USD', 9_950, 100, NULL), \
-                    (?1, '2025-01-08', 'EUR', 10_150, 100, ?2)",
-        )
-        .bind(sold)
-        .bind(document)
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO entered_price (security_id, date, numerator, denominator) \
-             VALUES (?1, '2025-01-06', 1, 1), (?1, '2025-01-07', 2, 1), \
-                    (?1, '2025-01-08', 3, 1), (?1, '2025-01-09', 10_250, 100)",
-        )
-        .bind(sold)
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-
-        let prices = super::prices(&app.ledger, &[sold]).await.unwrap();
-
-        let days: Vec<(&str, &str, (i64, i64), Origin)> = prices[&sold]
-            .iter()
-            .map(|price| {
-                (
-                    price.day.as_str(),
-                    price.currency.as_str(),
-                    price.price,
-                    price.origin,
-                )
-            })
-            .collect();
-        assert_eq!(
-            days,
-            [
-                // The history's, in another currency, still wins.
-                ("2025-01-06", "USD", (99_50, 100), Origin::History),
-                ("2025-01-07", "EUR", (101_00, 100), Origin::Fetched),
-                (
-                    "2025-01-08",
-                    "EUR",
-                    (101_50, 100),
-                    Origin::Document(document)
-                ),
-                // In the security's currency.
-                ("2025-01-09", "EUR", (102_50, 100), Origin::Entered),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_security_not_found_or_without_an_isin_is_listed_with_why() {
-        let (app, yahoo, [sold, held]) = app().await;
-        sqlx::query("UPDATE security SET isin = NULL WHERE id = ?")
-            .bind(held)
-            .execute(app.ledger.pool())
-            .await
-            .unwrap();
-
-        let prices = super::prices(&app.ledger, &[sold, held]).await.unwrap();
-
-        assert_eq!(prices[&sold], []);
-        assert_eq!(prices[&held], []);
-        assert_eq!(yahoo.asked(), ["find DE0000000011"]);
-        assert_eq!(
-            not_fetched(&app.ledger).await.unwrap(),
-            [
-                NoPrice {
-                    security: "Fonds A".into(),
-                    reason: NoPriceReason::NotFound,
-                },
-                NoPrice {
-                    security: "Fonds B".into(),
-                    reason: NoPriceReason::NoIsin,
-                },
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_symbol_without_prices_is_not_found_and_the_next_security_is_still_fetched() {
-        let (app, yahoo, [sold, held]) = app().await;
-        yahoo.list("DE0000000011", "DELISTED.F");
-        yahoo.list("DE0000000029", "0P0000B.F");
-        yahoo.price("0P0000B.F", date!(2025 - 02 - 03), 50_00);
-
-        let prices = super::prices(&app.ledger, &[sold, held]).await.unwrap();
-
-        assert_eq!(
-            days(&prices[&held]),
-            [("2025-02-03", 50_00, Origin::Fetched)]
-        );
-        assert_eq!(
-            not_fetched(&app.ledger).await.unwrap(),
-            [NoPrice {
-                security: "Fonds A".into(),
-                reason: NoPriceReason::NotFound,
-            }]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failing_fetch_is_listed_the_view_gets_the_prices_kept_and_the_next_look_tries_again()
-    {
-        let (app, yahoo, [sold, held]) = app().await;
-        yahoo.list("DE0000000011", "0P0000A.F");
-        yahoo.list("DE0000000029", "0P0000B.F");
-        yahoo.price("0P0000A.F", date!(2025 - 01 - 07), 101_00);
-        yahoo.price("0P0000B.F", date!(2025 - 02 - 03), 50_00);
-        sqlx::query(
-            "INSERT INTO price (security_id, date, currency, numerator, denominator) \
-             VALUES (?, '2025-01-06', 'EUR', 9_950, 100)",
-        )
-        .bind(sold)
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-        yahoo.reachable(false);
-
-        let offline = super::prices(&app.ledger, &[sold, held]).await.unwrap();
-
-        assert_eq!(
-            days(&offline[&sold]),
-            [("2025-01-06", 99_50, Origin::History)]
-        );
-        assert_eq!(
-            yahoo.asked(),
-            ["find DE0000000011"],
-            "asked once, then no more"
-        );
-        let failed = |security: &str| NoPrice {
-            security: security.into(),
-            reason: NoPriceReason::Failed,
-        };
-        assert_eq!(
-            not_fetched(&app.ledger).await.unwrap(),
-            [failed("Fonds A"), failed("Fonds B")]
-        );
-
-        yahoo.reachable(true);
-        let online = super::prices(&app.ledger, &[sold, held]).await.unwrap();
-
-        assert_eq!(
-            days(&online[&sold]),
-            [
-                ("2025-01-06", 99_50, Origin::History),
-                ("2025-01-07", 101_00, Origin::Fetched),
-            ]
-        );
-        assert_eq!(
-            days(&online[&held]),
-            [("2025-02-03", 50_00, Origin::Fetched)]
-        );
-        assert_eq!(not_fetched(&app.ledger).await.unwrap(), []);
-    }
-
-    #[tokio::test]
-    async fn a_security_without_an_isin_is_found_by_kmymoneys_symbol_when_that_is_one() {
-        let (app, yahoo, [sold, held]) = app().await;
-        sqlx::query(
-            "UPDATE security SET isin = NULL, \
-                 symbol = CASE id WHEN ?1 THEN 'FR0010135103' ELSE 'FONDIROPA' END",
-        )
-        .bind(sold)
-        .execute(app.ledger.pool())
-        .await
-        .unwrap();
-
-        super::prices(&app.ledger, &[sold, held]).await.unwrap();
-
-        assert_eq!(yahoo.asked(), ["find FR0010135103"]);
-        assert_eq!(
-            not_fetched(&app.ledger).await.unwrap()[1],
-            NoPrice {
-                security: "Fonds B".into(),
-                reason: NoPriceReason::NoIsin,
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn a_trade_before_the_days_fetched_has_only_the_days_before_them_fetched() {
-        let (app, yahoo, [sold, _]) = app().await;
-        yahoo.list("DE0000000011", "0P0000A.F");
-        super::prices(&app.ledger, &[sold]).await.unwrap();
-        // The buy turns out to have been a month earlier.
-        sqlx::query("UPDATE txn SET date = '2024-12-02' WHERE date = '2025-01-06'")
-            .execute(app.ledger.pool())
-            .await
-            .unwrap();
-
-        super::prices(&app.ledger, &[sold]).await.unwrap();
-
-        assert_eq!(
-            yahoo.asked(),
-            [
-                "find DE0000000011",
-                "fetch 0P0000A.F 2025-01-06 2025-01-08",
-                "fetch 0P0000A.F 2024-12-02 2025-01-05",
-            ]
-        );
-    }
-
-    const SEARCH_BOUVET: &str = include_str!("../testdata/online-prices/yahoo-search-bouvet.json");
+    const SEARCH_BOUVET: &str =
+        include_str!("../../testdata/online-prices/yahoo-search-bouvet.json");
     const SEARCH_UNIGLOBAL: &str =
-        include_str!("../testdata/online-prices/yahoo-search-uniglobal.json");
+        include_str!("../../testdata/online-prices/yahoo-search-uniglobal.json");
     const SEARCH_NOTHING: &str =
-        include_str!("../testdata/online-prices/yahoo-search-nothing.json");
+        include_str!("../../testdata/online-prices/yahoo-search-nothing.json");
     /// Bouvet's prices from 31.12.2024 through 07.01.2025, as recorded.
     const CHART_BOUVET: &str =
-        include_str!("../testdata/online-prices/yahoo-chart-bouvet-new-year-2025.json");
+        include_str!("../../testdata/online-prices/yahoo-chart-bouvet-new-year-2025.json");
     const CHART_BEFORE_ITS_HISTORY: &str =
-        include_str!("../testdata/online-prices/yahoo-chart-before-its-history.json");
+        include_str!("../../testdata/online-prices/yahoo-chart-before-its-history.json");
 
     #[test]
     fn yahoos_search_by_isin_gives_the_first_securitys_symbol() {

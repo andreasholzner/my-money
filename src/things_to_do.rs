@@ -66,7 +66,7 @@ impl Reminders {
             open_transfers_line(crate::transfer::open::old_count(&self.ledger, today).await?),
             to_review_line(crate::review::count(&self.ledger).await?),
             no_exchange_rate_line(crate::transfer::rates_missing(&self.ledger).await?),
-            no_prices_line(crate::online_price::not_fetched(&self.ledger).await?),
+            no_prices_line(crate::price::not_fetched(&self.ledger).await?),
             backup_line(backup::last_confirmed(&self.ledger).await?, now),
             self.versions.deploy_line().await,
         ];

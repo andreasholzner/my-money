@@ -134,17 +134,14 @@ pub async fn app_with_rates(
     app_with_sources(
         history,
         exchange_rates,
-        crate::online_price::OnlinePrices::without_source(),
+        crate::price::OnlinePrices::without_source(),
     )
     .await
 }
 
 /// [`app`], fetching the prices of securities it does not keep through
 /// `online_prices` (US-59).
-pub async fn app_with_prices(
-    history: &History,
-    online_prices: crate::online_price::OnlinePrices,
-) -> App {
+pub async fn app_with_prices(history: &History, online_prices: crate::price::OnlinePrices) -> App {
     app_with_sources(
         history,
         crate::exchange_rate::ExchangeRates::without_source(),
@@ -156,7 +153,7 @@ pub async fn app_with_prices(
 async fn app_with_sources(
     history: &History,
     exchange_rates: crate::exchange_rate::ExchangeRates,
-    online_prices: crate::online_price::OnlinePrices,
+    online_prices: crate::price::OnlinePrices,
 ) -> App {
     let data = tempfile::tempdir().unwrap();
     let ledger = Ledger::open(data.path())

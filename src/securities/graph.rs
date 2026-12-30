@@ -13,10 +13,10 @@ use axum::{
 use my_money_types::{GraphDay, Money, SecuritiesGraph, SecuritiesGraphQuery};
 use time::Date;
 
-use super::{DAY_FORMAT, latest, value_of};
+use super::DAY_FORMAT;
 use crate::holdings::{self, Change, Position};
 use crate::ledger::Ledger;
-use crate::online_price::{self, Price};
+use crate::price::{self, Need, Prices};
 use crate::reporting_currency;
 
 /// GET [`my_money_types::SECURITIES_GRAPH_PATH`]: the graph a
@@ -75,9 +75,9 @@ async fn read(ledger: &Ledger, query: &SecuritiesGraphQuery) -> anyhow::Result<S
     let mut securities: Vec<i64> = held.iter().map(|(held, _)| held.security_id).collect();
     securities.sort_unstable();
     securities.dedup();
-    let prices = online_price::prices(ledger, &securities).await?;
+    let prices = price::of(ledger, &securities, Need::History).await?;
 
-    let no_prices = Vec::new();
+    let no_prices = Prices::default();
     let mut held_on: Vec<HeldOn> = Vec::new();
     for (held, changes) in &held {
         let prices = prices.get(&held.security_id).unwrap_or(&no_prices);
@@ -141,24 +141,21 @@ struct HeldOn {
 
 /// A security of a depot of `currency` on each of `days` it is held:
 /// `changes` booked through each day, first in, first out, and its units
-/// valued at the latest of `prices`, ordered by day, that is not after it.
+/// valued at the price that counts that day.
 fn on_days(
     currency: &str,
     changes: &[Change],
-    prices: &[Price],
+    prices: &Prices,
     days: &[Date],
 ) -> anyhow::Result<Vec<HeldOn>> {
     let mut held_on = Vec::new();
     let mut position = Position::default();
-    let (mut booked, mut priced) = (0, 0);
+    let mut booked = 0;
     for (at, day) in days.iter().enumerate() {
         let day = day.format(DAY_FORMAT)?;
         while booked < changes.len() && changes[booked].day <= day {
             position.apply(&changes[booked]);
             booked += 1;
-        }
-        while priced < prices.len() && prices[priced].day <= day {
-            priced += 1;
         }
         let units = position.units();
         if units == 0 {
@@ -168,14 +165,8 @@ fn on_days(
             currency: currency.to_string(),
             amount: position.cost(),
         };
-        let value = match latest(&prices[..priced], currency) {
-            Some(price) => {
-                let (numerator, denominator) = price.price;
-                Money {
-                    currency: price.currency.clone(),
-                    amount: value_of(units, numerator, denominator),
-                }
-            }
+        let value = match prices.on(&day, currency) {
+            Some(price) => price.value(units),
             None => cost.clone(),
         };
         held_on.push(HeldOn { at, value, cost });

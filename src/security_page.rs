@@ -9,12 +9,11 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use my_money_types::{EnteredPrice, PriceEntry, PriceProblem, SecurityPage};
+use my_money_types::{PriceEntry, PriceProblem, SecurityPage, SecurityPrice};
 use time::{Date, macros::format_description};
 
 use crate::ledger::Ledger;
-use crate::online_price;
-use crate::securities;
+use crate::price::{self, Need};
 
 const DAY_FORMAT: &[time::format_description::FormatItem<'static>] =
     format_description!("[year]-[month]-[day]");
@@ -32,7 +31,8 @@ pub async fn page(State(ledger): State<Ledger>, Path(security_id): Path<i64>) ->
 }
 
 /// The page of the security `security_id`; `None` for no such security.
-/// The prices missing of one still held are fetched first (US-59).
+/// The prices missing of one still held are fetched first (US-59); a sold
+/// one's page puts no security among the things to do.
 async fn read(ledger: &Ledger, security_id: i64) -> anyhow::Result<Option<SecurityPage>> {
     let Some((name, currency, isin)): Option<(String, String, Option<String>)> =
         sqlx::query_as("SELECT name, currency, isin FROM security WHERE id = ?")
@@ -42,42 +42,14 @@ async fn read(ledger: &Ledger, security_id: i64) -> anyhow::Result<Option<Securi
     else {
         return Ok(None);
     };
-    // Fetched only for one held, as in the table of all securities: a
-    // sold one's page puts no security among the things to do.
-    let held: bool = sqlx::query_scalar(
-        "SELECT coalesce(sum(units), 0) > 0 FROM trade \
-         WHERE security_id = ? AND kind <> 'dividend'",
-    )
-    .bind(security_id)
-    .fetch_one(ledger.pool())
-    .await?;
-    let prices = if held {
-        online_price::prices(ledger, &[security_id])
-            .await?
-            .remove(&security_id)
-            .unwrap_or_default()
-    } else {
-        online_price::kept(ledger, security_id).await?
-    };
-    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
-        "SELECT date, numerator, denominator FROM entered_price \
-         WHERE security_id = ? ORDER BY date DESC",
-    )
-    .bind(security_id)
-    .fetch_all(ledger.pool())
-    .await?;
-    let entered = rows
-        .into_iter()
-        .map(|(day, numerator, denominator)| EnteredPrice {
-            counts: prices
-                .iter()
-                .any(|price| price.day == day && price.origin == online_price::Origin::Entered),
-            day,
-            numerator,
-            denominator,
-        })
-        .collect();
-    let price = securities::latest(&prices, &currency).map(securities::shown);
+    let prices = price::of(ledger, &[security_id], Need::Today)
+        .await?
+        .remove(&security_id)
+        .unwrap_or_default();
+    let entered = price::entered(ledger, security_id).await?;
+    let price = prices
+        .on(&ledger.today().format(DAY_FORMAT)?, &currency)
+        .map(SecurityPrice::from);
     Ok(Some(SecurityPage {
         id: security_id,
         name,
@@ -378,7 +350,7 @@ mod tests {
             assert_eq!(page.price.map(|price| price.day), Some("2024-12-31".into()));
             // Without an ISIN, a look at its prices lists it among the
             // things to do.
-            let not_fetched = crate::online_price::not_fetched(&app.ledger).await.unwrap();
+            let not_fetched = crate::price::not_fetched(&app.ledger).await.unwrap();
             assert_eq!(not_fetched.len(), listed);
         }
     }

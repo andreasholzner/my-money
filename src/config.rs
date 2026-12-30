@@ -48,7 +48,7 @@ pub const YAHOO_FINANCE_API_ENV_VAR: &str = "MY_MONEY_YAHOO_FINANCE_API";
 /// `MY_MONEY_YAHOO_FINANCE_API`, or Yahoo Finance's own (US-59).
 pub fn yahoo_finance_api() -> String {
     std::env::var(YAHOO_FINANCE_API_ENV_VAR)
-        .unwrap_or_else(|_| crate::online_price::YAHOO_FINANCE_API.to_string())
+        .unwrap_or_else(|_| crate::price::YAHOO_FINANCE_API.to_string())
 }
 
 /// `MY_MONEY_SPA_DIR`, or where `dx build --release` puts the bundle.

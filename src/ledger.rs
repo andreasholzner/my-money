@@ -12,7 +12,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::clock::Clock;
 use crate::exchange_rate::ExchangeRates;
-use crate::online_price::OnlinePrices;
+use crate::price::OnlinePrices;
 
 /// The ledger's file in the data directory.
 pub const DB_FILENAME: &str = "ledger.db";
