@@ -3,6 +3,7 @@
 //! account, from the reference account.
 
 use crate::history::{Account, History, Leg, Transaction};
+use crate::import::depot_booking::{self, Importer};
 use crate::price::tests::every_price;
 use crate::test_app::*;
 use my_money_types::{
@@ -115,19 +116,18 @@ async fn dated(app: &App, name: &str) -> Vec<(String, i64, i64)> {
     rows
 }
 
-/// The trades of the depot, oldest first: their kind, security's ISIN,
-/// units and where they come from.
+/// The trades Minveo's import booked, oldest first: their kind,
+/// security's ISIN (else its symbol), units and where they come from.
 async fn trades(app: &App) -> Vec<(String, String, i64, String)> {
-    sqlx::query_as(
-        "SELECT trade.kind, coalesce(security.isin, security.symbol), trade.units, \
-                trade.units_from \
-         FROM trade JOIN security ON security.id = trade.security_id \
-         JOIN txn ON txn.id = trade.txn_id \
-         ORDER BY txn.date, trade.id",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap()
+    depot_booking::tests::booked(&app.ledger, Importer::Minveo)
+        .await
+        .into_iter()
+        .filter_map(|booked| {
+            let trade = booked.trade?;
+            let security = trade.isin.or(trade.symbol).unwrap();
+            Some((trade.kind, security, trade.units, trade.units_from))
+        })
+        .collect()
 }
 
 fn trade(kind: &str, isin: &str, units: i64, from: &str) -> (String, String, i64, String) {

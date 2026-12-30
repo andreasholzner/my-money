@@ -15,10 +15,6 @@ use sqlx::SqliteConnection;
 
 /// The depot imports, each booking its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Minveo and DNB's funds book here next")
-)]
 pub(crate) enum Importer {
     /// Minveo's statements of a depot's cash account and its documents
     /// (US-82).
@@ -48,10 +44,6 @@ impl Importer {
 
 /// What an import books.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Minveo and DNB's funds book here next")
-)]
 pub(super) enum DepotBooking {
     /// A transaction of its own.
     Made(Made),
@@ -289,6 +281,12 @@ async fn insert_trade(tx: &mut SqliteConnection, txn: i64, trade: &Trade) -> sql
     .fetch_one(&mut *tx)
     .await
 }
+
+/// The SQL saying a trade, a row `trade`, is one an import booked, the
+/// import's code bound in its place: made with its transaction, or added.
+pub(super) const BOOKED_BY: &str = "EXISTS (SELECT 1 FROM depot_booking \
+     WHERE depot_booking.importer = ? AND (depot_booking.trade_id = trade.id \
+         OR (depot_booking.trade_id IS NULL AND depot_booking.txn_id = trade.txn_id)))";
 
 /// A trade an import booked, as the ledger holds it.
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]

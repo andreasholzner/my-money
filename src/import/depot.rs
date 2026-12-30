@@ -19,6 +19,7 @@ use my_money_types::DocumentType;
 use regex::Regex;
 use sqlx::SqliteConnection;
 
+use super::depot_booking::{self, Added, DepotBooking, Importer, Made, Trade};
 use super::depot_documents::{self, Fact, READER};
 use super::read_once::{self, DocumentReader};
 use super::units::{self, Documents, MonthEnd, Notice, Sold};
@@ -52,6 +53,7 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
     .await?;
     let mut tx = ledger.pool().begin().await?;
     let mut printed = Vec::new();
+    let mut wanted = Vec::new();
     for (depot, cash, currency) in depots {
         let documents: Vec<i64> = placed
             .iter()
@@ -63,8 +65,9 @@ pub(super) async fn catch_up(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
             cash,
             currency: &currency,
         };
-        printed.extend(book(&mut tx, depot, &documents).await?);
+        printed.extend(book(&mut tx, depot, &documents, &mut wanted).await?);
     }
+    depot_booking::keep(&mut tx, Importer::Minveo, &wanted).await?;
     tx.commit().await?;
     Ok(printed)
 }
@@ -238,51 +241,15 @@ impl Booked {
     }
 }
 
-/// The SQL for a trade, a row `trade`, booked from the statements of a
-/// depot's cash account and its documents: not KMyMoney's, nor one read
-/// from DNB's fund documents (US-94), nor a depot booking of another
-/// import.
-const BOOKED_HERE: &str = "trade.units_from NOT IN ('history', 'receipt') \
-     AND trade.txn_id NOT IN (SELECT txn_id FROM depot_booking)";
-
-/// Books the trades of the depot from the statements of its cash account
-/// and its `documents`, in place of those booked before.
+/// Adds to `wanted` the trades of the depot its cash account's statements
+/// and its `documents` book, and gives the prices they print.
 async fn book(
     tx: &mut SqliteConnection,
     depot: Depot<'_>,
     documents: &[i64],
+    wanted: &mut Vec<DepotBooking>,
 ) -> anyhow::Result<Vec<Printed>> {
     let mut printed = Vec::new();
-    // The transactions of the trades booked before: an adjustment's, and a
-    // trade's whose legs went with their statement, are left with nothing.
-    // KMyMoney's are not, nor those read from DNB's fund documents (US-94)
-    // or VPS's (US-55), or from ING DiBa's notices (US-93), or Union
-    // Investment's statements (US-56).
-    let traded: Vec<i64> = sqlx::query_scalar(&format!(
-        "SELECT txn_id FROM trade WHERE depot_id = ? AND {BOOKED_HERE}"
-    ))
-    .bind(depot.id)
-    .fetch_all(&mut *tx)
-    .await?;
-    sqlx::query(&format!(
-        "DELETE FROM trade WHERE depot_id = ? AND {BOOKED_HERE}"
-    ))
-    .bind(depot.id)
-    .execute(&mut *tx)
-    .await?;
-    let emptied: Vec<i64> = sqlx::query_scalar(
-        "SELECT value FROM json_each(?) WHERE NOT EXISTS \
-         (SELECT 1 FROM leg WHERE leg.txn_id = value) AND NOT EXISTS \
-         (SELECT 1 FROM trade WHERE trade.txn_id = value)",
-    )
-    .bind(serde_json::to_string(&traded)?)
-    .fetch_all(&mut *tx)
-    .await?;
-    crate::split::drop_parts(&mut *tx, &emptied).await?;
-    sqlx::query("DELETE FROM txn WHERE id IN (SELECT value FROM json_each(?))")
-        .bind(serde_json::to_string(&emptied)?)
-        .execute(&mut *tx)
-        .await?;
     sqlx::query(
         "DELETE FROM statement_unreconciled WHERE document_id IN \
              (SELECT document_id FROM statement_import WHERE account_id = ?)",
@@ -493,21 +460,18 @@ async fn book(
                 )
             }
         };
-        sqlx::query(
-            "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, currency, \
-                                units_from) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(booking.txn_id)
-        .bind(depot.id)
-        .bind(security)
-        .bind(kind)
-        .bind(units)
-        .bind(amount)
-        .bind(depot.currency)
-        .bind(from)
-        .execute(&mut *tx)
-        .await?;
+        wanted.push(DepotBooking::Added(Added {
+            txn: booking.txn_id,
+            trade: Trade {
+                depot: depot.id,
+                security,
+                kind,
+                units,
+                amount,
+                currency: depot.currency.to_string(),
+                units_from: from,
+            },
+        }));
     }
 
     for unexplained in &worked.unexplained {
@@ -525,27 +489,24 @@ async fn book(
                 }
                 _ => month.end.clone(),
             };
-            let txn: i64 = sqlx::query_scalar("INSERT INTO txn (date) VALUES (?) RETURNING id")
-                .bind(&day)
-                .fetch_one(&mut *tx)
-                .await?;
-            sqlx::query(
-                "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, \
-                                    currency, units_from) \
-                 VALUES (?, ?, ?, ?, ?, 0, ?, 'adjustment')",
-            )
-            .bind(txn)
-            .bind(depot.id)
-            .bind(security)
-            .bind(if unexplained.difference > 0 {
-                "add"
-            } else {
-                "remove"
-            })
-            .bind(unexplained.difference)
-            .bind(depot.currency)
-            .execute(&mut *tx)
-            .await?;
+            wanted.push(DepotBooking::Made(Made {
+                day,
+                payee: None,
+                leg: None,
+                trade: Some(Trade {
+                    depot: depot.id,
+                    security,
+                    kind: if unexplained.difference > 0 {
+                        "add"
+                    } else {
+                        "remove"
+                    },
+                    units: unexplained.difference,
+                    amount: 0,
+                    currency: depot.currency.to_string(),
+                    units_from: "adjustment",
+                }),
+            }));
         }
         if month.after_gap {
             // The break in continuity before it is listed instead.

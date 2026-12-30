@@ -30,6 +30,7 @@ use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 use time::Duration;
 
+use super::depot_booking::{self, Added, DepotBooking, Importer, Made};
 use super::depot_mismatch::{self, Difference};
 use super::dnb_funds::{self, Fact, Kind, READER};
 use super::read_once::{self, DocumentReader};
@@ -319,43 +320,18 @@ fn trades(facts: &[FactRow]) -> Vec<Trade> {
 /// those booked before, and lists what the depot does not hold as they say.
 async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Vec<Printed>> {
     let mut printed = Vec::new();
-    // The trades booked before, and the money of their sales.
-    let traded: Vec<i64> =
-        sqlx::query_scalar("SELECT txn_id FROM trade WHERE units_from = 'receipt'")
-            .fetch_all(&mut *tx)
-            .await?;
-    let ids = serde_json::to_string(&traded)?;
-    sqlx::query("DELETE FROM trade WHERE units_from = 'receipt'")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "DELETE FROM leg WHERE source = 'notice' AND txn_id IN (SELECT value FROM json_each(?))",
-    )
-    .bind(&ids)
-    .execute(&mut *tx)
-    .await?;
-    let emptied: Vec<i64> = sqlx::query_scalar(
-        "SELECT value FROM json_each(?) WHERE NOT EXISTS \
-         (SELECT 1 FROM leg WHERE leg.txn_id = value) AND NOT EXISTS \
-         (SELECT 1 FROM trade WHERE trade.txn_id = value)",
-    )
-    .bind(&ids)
-    .fetch_all(&mut *tx)
-    .await?;
-    crate::split::drop_parts(&mut *tx, &emptied).await?;
-    sqlx::query("DELETE FROM txn WHERE id IN (SELECT value FROM json_each(?))")
-        .bind(serde_json::to_string(&emptied)?)
-        .execute(&mut *tx)
-        .await?;
+    let mut wanted: Vec<DepotBooking> = Vec::new();
     depot_mismatch::clear(tx, Bank::Dnb).await?;
 
     let Some((depot, currency)) = the_depot(tx).await? else {
+        depot_booking::keep(tx, Importer::DnbFunds, &wanted).await?;
         return Ok(printed);
     };
     let facts = facts(tx, documents).await?;
     let cash = cash_account(tx, &facts, depot).await?;
     shares::book(tx, &facts, depot, &currency, cash).await?;
     if facts.is_empty() {
+        depot_booking::keep(tx, Importer::DnbFunds, &wanted).await?;
         return Ok(printed);
     }
     let isin_of: HashMap<String, String> = facts
@@ -429,41 +405,29 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
             Kind::Sale => ("sell", -trade.units, -trade.amount),
             Kind::Fee => ("remove", -trade.units, 0),
         };
-        let txn = match paying.get(&at) {
-            Some(&txn) => txn,
-            None => {
-                let txn: i64 = sqlx::query_scalar("INSERT INTO txn (date) VALUES (?) RETURNING id")
-                    .bind(&trade.day)
-                    .fetch_one(&mut *tx)
-                    .await?;
-                if let (Kind::Sale, Some(cash)) = (trade.kind, cash) {
-                    sqlx::query(
-                        "INSERT INTO leg (txn_id, account_id, amount, source) \
-                         VALUES (?, ?, ?, 'notice')",
-                    )
-                    .bind(txn)
-                    .bind(cash)
-                    .bind(trade.amount)
-                    .execute(&mut *tx)
-                    .await?;
-                }
-                txn
-            }
+        let booked = depot_booking::Trade {
+            depot,
+            security,
+            kind,
+            units,
+            amount,
+            currency: currency.clone(),
+            units_from: "receipt",
         };
-        sqlx::query(
-            "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, currency, \
-                                units_from) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'receipt')",
-        )
-        .bind(txn)
-        .bind(depot)
-        .bind(security)
-        .bind(kind)
-        .bind(units)
-        .bind(amount)
-        .bind(&currency)
-        .execute(&mut *tx)
-        .await?;
+        // A trade nothing paid for is a transaction of its own, a sale's
+        // with its money on the cash account.
+        wanted.push(match paying.get(&at) {
+            Some(&txn) => DepotBooking::Added(Added { txn, trade: booked }),
+            None => DepotBooking::Made(Made {
+                day: trade.day.clone(),
+                payee: None,
+                leg: match (trade.kind, cash) {
+                    (Kind::Sale, Some(cash)) => Some((cash, trade.amount)),
+                    _ => None,
+                },
+                trade: Some(booked),
+            }),
+        });
     }
 
     // What the documents say the depot holds, against what it holds by the
@@ -486,14 +450,19 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
         };
         let held = match found {
             Some(security) => {
-                let other: i64 = sqlx::query_scalar(
-                    "SELECT coalesce(sum(trade.units), 0) FROM trade JOIN txn ON txn.id = trade.txn_id \
-                     WHERE trade.depot_id = ? AND trade.security_id = ? \
-                       AND trade.units_from <> 'receipt' AND txn.date <= ?",
-                )
+                // The trades other than those booked here before, which
+                // those wanted now take the place of.
+                let other: i64 = sqlx::query_scalar(&format!(
+                    "SELECT coalesce(sum(trade.units), 0) FROM trade \
+                     JOIN txn ON txn.id = trade.txn_id \
+                     WHERE trade.depot_id = ? AND trade.security_id = ? AND txn.date <= ? \
+                       AND NOT {}",
+                    depot_booking::BOOKED_BY
+                ))
                 .bind(depot)
                 .bind(security)
                 .bind(day)
+                .bind(Importer::DnbFunds.code())
                 .fetch_one(&mut *tx)
                 .await?;
                 let imported: i64 = trades
@@ -520,23 +489,20 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
             continue;
         }
         if let (Some(security), true) = (found, difference.abs() <= ROUNDING) {
-            let txn: i64 = sqlx::query_scalar("INSERT INTO txn (date) VALUES (?) RETURNING id")
-                .bind(day)
-                .fetch_one(&mut *tx)
-                .await?;
-            sqlx::query(
-                "INSERT INTO trade (txn_id, depot_id, security_id, kind, units, amount, currency, \
-                                    units_from) \
-                 VALUES (?, ?, ?, ?, ?, 0, ?, 'receipt')",
-            )
-            .bind(txn)
-            .bind(depot)
-            .bind(security)
-            .bind(if difference > 0 { "add" } else { "remove" })
-            .bind(difference)
-            .bind(&currency)
-            .execute(&mut *tx)
-            .await?;
+            wanted.push(DepotBooking::Made(Made {
+                day: day.clone(),
+                payee: None,
+                leg: None,
+                trade: Some(depot_booking::Trade {
+                    depot,
+                    security,
+                    kind: if difference > 0 { "add" } else { "remove" },
+                    units: difference,
+                    amount: 0,
+                    currency: currency.clone(),
+                    units_from: "receipt",
+                }),
+            }));
             made_up.push((security, day.clone(), difference));
             continue;
         }
@@ -562,6 +528,8 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
         )
         .await?;
     }
+
+    depot_booking::keep(tx, Importer::DnbFunds, &wanted).await?;
 
     // The prices the documents print, of the securities the ledger has
     // (US-58): of the funds' trades, the shares' lots and buys, and the
@@ -614,20 +582,24 @@ async fn debits(
     trade: &Trade,
 ) -> anyhow::Result<Vec<Debit>> {
     let from = (crate::missing::day(&trade.day)? - Duration::days(DEBITED_BEFORE)).to_string();
-    let rows: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
+    // A debit with a trade on it other than one booked here before, which
+    // the trades wanted now take the place of, paid for something else.
+    let rows: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(&format!(
         "SELECT leg.id, leg.txn_id, coalesce(leg.date, txn.date) AS day, leg.statement_text \
          FROM leg JOIN txn ON txn.id = leg.txn_id \
          WHERE leg.account_id = ? AND leg.source = 'statement' AND leg.amount = ? \
            AND coalesce(leg.date, txn.date) BETWEEN ? AND ? \
            AND NOT EXISTS (SELECT 1 FROM leg AS other \
                            WHERE other.txn_id = leg.txn_id AND other.id <> leg.id) \
-           AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id) \
+           AND NOT EXISTS (SELECT 1 FROM trade WHERE trade.txn_id = leg.txn_id AND NOT {}) \
          ORDER BY day, leg.id",
-    )
+        depot_booking::BOOKED_BY
+    ))
     .bind(account)
     .bind(-trade.amount)
     .bind(from)
     .bind(&trade.day)
+    .bind(Importer::DnbFunds.code())
     .fetch_all(&mut *tx)
     .await?;
     Ok(rows

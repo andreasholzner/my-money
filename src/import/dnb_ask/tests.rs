@@ -89,20 +89,25 @@ async fn documents(app: &App, names: &[&str]) {
     upload(app, &files).await;
 }
 
-/// The trades of 2025 on the depot, by day: their kind, security, units,
-/// amount, and the account their money is on, if any.
+/// The trades DNB's fund documents booked, by day: their kind, security,
+/// units, amount, and the account their money is on, if any.
 async fn trades(app: &App) -> Vec<(String, String, String, i64, i64, Option<String>)> {
-    sqlx::query_as(
-        "SELECT txn.date, trade.kind, security.name, trade.units, trade.amount, \
-                (SELECT account.name FROM leg JOIN account ON account.id = leg.account_id \
-                 WHERE leg.txn_id = txn.id) \
-         FROM trade JOIN security ON security.id = trade.security_id \
-         JOIN txn ON txn.id = trade.txn_id \
-         WHERE txn.date > '2024-12-31' ORDER BY txn.date, trade.id",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap()
+    depot_booking::tests::booked(&app.ledger, Importer::DnbFunds)
+        .await
+        .into_iter()
+        .filter_map(|booked| {
+            let trade = booked.trade?;
+            let account = booked.legs.into_iter().next().map(|(account, _)| account);
+            Some((
+                booked.day,
+                trade.kind,
+                trade.security,
+                trade.units,
+                trade.amount,
+                account,
+            ))
+        })
+        .collect()
 }
 
 fn trade(
@@ -406,14 +411,35 @@ async fn a_difference_within_dnbs_rounding_is_made_up_and_not_listed() {
     documents(&app, &["dnb-fund-receipt-old", "dnb-fund-statement"]).await;
 
     assert_eq!(flagged(&app).await.depots, []);
-    let made_up: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT txn.date, trade.kind, trade.units FROM trade JOIN txn ON txn.id = trade.txn_id \
-         WHERE trade.amount = 0 AND txn.date > '2024-12-31'",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
+    let made_up: Vec<(String, String, i64)> = trades(&app)
+        .await
+        .into_iter()
+        .filter(|(_, _, _, _, amount, _)| *amount == 0)
+        .map(|(day, kind, _, units, _, _)| (day, kind, units))
+        .collect();
     assert_eq!(made_up, [("2025-01-20".into(), "remove".into(), -100)]);
+    app.ledger.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sale_nothing_paid_stays_the_transaction_it_was_at_the_next_change() {
+    let app = ask_app().await;
+    documents(&app, &["dnb-dividend-payslip", "dnb-fund-receipt-sale"]).await;
+    let sale = async || -> i64 {
+        sqlx::query_scalar(
+            "SELECT leg.txn_id FROM leg JOIN account ON account.id = leg.account_id \
+             WHERE account.name = 'DNB Aksjesparekonto' AND leg.amount = 7350000",
+        )
+        .fetch_one(app.ledger.pool())
+        .await
+        .unwrap()
+    };
+    let before = sale().await;
+
+    documents(&app, &["dnb-fund-statement"]).await;
+
+    // So what the owner set on it stays too.
+    assert_eq!(sale().await, before);
     app.ledger.close().await.unwrap();
 }
 

@@ -23,11 +23,14 @@ pub(crate) struct Booked {
     pub added: bool,
 }
 
-/// A booking's trade, by its depot's and its security's names.
+/// A booking's trade, by its depot's and its security's names, with the
+/// security's ISIN and symbol.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BookedTrade {
     pub depot: String,
     pub security: String,
+    pub isin: Option<String>,
+    pub symbol: Option<String>,
     pub kind: String,
     pub units: i64,
     pub amount: i64,
@@ -35,13 +38,15 @@ pub(crate) struct BookedTrade {
     pub units_from: String,
 }
 
-/// What `importer` has booked, by day.
+/// What `importer` has booked, by day, then in the order it booked them.
 pub(crate) async fn booked(ledger: &Ledger, importer: Importer) -> Vec<Booked> {
     type Row = (
         String,
         Option<String>,
         i64,
         Option<i64>,
+        Option<String>,
+        Option<String>,
         Option<String>,
         Option<String>,
         Option<String>,
@@ -53,8 +58,8 @@ pub(crate) async fn booked(ledger: &Ledger, importer: Importer) -> Vec<Booked> {
     // A made booking's trade is the one on its transaction.
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT txn.date, payee.name, txn.id, depot_booking.trade_id, \
-                depot.name, security.name, trade.kind, trade.units, trade.amount, \
-                trade.currency, trade.units_from \
+                depot.name, security.name, security.isin, security.symbol, \
+                trade.kind, trade.units, trade.amount, trade.currency, trade.units_from \
          FROM depot_booking JOIN txn ON txn.id = depot_booking.txn_id \
          LEFT JOIN payee ON payee.id = txn.payee_id \
          LEFT JOIN trade ON trade.id = coalesce(depot_booking.trade_id, \
@@ -62,14 +67,28 @@ pub(crate) async fn booked(ledger: &Ledger, importer: Importer) -> Vec<Booked> {
          LEFT JOIN account AS depot ON depot.id = trade.depot_id \
          LEFT JOIN security ON security.id = trade.security_id \
          WHERE depot_booking.importer = ? \
-         ORDER BY txn.date, txn.id, trade.id",
+         ORDER BY txn.date, depot_booking.rowid",
     )
     .bind(importer.code())
     .fetch_all(ledger.pool())
     .await
     .unwrap();
     let mut booked = Vec::new();
-    for (day, payee, txn, added, depot, security, kind, units, amount, currency, units_from) in rows
+    for (
+        day,
+        payee,
+        txn,
+        added,
+        depot,
+        security,
+        isin,
+        symbol,
+        kind,
+        units,
+        amount,
+        currency,
+        units_from,
+    ) in rows
     {
         let legs: Vec<(String, i64)> = sqlx::query_as(
             "SELECT account.name, leg.amount FROM leg JOIN account ON account.id = leg.account_id \
@@ -86,6 +105,8 @@ pub(crate) async fn booked(ledger: &Ledger, importer: Importer) -> Vec<Booked> {
             trade: kind.map(|kind| BookedTrade {
                 depot: depot.unwrap(),
                 security: security.unwrap(),
+                isin,
+                symbol,
                 kind,
                 units: units.unwrap(),
                 amount: amount.unwrap(),
@@ -214,6 +235,8 @@ fn dividend_booked(amount: i64) -> Booked {
         trade: Some(BookedTrade {
             depot: "Depot".into(),
             security: "Beispielfonds".into(),
+            isin: None,
+            symbol: None,
             kind: "dividend".into(),
             units: 0,
             amount,
@@ -232,6 +255,8 @@ fn buy_booked(units: i64) -> Booked {
         trade: Some(BookedTrade {
             depot: "Depot".into(),
             security: "Beispielfonds".into(),
+            isin: None,
+            symbol: None,
             kind: "buy".into(),
             units,
             amount: 100_00,
