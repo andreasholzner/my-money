@@ -6,7 +6,7 @@
 mod again;
 mod continuity;
 mod depot;
-mod depot_booking;
+pub(crate) mod depot_booking;
 mod depot_documents;
 mod depot_mismatch;
 mod direkt1822;

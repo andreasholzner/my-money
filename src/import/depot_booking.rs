@@ -13,6 +13,8 @@ use std::collections::{HashMap, HashSet};
 
 use sqlx::SqliteConnection;
 
+pub(crate) use crate::holdings::UnitsFrom;
+
 /// The depot imports, each booking its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Importer {
@@ -78,7 +80,7 @@ pub(super) struct Trade {
     pub units: i64,
     pub amount: i64,
     pub currency: String,
-    pub units_from: &'static str,
+    pub units_from: UnitsFrom,
 }
 
 impl Trade {
@@ -91,7 +93,7 @@ impl Trade {
             self.units,
             self.amount,
             self.currency,
-            self.units_from
+            self.units_from.code()
         )
     }
 }
@@ -287,6 +289,12 @@ async fn insert_trade(tx: &mut SqliteConnection, txn: i64, trade: &Trade) -> sql
 pub(super) const BOOKED_BY: &str = "EXISTS (SELECT 1 FROM depot_booking \
      WHERE depot_booking.importer = ? AND (depot_booking.trade_id = trade.id \
          OR (depot_booking.trade_id IS NULL AND depot_booking.txn_id = trade.txn_id)))";
+
+/// The SQL saying a trade, a row `trade`, is one a depot import booked;
+/// one none booked is KMyMoney's.
+pub(crate) const BOOKED: &str = "EXISTS (SELECT 1 FROM depot_booking \
+     WHERE depot_booking.trade_id = trade.id \
+         OR (depot_booking.trade_id IS NULL AND depot_booking.txn_id = trade.txn_id))";
 
 /// A trade an import booked, as the ledger holds it.
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]

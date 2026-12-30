@@ -19,7 +19,7 @@ use my_money_types::DocumentType;
 use regex::Regex;
 use sqlx::SqliteConnection;
 
-use super::depot_booking::{self, Added, DepotBooking, Importer, Made, Trade};
+use super::depot_booking::{self, Added, DepotBooking, Importer, Made, Trade, UnitsFrom};
 use super::depot_documents::{self, Fact, READER};
 use super::read_once::{self, DocumentReader};
 use super::units::{self, Documents, MonthEnd, Notice, Sold};
@@ -448,7 +448,7 @@ async fn book(
         };
         let security = securities[&key_of(wkn)];
         let (kind, units, amount, from) = match traded {
-            Traded::Distribution => ("dividend", 0, booking.amount, "none"),
+            Traded::Distribution => ("dividend", 0, booking.amount, UnitsFrom::None),
             Traded::Buy | Traded::Sale => {
                 let (units, from) = worked.units[&booking.id];
                 let sale = traded == Traded::Sale;
@@ -456,7 +456,7 @@ async fn book(
                     if sale { "sell" } else { "buy" },
                     if sale { -units } else { units },
                     -booking.amount,
-                    from.code(),
+                    from,
                 )
             }
         };
@@ -504,7 +504,7 @@ async fn book(
                     units: unexplained.difference,
                     amount: 0,
                     currency: depot.currency.to_string(),
-                    units_from: "adjustment",
+                    units_from: UnitsFrom::Adjustment,
                 }),
             }));
         }

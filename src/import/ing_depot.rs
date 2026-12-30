@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 
-use super::depot_booking::{self, DepotBooking, Importer, Made, Trade};
+use super::depot_booking::{self, DepotBooking, Importer, Made, Trade, UnitsFrom};
 use super::depot_mismatch::{self, Listed};
 use super::ing_notices::{self, Fact, READER};
 use super::read_once::{self, DocumentReader};
@@ -373,9 +373,9 @@ async fn book(
         }
         let units = fact.units.unwrap_or_default();
         let (kind, units, traded, leg, units_from) = match fact.kind.as_str() {
-            "buy" => ("buy", units, amount, -amount, "notice"),
-            "sell" => ("sell", -units, -amount, amount, "notice"),
-            _ => ("dividend", 0, amount, amount, "none"),
+            "buy" => ("buy", units, amount, -amount, UnitsFrom::Printed),
+            "sell" => ("sell", -units, -amount, amount, UnitsFrom::Printed),
+            _ => ("dividend", 0, amount, amount, UnitsFrom::None),
         };
         // Income is paid by its security, as the ledger names it.
         let payee = if income {

@@ -2,6 +2,7 @@
 //! account with its balance (US-70), and each account's transactions
 //! (US-16). Read only: nothing here changes the ledger.
 
+use crate::holdings::UnitsFrom;
 use axum::{
     Json,
     extract::{Path, Query, State, rejection::QueryRejection},
@@ -283,7 +284,7 @@ struct Leg {
     /// units, with where they come from (US-82).
     security: Option<String>,
     units: Option<i64>,
-    units_from: Option<String>,
+    units_from: Option<UnitsFrom>,
 }
 
 impl Leg {
@@ -294,10 +295,10 @@ impl Leg {
             security: self.security.clone()?,
             units: self
                 .units
-                .filter(|_| !matches!(self.units_from.as_deref(), Some("none" | "unknown"))),
+                .filter(|_| !matches!(self.units_from, Some(UnitsFrom::None | UnitsFrom::Unknown))),
             worked_out: matches!(
-                self.units_from.as_deref(),
-                Some("change" | "shared" | "adjustment")
+                self.units_from,
+                Some(UnitsFrom::Change | UnitsFrom::Shared | UnitsFrom::Adjustment)
             ),
         })
     }

@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 
-use super::depot_booking::{self, DepotBooking, Importer, Made, Trade};
+use super::depot_booking::{self, DepotBooking, Importer, Made, Trade, UnitsFrom};
 use super::depot_mismatch::{self, Listed};
 use super::read_once::{self, DocumentReader};
 use super::securities;
@@ -284,8 +284,7 @@ async fn book(
             units,
             amount: traded,
             currency: currency.clone(),
-            // The statement prints the units, as a notice does.
-            units_from: "notice",
+            units_from: UnitsFrom::Printed,
         };
         match booking {
             Booking::Fee => {

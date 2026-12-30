@@ -30,7 +30,7 @@ use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 use time::Duration;
 
-use super::depot_booking::{self, Added, DepotBooking, Importer, Made};
+use super::depot_booking::{self, Added, DepotBooking, Importer, Made, UnitsFrom};
 use super::depot_mismatch::{self, Difference};
 use super::dnb_funds::{self, Fact, Kind, READER};
 use super::read_once::{self, DocumentReader};
@@ -412,7 +412,7 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
             units,
             amount,
             currency: currency.clone(),
-            units_from: "receipt",
+            units_from: UnitsFrom::Printed,
         };
         // A trade nothing paid for is a transaction of its own, a sale's
         // with its money on the cash account.
@@ -500,7 +500,7 @@ async fn book(tx: &mut SqliteConnection, documents: &[i64]) -> anyhow::Result<Ve
                     units: difference,
                     amount: 0,
                     currency: currency.clone(),
-                    units_from: "receipt",
+                    units_from: UnitsFrom::Printed, // As DNB's register prints them.
                 }),
             }));
             made_up.push((security, day.clone(), difference));

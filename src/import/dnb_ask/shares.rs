@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use sqlx::SqliteConnection;
 
-use super::super::depot_booking::{self, DepotBooking, Importer, Made, Trade};
+use super::super::depot_booking::{self, DepotBooking, Importer, Made, Trade, UnitsFrom};
 use super::super::dnb_funds::Shares;
 use super::super::securities;
 use super::FactRow;
@@ -78,7 +78,7 @@ pub(super) async fn book(
                     units: printed.units,
                     amount: printed.amount,
                     currency: currency.to_string(),
-                    units_from: "notice",
+                    units_from: UnitsFrom::Printed,
                 }),
             })
         };
@@ -106,7 +106,7 @@ pub(super) async fn book(
                     units: 0,
                     amount: printed.amount,
                     currency: currency.to_string(),
-                    units_from: "none",
+                    units_from: UnitsFrom::None,
                 }),
             })),
         }

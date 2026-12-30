@@ -18,7 +18,49 @@
 
 use std::collections::BTreeMap;
 
+use crate::import::depot_booking::BOOKED;
 use crate::ledger::Ledger;
+
+/// How a trade's units are known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "snake_case")]
+pub(crate) enum UnitsFrom {
+    /// As a document prints them, or KMyMoney's history has them.
+    Printed,
+    /// Worked out, of a month of Minveo's (US-82): the units its lot
+    /// report gives the sale,
+    Lot,
+    /// its credit for the sale,
+    TaxCredit,
+    /// the month's change in the security's units,
+    Change,
+    /// that change shared among the month's trades by their amounts,
+    Shared,
+    /// or none that adds up: no units.
+    Unknown,
+    /// The correction of a month of Minveo's that does not add up, with no
+    /// money of its own, so the depot holds what the month's statement
+    /// says at its end.
+    Adjustment,
+    /// A distribution: no units to have.
+    None,
+}
+
+impl UnitsFrom {
+    /// As the ledger records it.
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            UnitsFrom::Printed => "printed",
+            UnitsFrom::Lot => "lot",
+            UnitsFrom::TaxCredit => "tax_credit",
+            UnitsFrom::Change => "change",
+            UnitsFrom::Shared => "shared",
+            UnitsFrom::Unknown => "unknown",
+            UnitsFrom::Adjustment => "adjustment",
+            UnitsFrom::None => "none",
+        }
+    }
+}
 
 /// The category KMyMoney books a sale's charges in, the bank's fees, apart
 /// from the taxes withheld.
@@ -265,11 +307,11 @@ pub async fn days(ledger: &Ledger) -> anyhow::Result<Vec<(Held, Vec<Day>)>> {
 /// Every trade moving units, by depot and security name, and the
 /// statements of the depots' cash accounts.
 async fn read(ledger: &Ledger) -> anyhow::Result<(Vec<Traded>, Vec<Statement>)> {
-    let traded: Vec<Traded> = sqlx::query_as(
+    let traded: Vec<Traded> = sqlx::query_as(&format!(
         "SELECT trade.id, txn.date AS day, depot.id AS depot_id, depot.name AS depot, \
                 depot.currency AS depot_currency, \
                 security.id AS security_id, security.name AS security, trade.kind, trade.units, trade.amount, \
-                trade.currency, trade.units_from, \
+                trade.currency, trade.units_from, NOT {BOOKED} AS history, \
                 (SELECT coalesce(sum(split.amount), 0) FROM split \
                  WHERE split.txn_id = txn.id AND split.amount < 0 \
                    AND split.currency = trade.currency) AS spending, \
@@ -287,7 +329,7 @@ async fn read(ledger: &Ledger) -> anyhow::Result<(Vec<Traded>, Vec<Statement>)> 
          JOIN security ON security.id = trade.security_id \
          WHERE trade.kind <> 'dividend' \
          ORDER BY depot.name, depot.id, security.name, security.id",
-    )
+    ))
     .bind(FEES)
     .fetch_all(ledger.pool())
     .await?;
@@ -378,7 +420,9 @@ struct Traded {
     units: i64,
     amount: i64,
     currency: String,
-    units_from: String,
+    units_from: UnitsFrom,
+    /// KMyMoney's: no depot import booked it.
+    history: bool,
     spending: i64,
     fees: i64,
     legs: Option<i64>,
@@ -399,7 +443,7 @@ impl Traded {
     /// month of Minveo's that does not add up: a trade without units, or
     /// the month's correction (US-82).
     fn merged(&self) -> bool {
-        matches!(self.units_from.as_str(), "unknown" | "adjustment")
+        matches!(self.units_from, UnitsFrom::Unknown | UnitsFrom::Adjustment)
     }
 
     /// The month of Minveo's that does not add up that it is of, if it is
@@ -429,12 +473,12 @@ impl Traded {
     /// withheld aside; one whose money reached none paid the fee booked
     /// beside it, as UniGlobal's yearly fee, and brings its value.
     fn change(&self) -> Change {
-        let money = match (self.units_from.as_str(), self.units > 0) {
-            ("history", _) if self.currency != self.depot_currency => {
+        let money = match (self.history, self.units > 0) {
+            (true, _) if self.currency != self.depot_currency => {
                 self.legs.map_or(self.amount, |legs| -legs)
             }
-            ("history", true) if self.trades == 1 => self.amount - self.spending,
-            ("history", false) if self.trades == 1 && self.legs.is_some_and(|legs| legs != 0) => {
+            (true, true) if self.trades == 1 => self.amount - self.spending,
+            (true, false) if self.trades == 1 && self.legs.is_some_and(|legs| legs != 0) => {
                 self.amount - self.fees
             }
             _ => self.amount,
@@ -812,6 +856,13 @@ mod from_the_ledger {
         .execute(pool)
         .await
         .unwrap();
+        sqlx::query(
+            "INSERT INTO depot_booking (importer, key, txn_id) VALUES ('minveo', 'test ' || ?1, ?1)",
+        )
+        .bind(txn)
+        .execute(pool)
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -822,7 +873,7 @@ mod from_the_ledger {
             ..history()
         })
         .await;
-        minveo(&app, "2025-01-10", "buy", 10 * UNIT, 100_00, "notice").await;
+        minveo(&app, "2025-01-10", "buy", 10 * UNIT, 100_00, "printed").await;
         // March: units added.
         minveo(&app, "2025-03-10", "buy", 0, 50_00, "unknown").await;
         minveo(&app, "2025-03-20", "sell", 0, -20_00, "unknown").await;
@@ -904,7 +955,7 @@ mod from_the_ledger {
         statement(&app, "2025-04-01", "2025-04-30").await;
         // May's statement is missing: June's correction is made at its end.
         statement(&app, "2025-06-01", "2025-06-30").await;
-        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "notice").await;
+        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "printed").await;
         minveo(&app, "2025-05-31", "add", 2 * UNIT, 0, "adjustment").await;
         minveo(&app, "2025-06-10", "buy", 0, 40_00, "unknown").await;
 
@@ -922,7 +973,7 @@ mod from_the_ledger {
         .await;
         statement(&app, "2025-04-01", "2025-04-30").await;
         statement(&app, "2025-06-01", "2025-06-30").await;
-        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "notice").await;
+        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "printed").await;
         minveo(&app, "2025-04-10", "buy", 0, 5_00, "unknown").await;
         minveo(&app, "2025-05-31", "add", 2 * UNIT, 0, "adjustment").await;
         minveo(&app, "2025-06-10", "buy", 0, 40_00, "unknown").await;
@@ -960,7 +1011,7 @@ mod from_the_ledger {
         .await;
         statement(&app, "2025-04-01", "2025-04-30").await;
         statement(&app, "2025-05-01", "2025-05-31").await;
-        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "notice").await;
+        minveo(&app, "2025-04-10", "buy", 10 * UNIT, 100_00, "printed").await;
         // Booked on 30 April, its money valued on 2 May.
         minveo(&app, "2025-04-30", "buy", 0, 30_00, "unknown").await;
         sqlx::query(

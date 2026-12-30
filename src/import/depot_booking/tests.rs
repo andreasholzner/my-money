@@ -196,7 +196,7 @@ fn trade(ids: &Ids, kind: &'static str, units: i64, amount: i64) -> Trade {
         units,
         amount,
         currency: "EUR".into(),
-        units_from: "notice",
+        units_from: UnitsFrom::Printed,
     }
 }
 
@@ -207,7 +207,7 @@ fn dividend(ids: &Ids, amount: i64) -> DepotBooking {
         payee: Some("Beispielfonds".into()),
         leg: Some((ids.giro, amount)),
         trade: Some(Trade {
-            units_from: "none",
+            units_from: UnitsFrom::None,
             ..trade(ids, "dividend", 0, amount)
         }),
     })
@@ -261,7 +261,7 @@ fn buy_booked(units: i64) -> Booked {
             units,
             amount: 100_00,
             currency: "EUR".into(),
-            units_from: "notice".into(),
+            units_from: "printed".into(),
         }),
         added: true,
     }

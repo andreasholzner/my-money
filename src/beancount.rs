@@ -2068,6 +2068,13 @@ for day in sys.argv[2:]:
             .execute(pool)
             .await
             .unwrap();
+            sqlx::query(
+                "INSERT INTO depot_booking (importer, key, txn_id) VALUES ('minveo', 'test ' || ?1, ?1)",
+            )
+            .bind(txn)
+            .execute(pool)
+            .await
+            .unwrap();
         }
 
         #[tokio::test]

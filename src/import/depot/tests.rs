@@ -408,7 +408,10 @@ async fn a_trade_notice_and_the_closed_trades_give_the_units_of_their_trades() {
     january_and_february(&app).await;
 
     let trades = trades(&app).await;
-    assert_eq!(trades[2], trade("buy", "IE0000000001", 16 * UNIT, "notice"));
+    assert_eq!(
+        trades[2],
+        trade("buy", "IE0000000001", 16 * UNIT, "printed")
+    );
     assert_eq!(trades[5], trade("sell", "IE0000000003", -61 * UNIT, "lot"));
     app.ledger.close().await.unwrap();
 }

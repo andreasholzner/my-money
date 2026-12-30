@@ -18,6 +18,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::holdings::UnitsFrom;
+
 /// A statement's month end: what the depot held then, units by ISIN.
 #[derive(Debug, Clone, Default)]
 pub struct MonthEnd {
@@ -66,32 +68,6 @@ pub struct Documents {
     pub tax_credits: Vec<Sold>,
 }
 
-/// Where a trade's units come from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    Notice,
-    Lot,
-    TaxCredit,
-    Change,
-    Shared,
-    /// None that adds up: no units.
-    Unknown,
-}
-
-impl Source {
-    /// As the ledger records it.
-    pub fn code(self) -> &'static str {
-        match self {
-            Source::Notice => "notice",
-            Source::Lot => "lot",
-            Source::TaxCredit => "tax_credit",
-            Source::Change => "change",
-            Source::Shared => "shared",
-            Source::Unknown => "unknown",
-        }
-    }
-}
-
 /// The units the trades of a month leave unexplained for a security, made
 /// up by an adjustment at the month end.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,14 +85,14 @@ pub struct Unexplained {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Worked {
     /// By trade: its units, unsigned, and where they come from.
-    pub units: HashMap<i64, (i64, Source)>,
+    pub units: HashMap<i64, (i64, UnitsFrom)>,
     pub unexplained: Vec<Unexplained>,
 }
 
 /// Works out the units of `trades` from `documents` and the month ends
 /// `months`, in their order: see the module's documentation.
 pub fn work_out(months: &[MonthEnd], trades: &[Trade], documents: &Documents) -> Worked {
-    let mut units: HashMap<i64, (i64, Source)> = HashMap::new();
+    let mut units: HashMap<i64, (i64, UnitsFrom)> = HashMap::new();
     let mut used = vec![false; documents.notices.len()];
     for trade in trades {
         let notice = documents
@@ -132,11 +108,11 @@ pub fn work_out(months: &[MonthEnd], trades: &[Trade], documents: &Documents) ->
             });
         if let Some(at) = notice {
             used[at] = true;
-            units.insert(trade.id, (documents.notices[at].units, Source::Notice));
+            units.insert(trade.id, (documents.notices[at].units, UnitsFrom::Printed));
         }
     }
     // Units sold that day, given the one sale of the security then.
-    let sold_on = |sold: &[Sold], source: Source, units: &mut HashMap<i64, (i64, Source)>| {
+    let sold_on = |sold: &[Sold], source: UnitsFrom, units: &mut HashMap<i64, (i64, UnitsFrom)>| {
         let mut by_day: HashMap<(&str, &str), i64> = HashMap::new();
         for lot in sold {
             *by_day.entry((&lot.isin, &lot.day)).or_default() += lot.units;
@@ -158,8 +134,8 @@ pub fn work_out(months: &[MonthEnd], trades: &[Trade], documents: &Documents) ->
             }
         }
     };
-    sold_on(&documents.lots, Source::Lot, &mut units);
-    sold_on(&documents.tax_credits, Source::TaxCredit, &mut units);
+    sold_on(&documents.lots, UnitsFrom::Lot, &mut units);
+    sold_on(&documents.tax_credits, UnitsFrom::TaxCredit, &mut units);
 
     let mut unexplained = Vec::new();
     let empty = HashMap::new();
@@ -208,7 +184,7 @@ pub fn work_out(months: &[MonthEnd], trades: &[Trade], documents: &Documents) ->
                 Some(shares) => units.extend(shares),
                 None => {
                     for trade in &without {
-                        units.insert(trade.id, (0, Source::Unknown));
+                        units.insert(trade.id, (0, UnitsFrom::Unknown));
                     }
                     if rest != 0 || !without.is_empty() {
                         unexplained.push(Unexplained {
@@ -224,7 +200,7 @@ pub fn work_out(months: &[MonthEnd], trades: &[Trade], documents: &Documents) ->
     }
     // Those of a month no statement shows yet.
     for trade in trades {
-        units.entry(trade.id).or_insert((0, Source::Unknown));
+        units.entry(trade.id).or_insert((0, UnitsFrom::Unknown));
     }
     Worked { units, unexplained }
 }
@@ -232,7 +208,7 @@ pub fn work_out(months: &[MonthEnd], trades: &[Trade], documents: &Documents) ->
 /// The units `rest`, signed, shared among the trades `without` units:
 /// all to one, or by their amounts among several, all buys or all sales.
 /// `None` if there are none, or the units do not fit them.
-fn share(rest: i64, without: &[&Trade]) -> Option<Vec<(i64, (i64, Source))>> {
+fn share(rest: i64, without: &[&Trade]) -> Option<Vec<(i64, (i64, UnitsFrom))>> {
     let first = without.first()?;
     if without.iter().any(|t| t.sale != first.sale) {
         return None;
@@ -242,7 +218,7 @@ fn share(rest: i64, without: &[&Trade]) -> Option<Vec<(i64, (i64, Source))>> {
         return None;
     }
     if let [trade] = without {
-        return Some(vec![(trade.id, (units, Source::Change))]);
+        return Some(vec![(trade.id, (units, UnitsFrom::Change))]);
     }
     let total: i64 = without.iter().map(|t| t.amount).sum();
     if total <= 0 {
@@ -278,7 +254,7 @@ fn share(rest: i64, without: &[&Trade]) -> Option<Vec<(i64, (i64, Source))>> {
         without
             .iter()
             .zip(shares)
-            .map(|(trade, share)| (trade.id, (share as i64 * step, Source::Shared)))
+            .map(|(trade, share)| (trade.id, (share as i64 * step, UnitsFrom::Shared)))
             .collect(),
     )
 }
@@ -324,7 +300,7 @@ mod tests {
         trade(id, isin, true, amount, value_date)
     }
 
-    fn units_of(worked: &Worked, id: i64) -> (i64, Source) {
+    fn units_of(worked: &Worked, id: i64) -> (i64, UnitsFrom) {
         worked.units[&id]
     }
 
@@ -347,7 +323,7 @@ mod tests {
             &[buy(1, "A", 500, "2020-07-12")],
             &Documents::default(),
         );
-        assert_eq!(units_of(&worked, 1), (10 * UNIT, Source::Change));
+        assert_eq!(units_of(&worked, 1), (10 * UNIT, UnitsFrom::Change));
         assert_eq!(
             worked.unexplained,
             [Unexplained {
@@ -370,7 +346,7 @@ mod tests {
             &[buy(1, "A", 500, "2021-02-12")],
             &Documents::default(),
         );
-        assert_eq!(units_of(&worked, 1), (6 * UNIT, Source::Change));
+        assert_eq!(units_of(&worked, 1), (6 * UNIT, UnitsFrom::Change));
         assert_eq!(later(&worked), []);
     }
 
@@ -385,7 +361,7 @@ mod tests {
         let mut bought = buy(1, "A", 500, "2021-03-02");
         bought.booking_date = "2021-02-26".into();
         let worked = work_out(&months, &[bought], &Documents::default());
-        assert_eq!(units_of(&worked, 1), (4 * UNIT, Source::Change));
+        assert_eq!(units_of(&worked, 1), (4 * UNIT, UnitsFrom::Change));
         assert_eq!(later(&worked), []);
     }
 
@@ -407,9 +383,9 @@ mod tests {
             ..Documents::default()
         };
         let worked = work_out(&months, &trades, &documents);
-        assert_eq!(units_of(&worked, 1), (10 * UNIT, Source::Notice));
+        assert_eq!(units_of(&worked, 1), (10 * UNIT, UnitsFrom::Printed));
         // The rest of the change goes to the other.
-        assert_eq!(units_of(&worked, 2), (6 * UNIT, Source::Change));
+        assert_eq!(units_of(&worked, 2), (6 * UNIT, UnitsFrom::Change));
     }
 
     #[test]
@@ -435,10 +411,10 @@ mod tests {
             ..Documents::default()
         };
         let worked = work_out(&months, &trades, &documents);
-        assert_eq!(units_of(&worked, 1), (11 * UNIT, Source::Lot));
-        assert_eq!(units_of(&worked, 2), (4 * UNIT, Source::Change));
-        assert_eq!(units_of(&worked, 3), (6 * UNIT, Source::TaxCredit));
-        assert_eq!(units_of(&worked, 4), (2 * UNIT, Source::Change));
+        assert_eq!(units_of(&worked, 1), (11 * UNIT, UnitsFrom::Lot));
+        assert_eq!(units_of(&worked, 2), (4 * UNIT, UnitsFrom::Change));
+        assert_eq!(units_of(&worked, 3), (6 * UNIT, UnitsFrom::TaxCredit));
+        assert_eq!(units_of(&worked, 4), (2 * UNIT, UnitsFrom::Change));
         assert_eq!(later(&worked), []);
     }
 
@@ -461,8 +437,8 @@ mod tests {
             ..Documents::default()
         };
         let worked = work_out(&months, &trades, &documents);
-        assert_eq!(units_of(&worked, 1), (8 * UNIT, Source::Shared));
-        assert_eq!(units_of(&worked, 2), (2 * UNIT, Source::Shared));
+        assert_eq!(units_of(&worked, 1), (8 * UNIT, UnitsFrom::Shared));
+        assert_eq!(units_of(&worked, 2), (2 * UNIT, UnitsFrom::Shared));
     }
 
     #[test]
@@ -474,14 +450,14 @@ mod tests {
             buy(3, "A", 100, "2021-02-03"),
         ];
         let worked = work_out(&months, &trades, &Documents::default());
-        let shares: Vec<(i64, Source)> = (1..=3).map(|id| units_of(&worked, id)).collect();
+        let shares: Vec<(i64, UnitsFrom)> = (1..=3).map(|id| units_of(&worked, id)).collect();
         // In whole units, as the change is.
         assert_eq!(
             shares,
             [
-                (4 * UNIT, Source::Shared),
-                (3 * UNIT, Source::Shared),
-                (3 * UNIT, Source::Shared)
+                (4 * UNIT, UnitsFrom::Shared),
+                (3 * UNIT, UnitsFrom::Shared),
+                (3 * UNIT, UnitsFrom::Shared)
             ]
         );
         assert_eq!(later(&worked), []);
@@ -495,8 +471,8 @@ mod tests {
             buy(2, "A", 27_198, "2021-10-27"),
         ];
         let worked = work_out(&months, &trades, &Documents::default());
-        assert_eq!(units_of(&worked, 1), (85 * UNIT, Source::Shared));
-        assert_eq!(units_of(&worked, 2), (4 * UNIT, Source::Shared));
+        assert_eq!(units_of(&worked, 1), (85 * UNIT, UnitsFrom::Shared));
+        assert_eq!(units_of(&worked, 2), (4 * UNIT, UnitsFrom::Shared));
 
         let mut months = months;
         months[1].holdings.insert("A".into(), 2_500_000);
@@ -505,8 +481,8 @@ mod tests {
             buy(2, "A", 300, "2021-10-27"),
         ];
         let worked = work_out(&months, &trades, &Documents::default());
-        assert_eq!(units_of(&worked, 1), (625_000, Source::Shared));
-        assert_eq!(units_of(&worked, 2), (1_875_000, Source::Shared));
+        assert_eq!(units_of(&worked, 1), (625_000, UnitsFrom::Shared));
+        assert_eq!(units_of(&worked, 2), (1_875_000, UnitsFrom::Shared));
     }
 
     #[test]
@@ -518,8 +494,8 @@ mod tests {
             sale(2, "A", 480, "2022-02-20"),
         ];
         let worked = work_out(&months, &trades, &Documents::default());
-        assert_eq!(units_of(&worked, 1), (0, Source::Unknown));
-        assert_eq!(units_of(&worked, 2), (0, Source::Unknown));
+        assert_eq!(units_of(&worked, 1), (0, UnitsFrom::Unknown));
+        assert_eq!(units_of(&worked, 2), (0, UnitsFrom::Unknown));
         assert_eq!(
             later(&worked),
             [Unexplained {
@@ -579,7 +555,7 @@ mod tests {
             &[sale(1, "A", 100, "2021-02-05")],
             &Documents::default(),
         );
-        assert_eq!(units_of(&worked, 1), (0, Source::Unknown));
+        assert_eq!(units_of(&worked, 1), (0, UnitsFrom::Unknown));
         assert_eq!(later(&worked)[0].difference, UNIT);
         assert_eq!(later(&worked)[0].unknown, 1);
     }
@@ -604,8 +580,8 @@ mod tests {
             buy(2, "B", 50, "2021-07-05"),
         ];
         let worked = work_out(&months, &trades, &documents);
-        assert_eq!(units_of(&worked, 1), (0, Source::Unknown));
-        assert_eq!(units_of(&worked, 2), (UNIT, Source::Notice));
+        assert_eq!(units_of(&worked, 1), (0, UnitsFrom::Unknown));
+        assert_eq!(units_of(&worked, 2), (UNIT, UnitsFrom::Printed));
         assert_eq!(
             later(&worked),
             [Unexplained {
@@ -625,7 +601,7 @@ mod tests {
             &[buy(1, "A", 500, "2021-02-03")],
             &Documents::default(),
         );
-        assert_eq!(units_of(&worked, 1), (0, Source::Unknown));
+        assert_eq!(units_of(&worked, 1), (0, UnitsFrom::Unknown));
         assert_eq!(later(&worked), []);
     }
 }
