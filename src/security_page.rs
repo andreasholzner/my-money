@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{EnteredPrice, PriceEntry, PriceProblem, SecurityPage};
-use time::{Date, OffsetDateTime, macros::format_description};
+use time::{Date, macros::format_description};
 
 use crate::ledger::Ledger;
 use crate::online_price;
@@ -97,7 +97,7 @@ pub async fn enter(
 ) -> Response {
     let problem = if entry.numerator <= 0 || entry.denominator <= 0 {
         Some(PriceProblem::NotPositive)
-    } else if !is_a_day_up_to_today(&day) {
+    } else if !is_a_day_up_to(&day, ledger.today()) {
         Some(PriceProblem::NoDay)
     } else {
         None
@@ -170,9 +170,9 @@ async fn exists(ledger: &Ledger, security_id: i64) -> sqlx::Result<bool> {
         .await
 }
 
-/// Whether `day` is a day written `YYYY-MM-DD`, today or before.
-fn is_a_day_up_to_today(day: &str) -> bool {
-    Date::parse(day, DAY_FORMAT).is_ok_and(|day| day <= OffsetDateTime::now_utc().date())
+/// Whether `day` is a day written `YYYY-MM-DD`, `today` or before.
+fn is_a_day_up_to(day: &str, today: Date) -> bool {
+    Date::parse(day, DAY_FORMAT).is_ok_and(|day| day <= today)
 }
 
 #[cfg(test)]
@@ -345,7 +345,7 @@ mod tests {
             ("2025-03-31", (5, 0), PriceProblem::NotPositive),
             ("2025-02-30", (5, 1), PriceProblem::NoDay),
             ("31.03.2025", (5, 1), PriceProblem::NoDay),
-            ("2999-01-01", (5, 1), PriceProblem::NoDay),
+            ("2026-12-31", (5, 1), PriceProblem::NoDay),
         ] {
             let entry = json!({ "numerator": price.0, "denominator": price.1 });
             let response = request(&app, "PUT", &entered_price_path(id, day), Some(&entry)).await;

@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{GraphDay, Money, SecuritiesGraph, SecuritiesGraphQuery};
-use time::{Date, OffsetDateTime};
+use time::Date;
 
 use super::{DAY_FORMAT, latest, value_of};
 use crate::holdings::{self, Change, Position};
@@ -39,7 +39,7 @@ pub async fn graph(
 
 /// The graph `query` asks for, through today.
 async fn read(ledger: &Ledger, query: &SecuritiesGraphQuery) -> anyhow::Result<SecuritiesGraph> {
-    let today = OffsetDateTime::now_utc().date();
+    let today = ledger.today();
     let held: Vec<_> = holdings::changes(ledger, &today.format(DAY_FORMAT)?)
         .await?
         .into_iter()
@@ -85,7 +85,7 @@ async fn read(ledger: &Ledger, query: &SecuritiesGraphQuery) -> anyhow::Result<S
     }
 
     // Each day's own rate, or for today the latest kept.
-    let latest_rate = reporting_currency::latest_day();
+    let latest_rate = reporting_currency::latest_day(ledger);
     let on_its_day = |money: fn(&HeldOn) -> &Money| -> Vec<(Money, Date)> {
         held_on
             .iter()
@@ -203,7 +203,6 @@ mod tests {
     use crate::test_app::{self, get_json};
     use my_money_types::{GraphDay, SecuritiesGraph};
     use std::sync::Arc;
-    use time::OffsetDateTime;
     use time::macros::date;
 
     /// The graph's day `day`.
@@ -231,7 +230,7 @@ mod tests {
         let graph: SecuritiesGraph =
             get_json(&app, "/api/securities-graph?currency=EUR&range=all").await;
 
-        let today = OffsetDateTime::now_utc().date().to_string();
+        let today = app.ledger.today().to_string();
         assert_eq!(
             graph.days.first().map(|d| d.day.as_str()),
             Some("2020-01-10")
@@ -311,7 +310,7 @@ mod tests {
     #[tokio::test]
     async fn a_range_of_one_or_five_years_starts_that_long_before_today_with_what_was_held() {
         let app = test_app::app(&history()).await;
-        let today = OffsetDateTime::now_utc().date();
+        let today = app.ledger.today();
 
         for (range, years) in [("year", 1), ("five_years", 5)] {
             let graph: SecuritiesGraph = get_json(

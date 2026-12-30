@@ -14,7 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{Gap, Kind, Missing, MissingStatement, MissingStatements, Numbers, Period};
-use time::{Date, Duration, OffsetDateTime, format_description::well_known::Iso8601, macros::date};
+use time::{Date, Duration, format_description::well_known::Iso8601, macros::date};
 
 use crate::archive;
 use crate::ledger::Ledger;
@@ -32,7 +32,7 @@ const MONTHLY: Duration = Duration::days(31);
 
 /// GET [`my_money_types::MISSING_PATH`].
 pub async fn list(State(ledger): State<Ledger>) -> Response {
-    match missing_statements(&ledger, OffsetDateTime::now_utc().date()).await {
+    match missing_statements(&ledger, ledger.today()).await {
         Ok(list) => Json(list).into_response(),
         Err(error) => {
             tracing::error!("Listing the statements missing failed: {error:#}");

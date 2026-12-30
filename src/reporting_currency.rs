@@ -10,9 +10,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::ReportingCurrency;
-use time::{Date, OffsetDateTime};
+use time::Date;
 
 use crate::auth;
+use crate::ledger::Ledger;
 
 /// The cookie that keeps the reporting currency chosen on a device.
 pub const COOKIE_NAME: &str = "my_money_reporting_currency";
@@ -43,9 +44,9 @@ pub async fn switch(currency: Result<Json<ReportingCurrency>, JsonRejection>) ->
 /// The day whose rate is the latest: the last that is over, as a rate is
 /// kept only once its day is (US-45), so it is fetched once, not on every
 /// look at the overview.
-pub fn latest_day() -> Date {
-    OffsetDateTime::now_utc()
-        .date()
+pub fn latest_day(ledger: &Ledger) -> Date {
+    ledger
+        .today()
         .previous_day()
         .expect("today has a day before it")
 }
@@ -114,8 +115,16 @@ mod tests {
     /// Norges Bank, with yesterday's rates of EUR and SEK published.
     fn bank() -> Arc<Bank> {
         let bank = Arc::new(Bank::default());
-        bank.publish("EUR", super::latest_day(), "11.70");
-        bank.publish("SEK", super::latest_day(), "1.10");
+        bank.publish(
+            "EUR",
+            crate::clock::TEST_DAY.previous_day().unwrap(),
+            "11.70",
+        );
+        bank.publish(
+            "SEK",
+            crate::clock::TEST_DAY.previous_day().unwrap(),
+            "1.10",
+        );
         bank
     }
 
@@ -177,7 +186,11 @@ mod tests {
     #[tokio::test]
     async fn a_currency_norges_bank_has_no_rate_for_is_missing() {
         let bank = Arc::new(Bank::default());
-        bank.publish("EUR", super::latest_day(), "11.70");
+        bank.publish(
+            "EUR",
+            crate::clock::TEST_DAY.previous_day().unwrap(),
+            "11.70",
+        );
         let app = app_in_three_currencies(&bank).await;
 
         let overview: Overview = get_json(&app, "/api/overview?currency=EUR").await;

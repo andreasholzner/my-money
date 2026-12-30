@@ -182,7 +182,7 @@ async fn fetch_missing(ledger: &Ledger, securities: &[i64]) -> anyhow::Result<()
     .bind(serde_json::to_string(securities)?)
     .fetch_all(ledger.pool())
     .await?;
-    let today = OffsetDateTime::now_utc().date();
+    let today = ledger.today();
     let mut reachable = true;
     for needed in needed {
         let Some(first) = &needed.first else {
@@ -809,7 +809,7 @@ pub(crate) mod tests {
     async fn a_held_securitys_days_are_fetched_through_today_and_its_last_week_again_as_prices_come_late()
      {
         let (app, yahoo, [_, held]) = app().await;
-        let today = OffsetDateTime::now_utc().date();
+        let today = app.ledger.today();
         let yesterday = today.previous_day().unwrap();
         yahoo.list("DE0000000029", "0P0000B.F");
         yahoo.price("0P0000B.F", date!(2025 - 02 - 03), 50_00);

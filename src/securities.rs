@@ -19,7 +19,7 @@ use my_money_types::{
     DepotSecurities, Money, PriceSource, ReportingCurrency, Securities, SecuritiesQuery,
     SecurityPrice, SecurityRow, SecurityTotals,
 };
-use time::{Date, OffsetDateTime, macros::format_description};
+use time::{Date, macros::format_description};
 
 use crate::holdings;
 use crate::ledger::Ledger;
@@ -55,7 +55,7 @@ pub async fn table(
 /// `currency` at the latest rate.
 async fn read(ledger: &Ledger, currency: ReportingCurrency) -> anyhow::Result<Securities> {
     let depots = of_depots(ledger).await?;
-    let day = reporting_currency::latest_day();
+    let day = reporting_currency::latest_day(ledger);
     let mut total = SecurityTotals::zero(currency.code());
     let mut missing: Vec<String> = Vec::new();
     let mut rates = ledger.rates();
@@ -113,7 +113,7 @@ async fn read(ledger: &Ledger, currency: ReportingCurrency) -> anyhow::Result<Se
 /// Each depot that ever held a security, by name, with its securities as
 /// they stand today, each in the depot's currency.
 pub(crate) async fn of_depots(ledger: &Ledger) -> anyhow::Result<Vec<DepotSecurities>> {
-    let today = OffsetDateTime::now_utc().date().format(DAY_FORMAT)?;
+    let today = ledger.today().format(DAY_FORMAT)?;
     let mut rows: BTreeMap<(String, i64, String, i64), (String, SecurityRow)> = BTreeMap::new();
     let empty = |id: i64, name: &str| SecurityRow {
         id,
@@ -590,7 +590,11 @@ pub(super) mod tests {
             ..price(2, "2024-12-31", 12, 1)
         });
         let bank = Arc::new(Bank::default());
-        bank.publish("EUR", reporting_currency::latest_day(), "11.70");
+        bank.publish(
+            "EUR",
+            crate::clock::TEST_DAY.previous_day().unwrap(),
+            "11.70",
+        );
         let app = test_app::app_with_rates(&history, ExchangeRates::new(bank)).await;
 
         let securities: Securities = get_json(&app, "/api/securities?currency=EUR").await;

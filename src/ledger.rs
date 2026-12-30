@@ -10,6 +10,7 @@ use sqlx::{
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use crate::clock::Clock;
 use crate::exchange_rate::ExchangeRates;
 use crate::online_price::OnlinePrices;
 
@@ -37,6 +38,9 @@ pub struct Ledger {
     /// Where the prices of securities come from when one is not kept
     /// (US-59).
     online_prices: OnlinePrices,
+    /// What day it is: the system's, in a test build the fixed
+    /// [`crate::clock::TEST_DAY`].
+    clock: Clock,
 }
 
 impl Ledger {
@@ -70,6 +74,10 @@ impl Ledger {
             changing: Default::default(),
             exchange_rates: ExchangeRates::without_source(),
             online_prices: OnlinePrices::without_source(),
+            #[cfg(not(test))]
+            clock: Clock::system(),
+            #[cfg(test)]
+            clock: Clock::fixed(crate::clock::TEST_DAY),
         })
     }
 
@@ -99,6 +107,18 @@ impl Ledger {
 
     pub fn online_prices(&self) -> &OnlinePrices {
         &self.online_prices
+    }
+
+    /// Today, for every rule that depends on it; a moment is the
+    /// system's.
+    pub fn today(&self) -> time::Date {
+        self.clock.today()
+    }
+
+    /// Makes `day` today for this ledger and its clones.
+    #[cfg(test)]
+    pub fn set_today(&self, day: time::Date) {
+        self.clock.set(day);
     }
 
     /// A session of exchange rates for one look at a screen or one change

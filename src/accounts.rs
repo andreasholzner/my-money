@@ -71,6 +71,7 @@ async fn read_overview(
     language: Language,
     currency: ReportingCurrency,
 ) -> anyhow::Result<Overview> {
+    let today = ledger.today().to_string();
     let mut rows: Vec<OverviewRow> = sqlx::query_as(&format!(
         "SELECT account.id, account.name, account.currency, account.bank, {CLOSED} AS closed, \
                 coalesce(sum(leg.amount), 0) AS balance, \
@@ -82,6 +83,7 @@ async fn read_overview(
          GROUP BY account.id",
         recent_leg = in_last_three_months("recent_leg"),
     ))
+    .bind(&today)
     .fetch_all(ledger.pool())
     .await?;
     // The depots, their balance the market value of their securities (US-61); one
@@ -92,9 +94,10 @@ async fn read_overview(
                 (SELECT count(DISTINCT trade.txn_id) FROM trade \
                  JOIN txn ON txn.id = trade.txn_id \
                  WHERE trade.depot_id = account.id \
-                   AND txn.date >= date('now', '-3 months')) AS recent \
+                   AND txn.date >= date(?, '-3 months')) AS recent \
          FROM account WHERE account.depot",
     ))
+    .bind(&today)
     .fetch_all(ledger.pool())
     .await?;
     let securities = crate::securities::of_depots(ledger).await?;
@@ -117,6 +120,7 @@ async fn read_overview(
          GROUP BY account.bank",
         recent = in_last_three_months("leg"),
     ))
+    .bind(&today)
     .fetch_all(ledger.pool())
     .await?
     .into_iter()
@@ -171,7 +175,7 @@ async fn read_overview(
         .into_iter()
         .map(|(currency, amount)| Money { currency, amount })
         .collect();
-    let day = reporting_currency::latest_day();
+    let day = reporting_currency::latest_day(ledger);
     let amounts: Vec<(Money, time::Date)> =
         net_worth.iter().map(|money| (money.clone(), day)).collect();
     let converted = ledger
@@ -207,10 +211,11 @@ struct OverviewRow {
 }
 
 /// The condition on the leg `leg` of `txn` that it was booked within the
-/// last three months, by which the overview orders the banks and accounts
-/// (US-75): on its own date, if it has one (US-44).
+/// three months up to today, bound as its one parameter, by which the
+/// overview orders the banks and accounts (US-75): on its own date, if it
+/// has one (US-44).
 fn in_last_three_months(leg: &str) -> String {
-    format!("coalesce({leg}.date, txn.date) >= date('now', '-3 months')")
+    format!("coalesce({leg}.date, txn.date) >= date(?, '-3 months')")
 }
 
 /// How many rows a page of transactions has.
@@ -850,7 +855,7 @@ mod tests {
 
     /// The day `days` before today, as the ledger writes dates.
     fn days_ago(days: i64) -> String {
-        (time::OffsetDateTime::now_utc().date() - time::Duration::days(days)).to_string()
+        (crate::clock::TEST_DAY - time::Duration::days(days)).to_string()
     }
 
     /// Each group's kind and its accounts' names, in the order shown.

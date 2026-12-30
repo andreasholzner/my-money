@@ -52,18 +52,18 @@ impl Reminders {
     /// Every line due and not dismissed for an app built from `app`, in the
     /// order of [`TaskKind`].
     async fn lines(&self, app: Option<&str>) -> anyhow::Result<Vec<ThingToDo>> {
-        let now = OffsetDateTime::now_utc();
+        let (today, now) = (self.ledger.today(), OffsetDateTime::now_utc());
         let flagged = crate::import::flagged(&self.ledger).await?;
         let due = [
             self.versions.reload_line(app),
             to_file_line(archive::to_file(&self.ledger).await?.len()),
             not_imported_line(crate::import::not_imported_count(&self.ledger).await?),
             read_again_line(crate::import::to_read_again(&self.ledger).await?),
-            missing_line(crate::missing::count(&self.ledger, now.date()).await?),
+            missing_line(crate::missing::count(&self.ledger, today).await?),
             flagged_line(flagged.statements.len()),
             depot_mismatches_line(&flagged.depots),
             proposed_transfers_line(crate::transfer::review::count(&self.ledger).await?),
-            open_transfers_line(crate::transfer::open::old_count(&self.ledger, now.date()).await?),
+            open_transfers_line(crate::transfer::open::old_count(&self.ledger, today).await?),
             to_review_line(crate::review::count(&self.ledger).await?),
             no_exchange_rate_line(crate::transfer::rates_missing(&self.ledger).await?),
             no_prices_line(crate::online_price::not_fetched(&self.ledger).await?),

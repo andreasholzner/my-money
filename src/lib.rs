@@ -13,6 +13,7 @@ pub mod beancount;
 pub mod categories;
 pub mod categorize;
 pub mod category;
+pub mod clock;
 pub mod config;
 pub mod conversion;
 pub mod convert;

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use time::{Date, Duration, OffsetDateTime, macros::format_description};
+use time::{Date, Duration, macros::format_description};
 
 use crate::ledger::Ledger;
 use my_money_types::Money;
@@ -242,7 +242,7 @@ impl<'a> Session<'a> {
             } else {
                 // Through yesterday at least: a later look needing a day
                 // since then finds it kept.
-                let yesterday = OffsetDateTime::now_utc().date() - Duration::days(1);
+                let yesterday = self.ledger.today() - Duration::days(1);
                 let through = last.max(yesterday);
                 let published = fetch(self.ledger, &currency, first - LOOK_BACK, through).await;
                 if published.is_none() {
@@ -430,7 +430,7 @@ async fn keep(
     through: Date,
     published: &[(Date, Rate)],
 ) -> anyhow::Result<()> {
-    let today = OffsetDateTime::now_utc().date();
+    let today = ledger.today();
     let mut tx = ledger.pool().begin().await?;
     let mut last = None;
     let mut banking = published.iter().peekable();
@@ -697,7 +697,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_rate_for_today_is_fetched_again_until_the_day_is_over() {
         let (ledger, bank, _data) = ledger().await;
-        let today = OffsetDateTime::now_utc().date();
+        let today = ledger.today();
         let yesterday = today.previous_day().unwrap();
         bank.publish("EUR", yesterday, "11.70");
 

@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use my_money_types::{AccountName, OpenTransfer, OpenTransfers};
-use time::{Date, Duration, OffsetDateTime};
+use time::{Date, Duration};
 
 use crate::ledger::Ledger;
 use crate::transfer::review::legs;
@@ -28,7 +28,7 @@ pub(crate) const OPEN_TRANSFER: &str = "leg.status = 'open'";
 
 /// GET [`my_money_types::OPEN_TRANSFERS_PATH`].
 pub async fn list(State(ledger): State<Ledger>) -> Response {
-    match read(&ledger, OffsetDateTime::now_utc().date()).await {
+    match read(&ledger, ledger.today()).await {
         Ok(open) => Json(open).into_response(),
         Err(error) => {
             tracing::error!("Reading the open transfers failed: {error:#}");
