@@ -194,7 +194,7 @@ pub struct Day {
     pub position: Position,
     /// The trades of the security on the depot that day, by id, each
     /// with its money as the holdings count it and its charges.
-    pub trades: Vec<Counted>,
+    pub trades: Vec<CountedTrade>,
     /// Whether a month of Minveo's that does not add up (US-82) is under
     /// way at the end of the day, some of its trades still to come: its
     /// trades so far count as one, and its money as gained or lost until
@@ -205,7 +205,7 @@ pub struct Day {
 /// A trade with its money as the holdings count it ([`Change::money`]),
 /// and the charges that money includes.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Counted {
+pub struct CountedTrade {
     pub trade: i64,
     /// Minor units of the depot's currency.
     pub money: i64,
@@ -248,7 +248,7 @@ pub async fn timeline(ledger: &Ledger) -> anyhow::Result<Vec<(Held, Vec<Day>)>> 
                 .map(|(day, mut trades)| {
                     trades.sort_by_key(|trade| trade.id);
                     let no_splits = Vec::new();
-                    let counted: Vec<(&Traded, Counted)> = trades
+                    let counted: Vec<(&Traded, CountedTrade)> = trades
                         .iter()
                         .map(|&trade| {
                             let splits = of_txn.get(&trade.txn_id).unwrap_or(&no_splits);
@@ -292,7 +292,7 @@ impl Walk {
     /// Books `trades`, those of the next day, each with its money as
     /// counted, in the order they were booked; of a depot whose cash
     /// account has `statements`.
-    fn day(&mut self, trades: &[(&Traded, Counted)], statements: &[&Statement]) {
+    fn day(&mut self, trades: &[(&Traded, CountedTrade)], statements: &[&Statement]) {
         let mut today: Vec<(i64, Change, Option<String>)> = Vec::new();
         let mut touched: Vec<String> = Vec::new();
         for (trade, counted) in trades {
@@ -503,7 +503,7 @@ impl Traded {
     /// account brings its value less the bank's fees booked beside it, the
     /// taxes withheld aside; one whose money reached none paid the fee
     /// booked beside it, as UniGlobal's yearly fee, and brings its value.
-    fn counted(&self, splits: &[&Split]) -> Counted {
+    fn counted(&self, splits: &[&Split]) -> CountedTrade {
         let charges = |counts: &dyn Fn(&Split) -> bool| -> Vec<&Split> {
             splits
                 .iter()
@@ -533,7 +533,7 @@ impl Traded {
             }
             _ => (self.amount, Vec::new()),
         };
-        Counted {
+        CountedTrade {
             trade: self.id,
             money,
             charges: charges.iter().map(|split| split.id).collect(),
