@@ -23,9 +23,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 
+use super::depot_booking::{self, DepotBooking, Importer, Made, Trade};
 use super::depot_mismatch::{self, Listed};
 use super::ing_notices::{self, Fact, READER};
-use super::keyed::{self, Booking, Table, Trade};
 use super::read_once::{self, DocumentReader};
 use super::securities;
 use crate::archive::{self, Placed};
@@ -76,21 +76,47 @@ impl DocumentReader for Reader {
 /// do. A sale printed on two notices is listed once, by the one filed
 /// first.
 pub(super) async fn gains(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
-    let printed: Vec<(i64, String, i64, i64)> = sqlx::query_as(
-        "SELECT ing_depot_fact.document_id, ing_depot_fact.day, ing_depot_fact.gain, trade.id \
+    type Sale = (i64, String, i64, i64, i64, i64);
+    let sales: Vec<Sale> = sqlx::query_as(
+        "SELECT ing_depot_fact.document_id, ing_depot_fact.day, ing_depot_fact.gain, \
+                ing_depot_fact.units, ing_depot_fact.amount, security.id \
          FROM ing_depot_fact JOIN depot_document_read USING (document_id) \
-         JOIN ing_depot_booking \
-           ON ing_depot_booking.key LIKE 'order ' || ing_depot_fact.order_number || ' depot %' \
-         JOIN trade ON trade.txn_id = ing_depot_booking.txn_id \
+         JOIN security ON security.isin = ing_depot_fact.isin \
          WHERE reader = ? AND ing_depot_fact.kind = 'sell' AND ing_depot_fact.gain IS NOT NULL \
          ORDER BY ing_depot_fact.document_id",
     )
     .bind(READER)
     .fetch_all(ledger.pool())
     .await?;
-    if printed.is_empty() {
+    if sales.is_empty() {
         return Ok(Vec::new());
     }
+    // Each sale's trade, by what it books on the depot its notice is
+    // filed under: of two sales booking the same, the first.
+    let depot_of: HashMap<i64, i64> = archive::filed(ledger)
+        .await?
+        .iter()
+        .filter_map(|placed| Some((placed.document.id, placed.account()?)))
+        .collect();
+    let booked = {
+        let mut connection = ledger.pool().acquire().await?;
+        depot_booking::trades(&mut connection, Importer::Ing).await?
+    };
+    let printed: Vec<(i64, String, i64, i64)> = sales
+        .into_iter()
+        .filter_map(|(document, day, gain, units, amount, security)| {
+            let depot = depot_of.get(&document)?;
+            let trade = booked.iter().find(|trade| {
+                trade.kind == "sell"
+                    && trade.depot == *depot
+                    && trade.security == security
+                    && trade.day == day
+                    && trade.units == -units
+                    && trade.amount == -amount
+            })?;
+            Some((document, day, gain, trade.id))
+        })
+        .collect();
     let holdings = crate::holdings::on(ledger, "9999-12-31").await?;
     let computed: HashMap<i64, (&crate::holdings::Holding, i64)> = holdings
         .iter()
@@ -299,7 +325,7 @@ async fn book(
     let accounts = crate::account_number::accounts_in(&mut *tx).await?;
     let mut cash_of: HashMap<i64, i64> = HashMap::new();
     let mut securities: HashMap<String, i64> = HashMap::new();
-    let mut wanted: Vec<Booking> = Vec::new();
+    let mut wanted: Vec<DepotBooking> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for fact in &facts {
         let depot_id = depot_of[&fact.document_id];
@@ -326,7 +352,7 @@ async fn book(
             Some(order) => format!("order {order} depot {depot_id}"),
             None => format!("income {isin} {day} {amount} depot {depot_id}"),
         };
-        if !seen.insert(printed_once.clone()) {
+        if !seen.insert(printed_once) {
             continue;
         }
         let security = match securities.get(isin) {
@@ -345,11 +371,6 @@ async fn book(
         if let Some(cash) = cash {
             cash_of.entry(depot_id).or_insert(cash);
         }
-        let booking_key = format!(
-            "{printed_once} security {security} units {} amount {amount} day {day} cash {}",
-            fact.units.unwrap_or_default(),
-            cash.map_or("none".to_string(), |cash| cash.to_string()),
-        );
         let units = fact.units.unwrap_or_default();
         let (kind, units, traded, leg, units_from) = match fact.kind.as_str() {
             "buy" => ("buy", units, amount, -amount, "notice"),
@@ -367,8 +388,7 @@ async fn book(
         } else {
             None
         };
-        wanted.push(Booking {
-            key: booking_key,
+        wanted.push(DepotBooking::Made(Made {
             day: day.clone(),
             payee,
             leg: cash.map(|cash| (cash, leg)),
@@ -381,9 +401,9 @@ async fn book(
                 currency: depot.currency.clone(),
                 units_from,
             }),
-        });
+        }));
     }
-    keyed::keep(tx, Table::IngDepot, &wanted).await?;
+    depot_booking::keep(tx, Importer::Ing, &wanted).await?;
     for (depot, cash) in cash_of {
         sqlx::query(
             "UPDATE account SET cash_account_id = ? WHERE id = ? AND cash_account_id IS NULL",

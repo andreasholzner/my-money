@@ -4,6 +4,7 @@
 //! and no cash account beside it.
 
 use crate::history::{Account, Category, History, Leg, Security, Trade, TradeKind, Transaction};
+use crate::import::depot_booking::{self, Importer};
 use crate::price::tests::every_price;
 use crate::test_app::*;
 use my_money_types::{
@@ -95,29 +96,18 @@ async fn documents(app: &App, names: &[&str]) {
 /// amount if it has one, and the cash account's amount.
 type Booked = (String, Option<(String, i64, i64)>, Option<i64>);
 
-/// The bookings after the history, by day: the depot's trades and the
-/// cash account's legs.
+/// What the import of Union Investment's statements booked, by day: the
+/// depot's trades and the cash account's legs.
 async fn booked(app: &App) -> Vec<Booked> {
-    type Row = (
-        String,
-        Option<String>,
-        Option<i64>,
-        Option<i64>,
-        Option<i64>,
-    );
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT txn.date, trade.kind, trade.units, trade.amount, leg.amount \
-         FROM txn LEFT JOIN trade ON trade.txn_id = txn.id \
-         LEFT JOIN leg ON leg.txn_id = txn.id \
-         WHERE txn.date > '2024-12-31' ORDER BY txn.date, txn.id",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
-    rows.into_iter()
-        .map(|(day, kind, units, amount, leg)| {
-            let trade = kind.map(|kind| (kind, units.unwrap(), amount.unwrap()));
-            (day, trade, leg)
+    depot_booking::tests::booked(&app.ledger, Importer::Union)
+        .await
+        .into_iter()
+        .map(|booked| {
+            let trade = booked
+                .trade
+                .map(|trade| (trade.kind, trade.units, trade.amount));
+            let leg = booked.legs.first().map(|(_, amount)| *amount);
+            (booked.day, trade, leg)
         })
         .collect()
 }
@@ -161,16 +151,14 @@ async fn flagged(app: &App) -> FlaggedStatements {
     get_json(app, my_money_types::FLAGGED_PATH).await
 }
 
-/// The units the depot holds on `day`.
+/// The units the depot holds at the end of `day`.
 async fn units_held(app: &App, day: &str) -> i64 {
-    sqlx::query_scalar(
-        "SELECT coalesce(sum(units), 0) FROM trade JOIN txn ON txn.id = trade.txn_id \
-         WHERE txn.date <= ?",
-    )
-    .bind(day)
-    .fetch_one(app.ledger.pool())
-    .await
-    .unwrap()
+    crate::holdings::on(&app.ledger, day)
+        .await
+        .unwrap()
+        .iter()
+        .map(|holding| holding.position.units())
+        .sum()
 }
 
 #[tokio::test]
@@ -409,10 +397,6 @@ async fn a_booking_up_to_2024_on_a_statement_of_2025_is_not_imported() {
     let late = document_changed("union-year-end-fee", &[("22.12.2025", "27.12.2024")]);
     upload(&app, &[("late.pdf", &late)]).await;
 
-    let booked: i64 = sqlx::query_scalar("SELECT count(*) FROM union_booking")
-        .fetch_one(app.ledger.pool())
-        .await
-        .unwrap();
-    assert_eq!(booked, 0);
+    assert_eq!(booked(&app).await, []);
     app.ledger.close().await.unwrap();
 }

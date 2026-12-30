@@ -120,6 +120,12 @@ _German_: Posten
 _Norwegian_: post
 _Avoid_: Tranche, batch
 
+**Depot booking**:
+What a depot import booked from a bank's documents: a transaction it made, with its legs, its trade and its payee, or a trade it added to a transaction a statement booked. Kept by the import that booked it under a key saying all it books: it stays as it is, with what the owner set on it, while the import books the same, and is taken out once the import no longer does. A payslip's salary, booked beside the lot it pays for, is one too, though it moves no units. Never shown in the app.
+_German_: Depotbuchung
+_Norwegian_: depotføring
+_Avoid_: Booking (alone: a transaction), import, claim
+
 **Cost basis**:
 What the units a depot holds of a security cost: the money paid for their lots with the charges, in the currency of the depot's cash account; units added without a value cost nothing.
 _German_: Anschaffungskosten

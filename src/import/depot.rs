@@ -240,12 +240,10 @@ impl Booked {
 
 /// The SQL for a trade, a row `trade`, booked from the statements of a
 /// depot's cash account and its documents: not KMyMoney's, nor one read
-/// from DNB's fund documents (US-94), from VPS's (US-55) or from ING
-/// DiBa's notices (US-93).
+/// from DNB's fund documents (US-94), nor a depot booking of another
+/// import.
 const BOOKED_HERE: &str = "trade.units_from NOT IN ('history', 'receipt') \
-     AND trade.txn_id NOT IN (SELECT txn_id FROM share_booking) \
-     AND trade.txn_id NOT IN (SELECT txn_id FROM ing_depot_booking) \
-     AND trade.txn_id NOT IN (SELECT txn_id FROM union_booking)";
+     AND trade.txn_id NOT IN (SELECT txn_id FROM depot_booking)";
 
 /// Books the trades of the depot from the statements of its cash account
 /// and its `documents`, in place of those booked before.

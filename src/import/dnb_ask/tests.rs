@@ -3,6 +3,7 @@
 //! savings plan's account and the depot.
 
 use crate::history::{Account, History, Leg, Security, Trade, TradeKind, Transaction};
+use crate::import::depot_booking::{self, Importer};
 use crate::price::tests::every_price;
 use crate::test_app::*;
 use my_money_types::{
@@ -804,11 +805,10 @@ async fn documents_of_the_history_are_not_booked() {
         pdf[at..at + from.len()].copy_from_slice(to);
     }
     upload(&app, &[("2024-11-25 Endringsmelding.pdf", &pdf)]).await;
-    let booked: i64 = sqlx::query_scalar("SELECT count(*) FROM share_booking")
-        .fetch_one(app.ledger.pool())
-        .await
-        .unwrap();
-    assert_eq!(booked, 0);
+    assert_eq!(
+        depot_booking::tests::booked(&app.ledger, Importer::Vps).await,
+        []
+    );
     let read: Vec<String> = sqlx::query_scalar("SELECT day FROM fund_fact WHERE kind = 'lot'")
         .fetch_all(app.ledger.pool())
         .await

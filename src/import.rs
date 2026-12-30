@@ -6,6 +6,7 @@
 mod again;
 mod continuity;
 mod depot;
+mod depot_booking;
 mod depot_documents;
 mod depot_mismatch;
 mod direkt1822;
@@ -19,7 +20,6 @@ mod hvb;
 mod ing;
 mod ing_depot;
 mod ing_notices;
-mod keyed;
 mod layout;
 mod minveo;
 mod n26;

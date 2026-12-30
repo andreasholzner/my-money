@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use my_money_types::{DepotMismatch, Mismatched, Money};
 use sqlx::SqliteConnection;
 
+use super::depot_booking::{self, DepotBooking, Importer, Made, Trade};
 use super::depot_mismatch::{self, Listed};
-use super::keyed::{self, Booking as Keyed, Table, Trade};
 use super::read_once::{self, DocumentReader};
 use super::securities;
 use super::union_statements::{self, Booking, Fact, READER};
@@ -233,7 +233,7 @@ async fn book(
 
     // The securities the facts name, by depot and fund.
     let mut securities: HashMap<(i64, String), Option<i64>> = HashMap::new();
-    let mut wanted: Vec<Keyed> = Vec::new();
+    let mut wanted: Vec<DepotBooking> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for fact in &facts {
         let Some(booking) = Booking::of_code(&fact.kind) else {
@@ -277,7 +277,6 @@ async fn book(
         };
         let cash = cash_account(tx, depot_id, depots.get_mut(&depot_id).expect("a depot")).await?;
         let currency = depots[&depot_id].currency.clone();
-        let key = |what: &str| format!("{printed_once} {what} security {security} cash {cash}");
         let trade = |kind, units, traded| Trade {
             depot: depot_id,
             security,
@@ -290,42 +289,38 @@ async fn book(
         };
         match booking {
             Booking::Fee => {
-                wanted.push(Keyed {
-                    key: key("sale"),
+                wanted.push(DepotBooking::Made(Made {
                     day: day.clone(),
                     payee: None,
                     leg: Some((cash, amount)),
                     trade: Some(trade("sell", -units, -amount)),
-                });
-                wanted.push(Keyed {
-                    key: key("fee"),
+                }));
+                wanted.push(DepotBooking::Made(Made {
                     day: day.clone(),
                     payee: Some(FEE_PAYEE.to_string()),
                     leg: Some((cash, -fee)),
                     trade: None,
-                });
+                }));
             }
             Booking::Allowance | Booking::Payment => {
                 if booking == Booking::Allowance {
-                    wanted.push(Keyed {
-                        key: key("allowance"),
+                    wanted.push(DepotBooking::Made(Made {
                         day: day.clone(),
                         payee: Some(ALLOWANCE_PAYEE.to_string()),
                         leg: Some((cash, amount)),
                         trade: None,
-                    });
+                    }));
                 }
-                wanted.push(Keyed {
-                    key: key("buy"),
+                wanted.push(DepotBooking::Made(Made {
                     day: day.clone(),
                     payee: None,
                     leg: Some((cash, -amount)),
                     trade: Some(trade("buy", units, amount)),
-                });
+                }));
             }
         }
     }
-    keyed::keep(tx, Table::Union, &wanted).await?;
+    depot_booking::keep(tx, Importer::Union, &wanted).await?;
 
     // The prices the statements print, of the funds the ledger has
     // (US-58): of each booking on its day, and of the Depotauszug.

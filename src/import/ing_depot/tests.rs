@@ -4,6 +4,7 @@
 //! no imported statements.
 
 use crate::history::{Account, Category, History, Leg, Security, Trade, TradeKind, Transaction};
+use crate::import::depot_booking::{self, Importer};
 use crate::price::tests::every_price;
 use crate::test_app::*;
 use my_money_types::{
@@ -113,33 +114,21 @@ async fn documents(app: &App, names: &[&str]) {
 /// and the account its money is on, with the amount there.
 type Traded = (String, String, String, i64, i64, Option<(String, i64)>);
 
-/// The depot's trades of 2025, by day.
+/// The trades the import of ING DiBa's notices booked, by day.
 async fn trades(app: &App) -> Vec<Traded> {
-    // The trade, with the account its money is on and the amount there.
-    type Row = (
-        String,
-        String,
-        String,
-        i64,
-        i64,
-        Option<String>,
-        Option<i64>,
-    );
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT txn.date, trade.kind, security.name, trade.units, trade.amount, \
-                account.name, leg.amount \
-         FROM trade JOIN security ON security.id = trade.security_id \
-         JOIN txn ON txn.id = trade.txn_id \
-         LEFT JOIN leg ON leg.txn_id = txn.id \
-         LEFT JOIN account ON account.id = leg.account_id \
-         WHERE txn.date > '2024-12-31' ORDER BY txn.date, trade.id",
-    )
-    .fetch_all(app.ledger.pool())
-    .await
-    .unwrap();
-    rows.into_iter()
-        .map(|(day, kind, security, units, amount, account, leg)| {
-            (day, kind, security, units, amount, account.zip(leg))
+    depot_booking::tests::booked(&app.ledger, Importer::Ing)
+        .await
+        .into_iter()
+        .filter_map(|booked| {
+            let trade = booked.trade?;
+            Some((
+                booked.day,
+                trade.kind,
+                trade.security,
+                trade.units,
+                trade.amount,
+                booked.legs.into_iter().next(),
+            ))
         })
         .collect()
 }

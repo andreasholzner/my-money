@@ -13,8 +13,8 @@ use std::collections::HashMap;
 
 use sqlx::SqliteConnection;
 
+use super::super::depot_booking::{self, DepotBooking, Importer, Made, Trade};
 use super::super::dnb_funds::Shares;
-use super::super::keyed::{self, Booking, Table, Trade};
 use super::super::securities;
 use super::FactRow;
 use crate::history::LAST_DAY;
@@ -62,56 +62,40 @@ pub(super) async fn book(
         securities.insert(isin.clone(), id);
     }
 
-    let mut wanted: Vec<Booking> = Vec::new();
-    let mut times: HashMap<String, usize> = HashMap::new();
-    let mut key = |what: String| {
-        let nth = times.entry(what.clone()).or_default();
-        *nth += 1;
-        format!("{what} #{nth}")
-    };
-    let cash_key = cash.map_or("none".to_string(), |cash| cash.to_string());
+    let mut wanted: Vec<DepotBooking> = Vec::new();
     for printed in once_each(facts) {
         let security = securities[&printed.isin];
         let company = company(&names[&printed.isin]);
-        let what = format!(
-            "{} {} {} {} {} security {security} cash {cash_key}",
-            printed.kind.code(),
-            printed.isin,
-            printed.day,
-            printed.units,
-            printed.amount
-        );
-        let bought = |key: String| Booking {
-            key,
-            day: printed.day.clone(),
-            payee: None,
-            leg: cash.map(|cash| (cash, -printed.amount)),
-            trade: Some(Trade {
-                depot,
-                security,
-                kind: "buy",
-                units: printed.units,
-                amount: printed.amount,
-                currency: currency.to_string(),
-                units_from: "notice",
-            }),
+        let bought = || {
+            DepotBooking::Made(Made {
+                day: printed.day.clone(),
+                payee: None,
+                leg: cash.map(|cash| (cash, -printed.amount)),
+                trade: Some(Trade {
+                    depot,
+                    security,
+                    kind: "buy",
+                    units: printed.units,
+                    amount: printed.amount,
+                    currency: currency.to_string(),
+                    units_from: "notice",
+                }),
+            })
         };
         match printed.kind {
             Shares::Lot => {
                 if let Some(cash) = cash {
-                    wanted.push(Booking {
-                        key: key(format!("salary of {what}")),
+                    wanted.push(DepotBooking::Made(Made {
                         day: printed.day.clone(),
                         payee: Some(employer(&company)),
                         leg: Some((cash, printed.amount)),
                         trade: None,
-                    });
+                    }));
                 }
-                wanted.push(bought(key(what)));
+                wanted.push(bought());
             }
-            Shares::Buy => wanted.push(bought(key(what))),
-            Shares::Dividend => wanted.push(Booking {
-                key: key(what),
+            Shares::Buy => wanted.push(bought()),
+            Shares::Dividend => wanted.push(DepotBooking::Made(Made {
                 day: printed.day.clone(),
                 payee: Some(company),
                 leg: cash.map(|cash| (cash, printed.amount)),
@@ -124,11 +108,11 @@ pub(super) async fn book(
                     currency: currency.to_string(),
                     units_from: "none",
                 }),
-            }),
+            })),
         }
     }
 
-    keyed::keep(tx, Table::Shares, &wanted).await?;
+    depot_booking::keep(tx, Importer::Vps, &wanted).await?;
 
     Ok(())
 }
