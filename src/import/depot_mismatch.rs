@@ -103,27 +103,26 @@ pub(super) struct Listed {
     pub security: Option<i64>,
 }
 
-/// What a statement lists as held by its depot on its day.
-pub(super) struct Statement {
+/// What a document lists as held by its depot on its day: a depot
+/// statement's, or a yearly statement's carried over or at the end of an
+/// Abrechnung.
+pub(super) struct HeldOnDay {
     pub document: i64,
     pub depot: i64,
     pub day: String,
     pub listed: Vec<Listed>,
 }
 
-/// Lists, once, what the statement's depot does not hold on its day as the
-/// statement lists it: each security it lists with other units, and each
-/// the depot holds that it does not list.
-pub(super) async fn list_held(
-    tx: &mut SqliteConnection,
-    statement: &Statement,
-) -> sqlx::Result<()> {
-    let Statement {
+/// Lists, once, what the depot does not hold on the day as the document
+/// lists it, `held`: each security it lists with other units, and each the
+/// depot holds that it does not list.
+pub(super) async fn list_held(tx: &mut SqliteConnection, held: &HeldOnDay) -> sqlx::Result<()> {
+    let HeldOnDay {
         document,
         depot,
         day,
         listed,
-    } = statement;
+    } = held;
     let (document, depot) = (*document, *depot);
     let held: Vec<(i64, String, i64)> = sqlx::query_as(
         "SELECT security.id, security.name, sum(trade.units) FROM trade \

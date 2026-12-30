@@ -24,7 +24,7 @@ use sqlx::SqliteConnection;
 
 use super::depot_booking::{self, DepotBooking, Importer, Made, Trade, UnitsFrom};
 use super::depot_import::{Booked, DepotImport, Filed};
-use super::depot_mismatch::{self, Listed, Statement};
+use super::depot_mismatch::{self, HeldOnDay, Listed};
 use super::securities;
 use super::union_statements::{self, Booking, Fact, READER};
 use crate::archive;
@@ -352,7 +352,7 @@ async fn book(tx: &mut SqliteConnection, filed: &[Filed]) -> anyhow::Result<Book
                 security: security_of(tx, &mut securities, depot, fund, fact).await?,
             });
         }
-        booked.statements.push(Statement {
+        booked.held.push(HeldOnDay {
             document,
             depot,
             day,

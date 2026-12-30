@@ -18,7 +18,7 @@ use my_money_types::DepotMismatch;
 use sqlx::SqliteConnection;
 
 use super::depot::Minveo;
-use super::depot_mismatch::{self, Difference, Statement};
+use super::depot_mismatch::{self, Difference, HeldOnDay};
 use super::dnb_ask::Dnb;
 use super::ing_depot::Ing;
 use super::union_depot::Union;
@@ -63,8 +63,7 @@ pub(super) trait DepotImport: 'static {
     /// The depot mismatches worked out when they are listed, of what is
     /// booked after the import, as transfers and holdings are: none by
     /// default.
-    async fn checks(ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
-        let _ = ledger;
+    async fn checks(_ledger: &Ledger) -> anyhow::Result<Vec<DepotMismatch>> {
         Ok(Vec::new())
     }
 }
@@ -80,9 +79,9 @@ pub(super) struct Filed {
 pub(super) struct Booked {
     /// The prices the documents print.
     pub printed: Vec<Printed>,
-    /// What the statements list as held on their days, to be checked
+    /// What the documents list as held on their days, to be checked
     /// against the depots.
-    pub statements: Vec<Statement>,
+    pub held: Vec<HeldOnDay>,
     /// What the documents say a depot holds that it does not, worked out
     /// already.
     pub differences: Vec<Difference>,
@@ -166,8 +165,8 @@ async fn run<I: DepotImport>(ledger: &Ledger) -> anyhow::Result<Vec<Printed>> {
     let mut tx = ledger.pool().begin().await?;
     depot_mismatch::clear(&mut tx, I::BANK).await?;
     let booked = I::book(&mut tx, &filed).await?;
-    for statement in &booked.statements {
-        depot_mismatch::list_held(&mut tx, statement).await?;
+    for held in &booked.held {
+        depot_mismatch::list_held(&mut tx, held).await?;
     }
     for difference in &booked.differences {
         depot_mismatch::list(&mut tx, difference).await?;

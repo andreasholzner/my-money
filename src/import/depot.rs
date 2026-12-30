@@ -43,7 +43,7 @@ impl DepotImport for Minveo {
         matches!(
             placed.document.document_type(),
             Some(DocumentType::TransactionNotice | DocumentType::DepotReport)
-        ) && placed.document.bank.as_deref() == Some(Bank::Minveo.name())
+        ) && placed.document.bank.as_deref() == Some(Self::BANK.name())
     }
 
     fn read(pdf: &[u8], _: Option<&str>) -> Option<Vec<Fact>> {
