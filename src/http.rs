@@ -115,6 +115,7 @@ pub fn router(ledger: Ledger, auth: Auth, versions: Versions, spa_dir: PathBuf) 
             post(statements::upload).layer(DefaultBodyLimit::max(statements::BODY_LIMIT)),
         )
         .route(my_money_types::TO_FILE_PATH, get(to_file::list))
+        .route(my_money_types::FILING_MANY_PATH, post(to_file::file_many))
         .route(my_money_types::ARCHIVE_PATH, get(filed::list))
         .route(my_money_types::NOT_IMPORTED_PATH, get(import::not_imported))
         .route(my_money_types::MISSING_PATH, get(crate::missing::list))

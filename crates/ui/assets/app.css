@@ -88,6 +88,11 @@ ul.read-again > li { padding: 0.5rem 0; border-bottom: 1px solid #eee; }
 .filing input[type="text"], .filing input[type="date"], .filing select { padding: 0.5rem; box-sizing: border-box; width: 100%; }
 .document-to-file .delete { background: none; border: 1px solid #b3261e; color: #b3261e; }
 .document-to-file [role="alert"] { color: #b3261e; }
+.tick-all, .document-to-file .tick { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
+.file-many { padding: 0.75rem 1rem; border: 1px solid #999; border-radius: 0.5rem; }
+.file-many h2 { margin: 0; }
+.file-many p { margin: 0; color: #555; }
+.filed-many[role="alert"] { color: #b3261e; }
 .account-number, .account-iban { color: #555; margin: 0 0 0.25rem; }
 .account-archive { margin: 0 0 0.5rem; }
 /* US-22: the number corrected on the account's page. */

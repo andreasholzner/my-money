@@ -10,8 +10,9 @@
 
 use dioxus::prelude::*;
 use my_money_types::{
-    AccountChoice, DocumentToFile, DocumentType, FileAs, Filing, FilingProblem, Kind,
-    NewAccountDetails, Period, Proposed, ProposedAccounts, document_pdf_path, parse_amount,
+    AccountChoice, DocumentToFile, DocumentType, FileAs, FileMany, Filing, FilingProblem, Kind,
+    KindOfMany, NewAccountDetails, Period, Proposed, ProposedAccounts, document_pdf_path,
+    parse_amount,
 };
 
 use crate::{api, use_language};
@@ -19,15 +20,37 @@ use crate::{api, use_language};
 /// The bank list's choice of a new bank, which no bank's name can be.
 const NEW_BANK: &str = "\u{0}new";
 
-/// The list, read anew whenever a document of it is filed or deleted.
+/// The list, read anew whenever a document of it is filed or deleted. The
+/// documents to file by hand can be ticked, one by one or all, and filed
+/// together (US-90).
 #[component]
 pub fn ToFileScreen() -> Element {
     let (_, texts) = use_language();
     let mut list = use_resource(api::to_file);
+    let mut ticked = use_signal(Vec::<i64>::new);
+    let mut outcome = use_signal(|| None::<String>);
+    let mut failed_many = use_signal(|| false);
     let changed = move |_| list.restart();
+    // Read anew either way: a batch that failed partway has filed some.
+    let filed_many = move |done: Result<Vec<String>, ()>| {
+        ticked.set(Vec::new());
+        failed_many.set(done.is_err());
+        outcome.set(
+            done.ok()
+                .filter(|not_dated| !not_dated.is_empty())
+                .map(|not_dated| (texts.not_dated)(&not_dated)),
+        );
+        list.restart();
+    };
     rsx! {
         h1 { {texts.to_file_title} }
         p { {texts.to_file_explained} }
+        if let Some(message) = outcome() {
+            p { class: "filed-many", role: "status", {message} }
+        }
+        if failed_many() {
+            p { class: "filed-many", role: "alert", {texts.filing_failed} }
+        }
         match &*list.read() {
             None => rsx! {
                 p { {texts.loading} }
@@ -38,19 +61,230 @@ pub fn ToFileScreen() -> Element {
             Some(Ok(list)) if list.documents.is_empty() => rsx! {
                 p { {texts.nothing_to_file} }
             },
-            Some(Ok(list)) => rsx! {
-                ul { class: "documents-to-file",
-                    for document in list.documents.iter() {
-                        DocumentItem {
-                            key: "{document.id}",
-                            document: document.clone(),
+            Some(Ok(list)) => {
+                let tickable: Vec<i64> = list
+                    .documents
+                    .iter()
+                    .filter(|document| by_hand(document))
+                    .map(|document| document.id)
+                    .collect();
+                let chosen: Vec<i64> = ticked()
+                    .into_iter()
+                    .filter(|id| tickable.contains(id))
+                    .collect();
+                let all = !tickable.is_empty() && chosen.len() == tickable.len();
+                rsx! {
+                    if !tickable.is_empty() {
+                        label { class: "tick-all",
+                            input {
+                                r#type: "checkbox",
+                                checked: all,
+                                onchange: move |event| {
+                                    ticked.set(if event.checked() { tickable.clone() } else { Vec::new() });
+                                },
+                            }
+                            {texts.tick_all}
+                        }
+                    }
+                    if !chosen.is_empty() {
+                        ManyForm {
+                            documents: chosen,
                             banks: list.banks.clone(),
                             accounts: list.accounts.clone(),
-                            changed,
+                            filed: filed_many,
+                        }
+                    }
+                    ul { class: "documents-to-file",
+                        for document in list.documents.iter() {
+                            DocumentItem {
+                                key: "{document.id}",
+                                document: document.clone(),
+                                banks: list.banks.clone(),
+                                accounts: list.accounts.clone(),
+                                ticked,
+                                changed,
+                            }
                         }
                     }
                 }
-            },
+            }
+        }
+    }
+}
+
+/// Whether `document` is filed with the form for documents the app did not
+/// recognize, not as a statement it read: one that can be ticked to file
+/// with others.
+fn by_hand(document: &DocumentToFile) -> bool {
+    !matches!(&document.read, Some(read) if matches!(read.kind, Kind::Statement(_)))
+}
+
+/// Filing the documents ticked together (US-90): bank, account or none,
+/// kind, and a bank document's type, given once for all; each is dated by
+/// its file's name. Those whose names have no date are left in the list and
+/// named; what came of it, failed or not, is the list's to show, read anew.
+#[component]
+fn ManyForm(
+    documents: Vec<i64>,
+    banks: Vec<String>,
+    accounts: Vec<AccountChoice>,
+    filed: EventHandler<Result<Vec<String>, ()>>,
+) -> Element {
+    let (_, texts) = use_language();
+    let bank = use_signal(String::new);
+    let new_bank = use_signal(String::new);
+    let account = use_signal(String::new);
+    let statement = use_signal(|| true);
+    let document_type = use_signal(|| None::<DocumentType>);
+    let count = documents.len();
+    let submit = move |event: FormEvent| {
+        let documents = documents.clone();
+        async move {
+            event.prevent_default();
+            let how = FileMany {
+                documents,
+                bank: chosen_bank(bank(), new_bank()),
+                account: Some(account()).filter(|a| !a.is_empty()),
+                kind: if statement() {
+                    KindOfMany::Statement
+                } else {
+                    KindOfMany::BankDocument {
+                        document_type: document_type(),
+                    }
+                },
+            };
+            filed.call(
+                api::file_many(&how)
+                    .await
+                    .map(|done| done.not_dated)
+                    .map_err(|_| ()),
+            );
+        }
+    };
+    rsx! {
+        form { class: "filing file-many", onsubmit: submit,
+            h2 { {(texts.file_ticked)(count)} }
+            p { {texts.dated_by_name} }
+            WhereFields { bank, new_bank, account, banks, accounts }
+            KindField { statement }
+            if !statement() {
+                DocumentTypeField { document_type }
+            }
+            button { r#type: "submit", {texts.file_it} }
+        }
+    }
+}
+
+/// The bank to file under: the one chosen, or the new one's name.
+fn chosen_bank(bank: String, new_bank: String) -> String {
+    if bank == NEW_BANK {
+        new_bank.trim().to_string()
+    } else {
+        bank
+    }
+}
+
+/// Where a document is filed by hand: its bank, one of the ledger's or a
+/// new one, and an account of the bank or none.
+#[component]
+fn WhereFields(
+    bank: Signal<String>,
+    new_bank: Signal<String>,
+    account: Signal<String>,
+    banks: Vec<String>,
+    accounts: Vec<AccountChoice>,
+) -> Element {
+    let (_, texts) = use_language();
+    let bank_accounts: Vec<AccountChoice> = accounts
+        .iter()
+        .filter(|a| bank() != NEW_BANK && a.bank.as_deref() == Some(bank().as_str()))
+        .cloned()
+        .collect();
+    rsx! {
+        label {
+            {texts.bank}
+            select {
+                aria_label: texts.bank,
+                required: true,
+                onchange: move |event| {
+                    bank.set(event.value());
+                    account.set(String::new());
+                },
+                option { value: "", selected: bank().is_empty(), "—" }
+                for name in banks.iter() {
+                    option { value: "{name}", selected: bank() == *name, {name.clone()} }
+                }
+                option { value: NEW_BANK, selected: bank() == NEW_BANK, {texts.new_bank} }
+            }
+        }
+        if bank() == NEW_BANK {
+            label {
+                {texts.new_bank_name}
+                input {
+                    aria_label: texts.new_bank_name,
+                    r#type: "text",
+                    required: true,
+                    value: "{new_bank}",
+                    oninput: move |event| new_bank.set(event.value()),
+                }
+            }
+        }
+        label {
+            {texts.account}
+            select {
+                aria_label: texts.account,
+                onchange: move |event| account.set(event.value()),
+                option { value: "", selected: account().is_empty(), {texts.no_account_choice} }
+                for choice in bank_accounts.iter() {
+                    option {
+                        value: "{choice.name}",
+                        selected: account() == choice.name,
+                        {choice.name.clone()}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Whether a document filed by hand is a statement or a bank document.
+#[component]
+fn KindField(statement: Signal<bool>) -> Element {
+    let (_, texts) = use_language();
+    rsx! {
+        label {
+            {texts.kind}
+            select {
+                aria_label: texts.kind,
+                onchange: move |event| statement.set(event.value() == "statement"),
+                option { value: "statement", selected: statement(), {texts.statement} }
+                option { value: "bank_document", selected: !statement(), {texts.bank_document} }
+            }
+        }
+    }
+}
+
+/// What a bank document filed by hand is about, if the owner says (US-21).
+#[component]
+fn DocumentTypeField(document_type: Signal<Option<DocumentType>>) -> Element {
+    let (_, texts) = use_language();
+    rsx! {
+        label {
+            {texts.document_type}
+            select {
+                aria_label: texts.document_type,
+                onchange: move |event| {
+                    document_type.set(DocumentType::from_code(&event.value()));
+                },
+                option { value: "", selected: document_type().is_none(), "—" }
+                for choice in DocumentType::ALL {
+                    option {
+                        value: choice.code(),
+                        selected: document_type() == Some(choice),
+                        {texts.document_type_name(choice)}
+                    }
+                }
+            }
         }
     }
 }
@@ -61,10 +295,12 @@ fn DocumentItem(
     document: DocumentToFile,
     banks: Vec<String>,
     accounts: Vec<AccountChoice>,
+    ticked: Signal<Vec<i64>>,
     changed: EventHandler,
 ) -> Element {
     let (language, texts) = use_language();
     let id = document.id;
+    let tickable = by_hand(&document);
     let mut failed = use_signal(|| None::<String>);
     let delete = move |_| async move {
         let sure = web_sys::window()
@@ -91,6 +327,23 @@ fn DocumentItem(
     rsx! {
         li { class: "document-to-file",
             h2 { {document.file.clone()} }
+            if tickable {
+                label { class: "tick",
+                    input {
+                        r#type: "checkbox",
+                        checked: ticked().contains(&id),
+                        onchange: move |event| {
+                            ticked.with_mut(|ticked| {
+                                ticked.retain(|&other| other != id);
+                                if event.checked() {
+                                    ticked.push(id);
+                                }
+                            });
+                        },
+                    }
+                    {texts.tick}
+                }
+            }
             p { class: "uploaded", "{texts.uploaded} {language.format_moment(&document.uploaded_at)}" }
             p { class: "read", {texts.read(language, &document.read)} }
             if let Some(was) = &document.was {
@@ -151,9 +404,9 @@ pub fn HandForm(
 ) -> Element {
     let (_, texts) = use_language();
     let before = was.clone();
-    let mut bank = use_signal(|| before.as_ref().map(|w| w.bank.clone()).unwrap_or_default());
-    let mut new_bank = use_signal(String::new);
-    let mut account = use_signal(|| {
+    let bank = use_signal(|| before.as_ref().map(|w| w.bank.clone()).unwrap_or_default());
+    let new_bank = use_signal(String::new);
+    let account = use_signal(|| {
         before
             .as_ref()
             .and_then(|w| w.account.clone())
@@ -177,24 +430,12 @@ pub fn HandForm(
             ),
             None => (true, None, String::new(), None, None),
         };
-    let mut statement = use_signal(|| was_statement);
+    let statement = use_signal(|| was_statement);
     let mut start = use_signal(|| was_start.unwrap_or_default());
     let mut end = use_signal(|| was_end);
     let mut date = use_signal(|| was_date.unwrap_or_default());
-    let mut document_type = use_signal(|| was_type);
+    let document_type = use_signal(|| was_type);
 
-    let chosen_bank = move || {
-        if bank() == NEW_BANK {
-            new_bank().trim().to_string()
-        } else {
-            bank()
-        }
-    };
-    let bank_accounts: Vec<AccountChoice> = accounts
-        .iter()
-        .filter(|a| bank() != NEW_BANK && a.bank.as_deref() == Some(bank().as_str()))
-        .cloned()
-        .collect();
     let submit = move |event: FormEvent| async move {
         event.prevent_default();
         let kind = if statement() {
@@ -209,7 +450,7 @@ pub fn HandForm(
             }
         };
         let how = FileAs::ByHand {
-            bank: chosen_bank(),
+            bank: chosen_bank(bank(), new_bank()),
             account: Some(account()).filter(|a| !a.is_empty()),
             kind,
         };
@@ -217,58 +458,8 @@ pub fn HandForm(
     };
     rsx! {
         form { class: "filing", onsubmit: submit,
-            label {
-                {texts.bank}
-                select {
-                    aria_label: texts.bank,
-                    required: true,
-                    onchange: move |event| {
-                        bank.set(event.value());
-                        account.set(String::new());
-                    },
-                    option { value: "", selected: bank().is_empty(), "—" }
-                    for name in banks.iter() {
-                        option { value: "{name}", selected: bank() == *name, {name.clone()} }
-                    }
-                    option { value: NEW_BANK, selected: bank() == NEW_BANK, {texts.new_bank} }
-                }
-            }
-            if bank() == NEW_BANK {
-                label {
-                    {texts.new_bank_name}
-                    input {
-                        aria_label: texts.new_bank_name,
-                        r#type: "text",
-                        required: true,
-                        value: "{new_bank}",
-                        oninput: move |event| new_bank.set(event.value()),
-                    }
-                }
-            }
-            label {
-                {texts.account}
-                select {
-                    aria_label: texts.account,
-                    onchange: move |event| account.set(event.value()),
-                    option { value: "", selected: account().is_empty(), {texts.no_account_choice} }
-                    for choice in bank_accounts.iter() {
-                        option {
-                            value: "{choice.name}",
-                            selected: account() == choice.name,
-                            {choice.name.clone()}
-                        }
-                    }
-                }
-            }
-            label {
-                {texts.kind}
-                select {
-                    aria_label: texts.kind,
-                    onchange: move |event| statement.set(event.value() == "statement"),
-                    option { value: "statement", selected: statement(), {texts.statement} }
-                    option { value: "bank_document", selected: !statement(), {texts.bank_document} }
-                }
-            }
+            WhereFields { bank, new_bank, account, banks, accounts }
+            KindField { statement }
             if statement() {
                 label {
                     {texts.period_from}
@@ -290,23 +481,7 @@ pub fn HandForm(
                     }
                 }
             } else {
-                label {
-                    {texts.document_type}
-                    select {
-                        aria_label: texts.document_type,
-                        onchange: move |event| {
-                            document_type.set(DocumentType::from_code(&event.value()));
-                        },
-                        option { value: "", selected: document_type().is_none(), "—" }
-                        for choice in DocumentType::ALL {
-                            option {
-                                value: choice.code(),
-                                selected: document_type() == Some(choice),
-                                {texts.document_type_name(choice)}
-                            }
-                        }
-                    }
-                }
+                DocumentTypeField { document_type }
                 label {
                     {texts.date}
                     input {

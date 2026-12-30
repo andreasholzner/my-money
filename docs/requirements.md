@@ -126,7 +126,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-87](#us-87--recognize-hypovereinsbanks-documents)         | ✅    | Recognize HypoVereinsbank's documents        | [Statements](#statements)         |
 | [US-88](#us-88--recognize-1822direkts-documents)              | ✅    | Recognize 1822direkt's documents             | [Statements](#statements)         |
 | [US-89](#us-89--recognize-the-documents-of-the-small-senders) | ✅    | Recognize the documents of the small senders | [Statements](#statements)         |
-| [US-90](#us-90--file-several-documents-at-once)               | 📋    | File several documents at once               | [Statements](#statements)         |
+| [US-90](#us-90--file-several-documents-at-once)               | ✅    | File several documents at once               | [Statements](#statements)         |
 | [US-91](#us-91--upload-a-zip-of-documents)                    | ✅    | Upload a zip of documents                    | [Statements](#statements)         |
 | [US-92](#us-92--propose-a-new-account-from-a-statement)       | ✅    | Propose a new account from a statement       | [Statements](#statements)         |
 | [US-93](#us-93--import-ing-dibas-depot-notices)               | ✅    | Import ING DiBa's depot notices              | [Securities](#securities)         |
@@ -691,14 +691,14 @@ De-scoped (owner, 2026-12-23): it would give little besides filing. The card's l
 
 ### US-90 — File several documents at once
 
-**Planned 📋** — As the owner, I want to choose several documents in the list of documents to file and file them all under one account I select, so a batch the app does not recognize, such as DKB's 88 credit card statements, is not filed one by one.
+**Done ✅** — As the owner, I want to choose several documents in the list of documents to file and file them all under one account I select, so a batch the app does not recognize, such as DKB's 88 credit card statements, is not filed one by one.
 
 **Acceptance criteria:**
 - In the list of documents to file (US-19), the owner ticks several documents, or all of them, and files them together with one form: their bank, their account or none, and their type (statement or bank document, with the bank document's type), given once for all.
 - Each document is dated by the date in its file's name, read as US-79 reads it: a bank document's date, or a statement's period that ends on that day and has no first day. The three layouts of the DKB card statements' names ("…_per_2010_04_22", "…_per_22_12_2008", "…_per_22.12.2008") are read so.
 - A ticked document whose name has no date is not filed: it stays in the list, and the result names it; the others are filed.
 - Each document filed so is in the archive (US-20), only filed, never imported, and no longer in the list, as one filed by hand alone.
-- Run over the owner's folder, the 88 credit card statements of the DKB Visa card are filed in one go under DKB Visa, each with the day of its name as its period's end.
+- Run over the owner's folder, the 88 files of the DKB Visa card's credit card statements are filed in one go under DKB Visa, each with the day of its name as its period's end: 86 statements, as two files are copies of others under another name and kept once (US-18).
 
 **Notes:** Takes the place of US-86 (owner, 2026-12-23). Bank, account and type are given once; dates come from the file names, not from the documents' text, and are not given one by one (owner, 2026-12-30).
 

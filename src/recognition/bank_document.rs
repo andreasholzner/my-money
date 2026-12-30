@@ -458,14 +458,27 @@ fn small_sender_written_on(bank: Bank, lines: &[&str]) -> Option<Option<String>>
 /// names its downloads, "Information_20161215.pdf" or
 /// "Persoenliche_Nachricht_20221028_2.pdf", or as HypoVereinsbank named one,
 /// right after a word: "AGB_Verbraucherrechte20140715.pdf"; or at its
-/// start, as the owner names files, "2022-11-06 Selbstauskunft.pdf". Of a
-/// file in a zip, by its own name, not its folders' (US-91).
-fn file_date(file: &str) -> Option<String> {
+/// start, as the owner names files, "2022-11-06 Selbstauskunft.pdf"; or
+/// after "per", as DKB named its credit card statements,
+/// "…_per_2010_04_22.pdf", "…_per_22_12_2008.pdf" or "…_per_21.08.2009.pdf"
+/// (US-90). Of a file in a zip, by its own name, not its folders' (US-91).
+pub fn file_date(file: &str) -> Option<String> {
     let file = file.rsplit('/').next().unwrap_or(file);
     static NAMED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)^(\d{4}-\d{2}-\d{2})[ _]|(?:_|\p{L})(\d{8})(?:_\d+)?\.pdf$")
             .expect("a valid pattern")
     });
+    static PER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)_per_(?:(\d{4})_(\d{2})_(\d{2})|(\d{2})[_.](\d{2})[_.](\d{4}))\.pdf$")
+            .expect("a valid pattern")
+    });
+    if let Some(c) = PER.captures(file) {
+        let part = |i: usize| c.get(i).map_or("", |m| m.as_str());
+        return match c.get(1) {
+            Some(year) => iso_date(&format!("{}-{}-{}", year.as_str(), part(2), part(3))),
+            None => iso_date(&format!("{}.{}.{}", part(4), part(5), part(6))),
+        };
+    }
     let captures = NAMED.captures(file)?;
     iso_date(captures.iter().skip(1).flatten().next()?.as_str())
 }
@@ -726,6 +739,34 @@ fn ing_diba_account(lines: &[&str]) -> Option<AccountNumber> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_day_a_file_is_named_after_is_read_as_its_banks_name_their_files() {
+        // As the owner names files, and as ING Diba names its downloads.
+        assert_eq!(
+            file_date("2022-11-06 Selbstauskunft.pdf").as_deref(),
+            Some("2022-11-06")
+        );
+        assert_eq!(
+            file_date("Information_20161215.pdf").as_deref(),
+            Some("2016-12-15")
+        );
+        // As DKB named its credit card statements, in three layouts (US-90).
+        assert_eq!(
+            file_date("Kreditkartenabrechnung_4907xxxxxxxx4498_per_2010_04_22.pdf").as_deref(),
+            Some("2010-04-22")
+        );
+        assert_eq!(
+            file_date("Kreditkartenabrechnung_4907________4498_per_22_12_2008.pdf").as_deref(),
+            Some("2008-12-22")
+        );
+        assert_eq!(
+            file_date("Kreditkartenabrechnung_4907xxxxxxxx4498_per_21.08.2009.pdf").as_deref(),
+            Some("2009-08-21")
+        );
+        assert_eq!(file_date("statements/x_per_2009_02_30.pdf"), None);
+        assert_eq!(file_date("Kontoauszug.pdf"), None);
+    }
 
     #[test]
     fn dates_are_read_as_bank_documents_print_them() {

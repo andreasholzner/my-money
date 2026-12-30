@@ -11,7 +11,7 @@ mod bank_document;
 mod minveo;
 mod small_senders;
 
-pub use bank_document::{AccountNumber, BankDocument};
+pub use bank_document::{AccountNumber, BankDocument, file_date};
 
 /// A bank whose statements the app recognizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

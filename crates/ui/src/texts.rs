@@ -269,6 +269,14 @@ pub struct Texts {
     pub period_from: &'static str,
     pub period_to: &'static str,
     pub file_it: &'static str,
+    /// Documents ticked to file together (US-90): the tick of one, of all,
+    /// the heading of the form with how many, how each is dated, and those
+    /// left as their names give no date.
+    pub tick: &'static str,
+    pub tick_all: &'static str,
+    pub file_ticked: fn(usize) -> String,
+    pub dated_by_name: &'static str,
+    pub not_dated: fn(&[String]) -> String,
     pub delete: &'static str,
     pub confirm_delete: &'static str,
     /// For a statement whose number no account has: the two ways to file it.
@@ -801,6 +809,19 @@ const GERMAN: Texts = Texts {
     period_from: "Von (leer beim ersten Kontoauszug)",
     period_to: "Bis",
     file_it: "Ablegen",
+    tick: "Auswählen",
+    tick_all: "Alle auswählen",
+    file_ticked: |n| match n {
+        1 => "1 ausgewähltes Dokument ablegen".to_string(),
+        n => format!("{n} ausgewählte Dokumente ablegen"),
+    },
+    dated_by_name: "Jedes wird nach dem Datum in seinem Dateinamen datiert; ein Kontoauszug endet an diesem Tag.",
+    not_dated: |files| {
+        format!(
+            "Nicht abgelegt, da ihr Dateiname kein Datum hat: {}",
+            files.join(", ")
+        )
+    },
     delete: "Löschen",
     confirm_delete: "Dieses Dokument löschen?",
     existing_account: "Unter einem vorhandenen Konto, das diese Nummer bekommt",
@@ -1285,6 +1306,19 @@ const NORWEGIAN: Texts = Texts {
     period_from: "Fra (tom for den første kontoutskriften)",
     period_to: "Til",
     file_it: "Arkiver",
+    tick: "Velg",
+    tick_all: "Velg alle",
+    file_ticked: |n| match n {
+        1 => "Arkiver 1 valgt dokument".to_string(),
+        n => format!("Arkiver {n} valgte dokumenter"),
+    },
+    dated_by_name: "Hvert dokument dateres etter datoen i filnavnet; en kontoutskrift slutter den dagen.",
+    not_dated: |files| {
+        format!(
+            "Ikke arkivert, filnavnet har ingen dato: {}",
+            files.join(", ")
+        )
+    },
     delete: "Slett",
     confirm_delete: "Slette dette dokumentet?",
     existing_account: "Under en eksisterende konto, som får dette nummeret",

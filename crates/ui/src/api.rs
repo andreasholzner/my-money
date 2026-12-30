@@ -6,21 +6,21 @@ use gloo_net::http::Request;
 use my_money_types::{
     ARCHIVE_PATH, Acceptance, AccountNumber, AccountRename, Archive, ArchivedDocument,
     CATEGORIES_PATH, CategoryChoice, CategoryChoices, CategoryMerge, CategoryNames, CategorySet,
-    CategoryTree, Check, Closing, DEVICE_PATH, DepotChoice, Device, FLAGGED_PATH, FileAs,
-    FilingProblem, FlaggedStatements, MISSING_PATH, MissingStatements, NOT_IMPORTED_PATH,
-    NameProblem, NotImported, NumberProblem, OPEN_TRANSFERS_PATH, OVERVIEW_PATH, OpenTransfers,
-    Overview, OverviewQuery, PAYEE_LIST_PATH, PAYEES_PATH, PROPOSED_TRANSFERS_PATH, PartChoice,
-    PayeeChoice, PayeeGeneric, PayeeList, PayeeMerge, PayeeName, Payees, ProposedTransfers,
-    READ_AGAIN_PATH, REPORTING_CURRENCY_PATH, RESULT_CATEGORY_PATH, REVIEW_CONFIRMED_PATH,
-    REVIEW_PATH, ReadAgain, ReportingCurrency, Review, ReviewConfirmation, SETTINGS_PATH,
-    STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet, THINGS_TO_DO_PATH, TO_FILE_PATH,
-    TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage, TransactionQuery,
-    TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD, Upload, Version, WithoutStatements,
-    accepted_path, account_depot_path, account_name_path, account_number_path, category_merge_path,
-    category_path, category_tree_path, closing_path, dismiss_path, document_path, filing_path,
-    not_transfer_path, payee_generic_path, payee_merge_path, payee_name_path, payee_path,
-    split_path, transactions_path, transfer_candidates_path, transfer_path, transfer_to_path,
-    without_statements_path,
+    CategoryTree, Check, Closing, DEVICE_PATH, DepotChoice, Device, FILING_MANY_PATH, FLAGGED_PATH,
+    FileAs, FileMany, FiledMany, FilingProblem, FlaggedStatements, MISSING_PATH, MissingStatements,
+    NOT_IMPORTED_PATH, NameProblem, NotImported, NumberProblem, OPEN_TRANSFERS_PATH, OVERVIEW_PATH,
+    OpenTransfers, Overview, OverviewQuery, PAYEE_LIST_PATH, PAYEES_PATH, PROPOSED_TRANSFERS_PATH,
+    PartChoice, PayeeChoice, PayeeGeneric, PayeeList, PayeeMerge, PayeeName, Payees,
+    ProposedTransfers, READ_AGAIN_PATH, REPORTING_CURRENCY_PATH, RESULT_CATEGORY_PATH,
+    REVIEW_CONFIRMED_PATH, REVIEW_PATH, ReadAgain, ReportingCurrency, Review, ReviewConfirmation,
+    SETTINGS_PATH, STATEMENTS_PATH, Settings, SplitLine, SplitParts, SplitSet, THINGS_TO_DO_PATH,
+    TO_FILE_PATH, TaskKind, ThingsToDo, ThingsToDoQuery, ToFile, ToReadAgain, TransactionPage,
+    TransactionQuery, TransferCandidates, TransferJoin, TransferTo, UPLOAD_FIELD, Upload, Version,
+    WithoutStatements, accepted_path, account_depot_path, account_name_path, account_number_path,
+    category_merge_path, category_path, category_tree_path, closing_path, dismiss_path,
+    document_path, filing_path, not_transfer_path, payee_generic_path, payee_merge_path,
+    payee_name_path, payee_path, split_path, transactions_path, transfer_candidates_path,
+    transfer_path, transfer_to_path, without_statements_path,
 };
 use serde::de::DeserializeOwned;
 
@@ -576,6 +576,23 @@ pub async fn file_document(id: i64, how: &FileAs) -> Result<(), Option<FilingPro
         return Err(response.json().await.ok());
     }
     checked(&response).map_err(|_| None)
+}
+
+/// Files the documents ticked together as `how` says (US-90): which were
+/// left as their names have no date; the server's reason if it would file
+/// none, `None` if the call failed otherwise.
+pub async fn file_many(how: &FileMany) -> Result<FiledMany, Option<FilingProblem>> {
+    let response = Request::post(FILING_MANY_PATH)
+        .json(how)
+        .map_err(|_| None)?
+        .send()
+        .await
+        .map_err(|_| None)?;
+    if response.status() == 422 {
+        return Err(response.json().await.ok());
+    }
+    checked(&response).map_err(|_| None)?;
+    response.json().await.map_err(|_| None)
 }
 
 /// Sends the filed document `id` back to the list to file (US-22).

@@ -7,8 +7,11 @@
 // (US-30) and transactions to review (US-40), whose lines the last tests
 // dismiss, so the things to do are back to the backup's line for
 // dismissing.spec.ts.
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { ACCOUNTS } from "../fixture";
+import { REPO } from "../server";
 
 test.describe.configure({ mode: "serial" });
 
@@ -102,6 +105,57 @@ test("a document uploaded by mistake is deleted, and nothing is left to file", a
   await expect(page.getByText("Nichts abzulegen.")).toBeVisible();
   await page.reload();
   await expect(page.locator("header .notifications .count")).toHaveText("3");
+});
+
+// US-90: several documents ticked and filed together, each dated by its
+// file's name; then taken back out and deleted, so the archive is as the
+// tests after expect it.
+test("documents ticked together are filed under one bank, each dated by its name", async ({ page }) => {
+  const card = readFileSync(path.join(REPO, "testdata", "documents", "dkb-credit-card.pdf"));
+  const another = (n: number) => {
+    const bytes = Buffer.from(card);
+    bytes[bytes.indexOf("Mustermann")] = 0x30 + n;
+    return bytes;
+  };
+  const named = [
+    "Kreditkartenabrechnung_4748xxxxxxxx1234_per_2016_09_22.pdf",
+    "Kreditkartenabrechnung_4748________1234_per_22_10_2016.pdf",
+    "Kreditkartenabrechnung.pdf",
+  ];
+  await page.goto("/upload");
+  await page.getByLabel("PDFs oder Zips auswählen").setInputFiles(
+    named.map((name, n) => ({ name, mimeType: "application/pdf", buffer: another(n + 1) })),
+  );
+  await expect(page.locator(".upload-lines li")).toHaveCount(3);
+  await page.goto("/to-file");
+  await expect(page.locator(".document-to-file")).toHaveCount(3);
+
+  await page.getByLabel("Alle auswählen").check();
+  const together = page.locator("form.file-many");
+  await expect(together.locator("h2")).toHaveText("3 ausgewählte Dokumente ablegen");
+  await together.getByLabel("Bank", { exact: true }).selectOption("DKB");
+  await together.getByLabel("Art", { exact: true }).selectOption({ label: "Kontoauszug" });
+  await together.getByRole("button", { name: "Ablegen" }).click();
+
+  await expect(page.getByRole("status")).toHaveText(
+    "Nicht abgelegt, da ihr Dateiname kein Datum hat: Kreditkartenabrechnung.pdf",
+  );
+  await expect(page.locator(".document-to-file h2")).toHaveText(["Kreditkartenabrechnung.pdf"]);
+  const archived = await (await page.request.get("/api/archive")).json();
+  const dkb = archived.banks.find((bank: { name: string }) => bank.name === "DKB");
+
+  // Back out, as if never uploaded.
+  const ends = dkb.documents.map((entry: { kind: { statement?: { end: string } } }) => entry.kind.statement?.end);
+  expect(ends).toEqual(["2016-10-22", "2016-09-22"]);
+  for (const entry of dkb.documents) {
+    expect((await page.request.delete(`/api/documents/${entry.id}/filing`)).status()).toBe(204);
+  }
+  const left = await (await page.request.get("/api/documents/to-file")).json();
+  for (const document of left.documents) {
+    expect((await page.request.delete(`/api/documents/${document.id}`)).status()).toBe(204);
+  }
+  await page.goto("/to-file");
+  await expect(page.getByText("Nichts abzulegen.")).toBeVisible();
 });
 
 test("the things to do have a line with the statements missing, leading to their list", async ({ page }) => {

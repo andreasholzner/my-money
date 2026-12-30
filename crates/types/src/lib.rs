@@ -83,6 +83,10 @@ pub const DOCUMENT_PDF_ROUTE: &str = "/api/documents/{id}/pdf";
 /// refiled by hand the same way, and a `DELETE` sends it back to the list
 /// (US-22); neither for a statement the app recognized, answered `409`.
 pub const FILING_ROUTE: &str = "/api/documents/{id}/filing";
+/// Where several documents of the list to file are filed together (US-90):
+/// a `POST` of a [`FileMany`], answered with a [`FiledMany`], or `422` with a
+/// [`FilingProblem`] and none filed.
+pub const FILING_MANY_PATH: &str = "/api/documents/to-file/filing";
 
 /// The statement archive (US-20), as an [`Archive`].
 pub const ARCHIVE_PATH: &str = "/api/archive";
@@ -2245,6 +2249,52 @@ pub enum FileAs {
         account: Option<NewAccountDetails>,
         depot: Option<NewAccountDetails>,
     },
+}
+
+/// Several documents of the list to file, filed together (US-90): under
+/// one bank and account, or none, as one kind, each dated by its file's
+/// name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileMany {
+    pub documents: Vec<i64>,
+    pub bank: String,
+    pub account: Option<String>,
+    pub kind: KindOfMany,
+}
+
+/// What documents filed together are, the date coming from each one's
+/// name: a statement's period ends on it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KindOfMany {
+    Statement,
+    BankDocument {
+        #[serde(default)]
+        document_type: Option<DocumentType>,
+    },
+}
+
+impl KindOfMany {
+    /// Of the day `date`.
+    pub fn of(&self, date: String) -> Kind {
+        match self {
+            KindOfMany::Statement => Kind::Statement(Period {
+                start: None,
+                end: date,
+            }),
+            KindOfMany::BankDocument { document_type } => Kind::BankDocument {
+                date,
+                document_type: *document_type,
+            },
+        }
+    }
+}
+
+/// What came of documents filed together: the names of those left in the
+/// list, as their file's name has no date.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FiledMany {
+    pub not_dated: Vec<String>,
 }
 
 /// Why a document could not be filed as asked.

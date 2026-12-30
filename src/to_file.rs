@@ -10,8 +10,8 @@ use axum::{
 use std::collections::{HashMap, hash_map::Entry};
 
 use my_money_types::{
-    AccountChoice, AccountNumber, DocumentToFile, FileAs, FilingProblem, NewAccountDetails,
-    NumberProblem, Proposed, ProposedAccounts, ToFile,
+    AccountChoice, AccountNumber, DocumentToFile, FileAs, FileMany, FiledMany, FilingProblem,
+    NewAccountDetails, NumberProblem, Proposed, ProposedAccounts, ToFile,
 };
 
 use crate::account_number::{NewAccount, NotMade, account_of, belongs, depot_of, plain};
@@ -133,6 +133,66 @@ pub async fn file(
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
+}
+
+/// POST [`my_money_types::FILING_MANY_PATH`]: files the documents of the
+/// list the owner ticked together (US-90).
+pub async fn file_many(State(ledger): State<Ledger>, Json(how): Json<FileMany>) -> Response {
+    match ledger
+        .change(async |ledger| file_many_in(ledger, how).await)
+        .await
+    {
+        Ok(Ok(filed)) => Json(filed).into_response(),
+        Ok(Err(problem)) => (StatusCode::UNPROCESSABLE_ENTITY, Json(problem)).into_response(),
+        Err(error) => {
+            tracing::error!("Filing several documents failed: {error:#}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Files each of the documents as one filed by hand (US-19), under the one
+/// bank and account, or none, as the one kind, of the day its file's name
+/// gives; one whose name gives none stays in the list. Refused, filing none,
+/// if the bank or account does not fit, or a document is not one of the
+/// list to file by hand.
+/// Each is filed on its own: an error partway leaves those before it filed.
+async fn file_many_in(
+    ledger: &Changing<'_>,
+    how: FileMany,
+) -> anyhow::Result<Result<FiledMany, FilingProblem>> {
+    let accounts = crate::account_number::accounts(ledger).await?;
+    let account_there = how
+        .account
+        .as_deref()
+        .is_none_or(|name| accounts.iter().any(|a| a.name == name));
+    if how.bank.trim().is_empty() || !account_there {
+        return Ok(Err(FilingProblem::Invalid));
+    }
+    let mut dated = Vec::new();
+    let mut not_dated = Vec::new();
+    for &id in &how.documents {
+        let Some(placed) = archive::placed(ledger, id).await? else {
+            return Ok(Err(FilingProblem::Invalid));
+        };
+        if !placed.is_to_file() || placed.document.is_read_statement() {
+            return Ok(Err(FilingProblem::Invalid));
+        }
+        let name = placed.document.uploaded_name;
+        match recognition::file_date(&name) {
+            Some(date) => dated.push((id, date)),
+            None => not_dated.push(name),
+        }
+    }
+    for (id, date) in dated {
+        let kind = how.kind.of(date);
+        if let Err(not_done) =
+            archive::file_by_hand(ledger, id, &how.bank, how.account.as_deref(), kind).await?
+        {
+            anyhow::bail!("the document {id}, found fit, was not filed: {not_done:?}");
+        }
+    }
+    Ok(Ok(FiledMany { not_dated }))
 }
 
 /// Files the document `id` as the owner says. A statement filed under an
@@ -835,6 +895,185 @@ mod tests {
                 file: "brev.pdf".into(),
             }
         );
+        app.ledger.close().await.unwrap();
+    }
+
+    /// What is filed in the archive, not waiting in the list to file.
+    async fn filed(app: &App) -> Vec<String> {
+        let all = archive(app).await;
+        all.into_iter()
+            .filter(|path| !path.starts_with("to-file/"))
+            .collect()
+    }
+
+    /// A credit card statement of DKB's, which the app leaves to file
+    /// (US-86), the card holder's name changed by `n`: another one.
+    fn card(n: u8) -> Vec<u8> {
+        let mut bytes = document_sample("dkb-credit-card");
+        let at = bytes.windows(10).position(|w| w == b"Mustermann").unwrap();
+        bytes[at] = b'0' + n;
+        bytes
+    }
+
+    async fn file_many(app: &App, how: serde_json::Value) -> (StatusCode, String) {
+        let response = request(app, "POST", my_money_types::FILING_MANY_PATH, Some(&how)).await;
+        (response.status(), text(response).await)
+    }
+
+    #[tokio::test]
+    async fn documents_ticked_together_are_filed_under_one_account_each_dated_by_its_name() {
+        let app = app(&history(without_dkb())).await;
+        upload(
+            &app,
+            &[
+                (
+                    "Kreditkartenabrechnung_4907xxxxxxxx4498_per_2010_04_22.pdf",
+                    &card(1),
+                ),
+                (
+                    "Kreditkartenabrechnung_4907________4498_per_22_12_2008.pdf",
+                    &card(2),
+                ),
+                ("Kreditkartenabrechnung.pdf", &card(3)),
+                ("left alone_per_2011_01_21.pdf", &card(4)),
+            ],
+        )
+        .await;
+        let ids: Vec<i64> = to_file(&app).await.documents.iter().map(|d| d.id).collect();
+
+        let (status, body) = file_many(
+            &app,
+            serde_json::json!({
+                "documents": &ids[..3],
+                "bank": "DNB",
+                "account": "DNB brukskonto",
+                "kind": "statement",
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        // The one whose name has no date is named, and stays in the list,
+        // with the one not ticked.
+        assert_eq!(
+            serde_json::from_str::<my_money_types::FiledMany>(&body).unwrap(),
+            my_money_types::FiledMany {
+                not_dated: vec!["Kreditkartenabrechnung.pdf".into()],
+            }
+        );
+        let left: Vec<String> = to_file(&app)
+            .await
+            .documents
+            .into_iter()
+            .map(|d| d.file)
+            .collect();
+        assert_eq!(
+            left,
+            [
+                "Kreditkartenabrechnung.pdf",
+                "left alone_per_2011_01_21.pdf"
+            ]
+        );
+        // Each a statement whose period ends on the day of its name.
+        assert_eq!(
+            filed(&app).await,
+            vec![
+                "DNB/12345678903/2008-12-22.pdf",
+                "DNB/12345678903/2010-04-22.pdf",
+            ]
+        );
+        // Filed as by hand: uploaded again, it is where it was filed.
+        let lines = upload(&app, &[("again.pdf", &card(1))]).await;
+        assert_eq!(
+            lines[0].outcome,
+            Outcome::AlreadyThere {
+                place: Place::Filed(Filing {
+                    bank: "DNB".into(),
+                    account: Some("DNB brukskonto".into()),
+                    kind: Kind::Statement(Period {
+                        start: None,
+                        end: "2010-04-22".into(),
+                    }),
+                }),
+                file: "Kreditkartenabrechnung_4907xxxxxxxx4498_per_2010_04_22.pdf".into(),
+            }
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn bank_documents_ticked_together_take_the_type_given_once() {
+        let app = app(&history(without_dkb())).await;
+        upload(
+            &app,
+            &[
+                ("Information_20161215.pdf", &card(1)),
+                ("2022-11-06 Preise.pdf", &card(2)),
+            ],
+        )
+        .await;
+        let ids: Vec<i64> = to_file(&app).await.documents.iter().map(|d| d.id).collect();
+
+        let (status, _) = file_many(
+            &app,
+            serde_json::json!({
+                "documents": ids,
+                "bank": "DNB",
+                "account": null,
+                "kind": {"bank_document": {"document_type": "change_of_terms"}},
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(to_file(&app).await.documents.is_empty());
+        let lines = upload(&app, &[("again.pdf", &card(2))]).await;
+        assert_eq!(
+            lines[0].outcome,
+            Outcome::AlreadyThere {
+                place: Place::Filed(Filing {
+                    bank: "DNB".into(),
+                    account: None,
+                    kind: Kind::bank_document("2022-11-06", Some(DocumentType::ChangeOfTerms)),
+                }),
+                file: "2022-11-06 Preise.pdf".into(),
+            }
+        );
+        app.ledger.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn documents_ticked_together_under_an_account_there_is_not_are_all_left_in_the_list() {
+        let app = app(&history(without_dkb())).await;
+        upload(
+            &app,
+            &[
+                ("Information_20161215.pdf", &card(1)),
+                ("Information_20161216.pdf", &card(2)),
+            ],
+        )
+        .await;
+        let ids: Vec<i64> = to_file(&app).await.documents.iter().map(|d| d.id).collect();
+
+        for (bank, account) in [("DNB", Some("No such account")), ("  ", None)] {
+            let (status, body) = file_many(
+                &app,
+                serde_json::json!({
+                    "documents": ids,
+                    "bank": bank,
+                    "account": account,
+                    "kind": "statement",
+                }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(
+                serde_json::from_str::<FilingProblem>(&body).unwrap(),
+                FilingProblem::Invalid
+            );
+        }
+        assert_eq!(to_file(&app).await.documents.len(), 2);
+        assert!(filed(&app).await.is_empty());
         app.ledger.close().await.unwrap();
     }
 
